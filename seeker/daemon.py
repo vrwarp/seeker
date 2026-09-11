@@ -17,10 +17,16 @@ from seeker.audio_capture import create_audio_task
 from seeker.brain import RealtimeBrain
 from seeker.config import SeekerConfig
 from seeker.gemini_session import GeminiSession
+from seeker.live_session import LiveSession
 from seeker.manuscript_parser import Manuscript, load_manuscript
 from seeker.openai_session import OpenAIRealtimeSession
 from seeker.position_tracker import PositionTracker
-from seeker.prompt_builder import build_system_prompt, get_tool_declaration, load_prompt_template
+from seeker.prompt_builder import (
+    build_frontend_prompt,
+    build_system_prompt,
+    get_tool_declaration,
+    load_prompt_template,
+)
 from seeker.propresenter_client import ProPresenterClient, ProPresenterToolHandler
 from seeker.tracking import TrackingState
 
@@ -253,6 +259,9 @@ class SeekerDaemon:
             )
 
         provider = self.config.provider
+        # Both OpenAI brains decide from the conductor-regime prompts (tick →
+        # tool or HOLD); for GPT-Live that prompt becomes the backend's.
+        openai_prompts = provider in ("openai", "openai_live")
 
         if mode == "song":
             # In song mode, fetch lyrics from ProPresenter
@@ -267,7 +276,7 @@ class SeekerDaemon:
             )
             template = load_prompt_template(
                 self.config.prompt.openai_song_template
-                if provider == "openai"
+                if openai_prompts
                 else self.config.prompt.song_template
             )
             tool_decl = get_tool_declaration("song", provider)
@@ -304,7 +313,7 @@ class SeekerDaemon:
             manuscript = load_manuscript(manuscript_path)
             template = load_prompt_template(
                 self.config.prompt.openai_template
-                if provider == "openai"
+                if openai_prompts
                 else self.config.prompt.template
             )
             tool_decl = get_tool_declaration("sermon", provider)
@@ -343,7 +352,7 @@ class SeekerDaemon:
             auto_yield_cooldown_s=self.config.propresenter.auto_yield_cooldown_s,
         )
 
-        if provider == "openai":
+        if openai_prompts:
             # The deterministic lexical tracker rides along in both modes: it
             # paces decision ticks, and in song mode may autofire verbatim
             # lyric matches. Sermon content is paraphrased, so no arrangement
@@ -368,14 +377,40 @@ class SeekerDaemon:
                 arrangement=arrangement_lines or None,
             )
             tracker.anchor(self._tracking.current_index)
-            self._brain = OpenAIRealtimeSession(
-                self.config.openai,
-                self._audio_queue,
-                tool_handler,
-                self.config.audio,
-                tracker=tracker,
-                mode=mode,
-            )
+            if provider == "openai_live":
+                # The frontend gets policy and a deck outline only; the
+                # manuscript-bearing system prompt is the backend's.
+                frontend_template = load_prompt_template(
+                    self.config.prompt.live_frontend_song_template
+                    if mode == "song"
+                    else self.config.prompt.live_frontend_template
+                )
+                frontend_instructions = build_frontend_prompt(
+                    frontend_template,
+                    manuscript,
+                    mode=mode if mode == "song" else "",
+                    anticipation_seconds=(
+                        self.config.prompt.anticipation_seconds if mode == "song" else None
+                    ),
+                )
+                self._brain = LiveSession(
+                    self.config.openai_live,
+                    self._audio_queue,
+                    tool_handler,
+                    self.config.audio,
+                    tracker=tracker,
+                    mode=mode,
+                    frontend_instructions=frontend_instructions,
+                )
+            else:
+                self._brain = OpenAIRealtimeSession(
+                    self.config.openai,
+                    self._audio_queue,
+                    tool_handler,
+                    self.config.audio,
+                    tracker=tracker,
+                    mode=mode,
+                )
         else:
             self._brain = GeminiSession(
                 self.config.gemini, self._audio_queue, tool_handler, self.config.audio

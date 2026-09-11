@@ -111,7 +111,7 @@ class TestSetup:
         assert cfg["output_modalities"] == ["text"]
         assert cfg["audio"]["input"]["turn_detection"] is None  # no VAD anywhere
         assert cfg["audio"]["input"]["format"] == {"type": "audio/pcm", "rate": 24_000}
-        assert cfg["audio"]["input"]["transcription"]["model"] == "gpt-realtime-whisper"
+        assert cfg["audio"]["input"]["transcription"]["model"] == "gpt-live-transcribe"
         assert cfg["tools"] == [tool]
         assert cfg["truncation"]["type"] == "retention_ratio"
 

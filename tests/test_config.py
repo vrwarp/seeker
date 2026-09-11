@@ -95,7 +95,7 @@ class TestProviderConfig:
         assert config.openai.model == "gpt-realtime-2.1-mini"
         assert config.openai.tick_max_interval_s == 1.5
         # Untouched fields keep their defaults.
-        assert config.openai.transcribe_model == "gpt-realtime-whisper"
+        assert config.openai.transcribe_model == "gpt-live-transcribe"
         assert config.openai.sample_rate == 24000
 
     def test_legacy_gemini_provider_selectable(self, tmp_path: Path):
@@ -125,3 +125,32 @@ class TestPromptConfig:
         assert config.prompt.mode == "song"
         assert config.prompt.song_template == "prompts/custom.txt"
         assert config.prompt.anticipation_seconds == 1.5
+
+
+class TestLiveProviderConfig:
+    def test_openai_live_section_loads(self, tmp_path: Path, monkeypatch):
+        monkeypatch.setenv("TEST_OPENAI_KEY", "sk-live")
+        config_file = tmp_path / "config.yaml"
+        config_file.write_text(
+            textwrap.dedent("""\
+                provider: "openai_live"
+                openai:
+                  transcribe_keywords: ["Hosanna", "Emmanuel"]
+                openai_live:
+                  api_key: "${TEST_OPENAI_KEY}"
+                  backend_model: "gpt-5.6-terra"
+                  session_rotate_margin_s: 90
+                  store: true
+            """)
+        )
+        config = load_config(config_file)
+        assert config.provider == "openai_live"
+        assert config.openai.transcribe_keywords == ["Hosanna", "Emmanuel"]
+        assert config.openai_live.api_key == "sk-live"
+        assert config.openai_live.backend_model == "gpt-5.6-terra"
+        assert config.openai_live.session_rotate_margin_s == 90
+        assert config.openai_live.store is True
+        # Untouched fields keep their defaults.
+        assert config.openai_live.model == "gpt-live-1"
+        assert config.openai_live.sample_rate == 16000
+        assert config.prompt.live_frontend_template == "prompts/v3.0_live_frontend_sermon.txt"

@@ -70,6 +70,8 @@ def cmd_start(args: argparse.Namespace) -> None:
     if args.model:
         if config.provider == "openai":
             config.openai.model = args.model
+        elif config.provider == "openai_live":
+            config.openai_live.model = args.model
         else:
             config.gemini.model = args.model
 
@@ -191,7 +193,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp_start.add_argument("--arrangement", help="Path to arrangement sheet PDF for song structure context")
     sp_start.add_argument(
         "--provider",
-        choices=["openai", "gemini"],
+        choices=["openai", "openai_live", "gemini"],
         default=None,
         help="Realtime brain provider (default: from config; openai)",
     )

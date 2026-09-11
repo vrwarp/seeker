@@ -173,6 +173,8 @@ Division of labor at the moment of an ad-lib: the tracker catches verbatim, unam
 
 ## Part VI — The gpt-live upgrade plan (day the API ships)
 
+> **2026-09-11 update — the API shipped, and step 1 below does not hold as written.** GPT-Live-1 runs on a new `v1/live/sessions` surface with its own event vocabulary, and its full-duplex frontend does not emit function calls: it *delegates*, and a backend Responses model selects the tool. The `full_duplex` flag on `openai_session.py` therefore becomes a new `LiveSession` brain class rather than a config flip. The planes, guards, tracker, and test matrix below still stand. See [docs/research/gpt-live-1-api.md](../research/gpt-live-1-api.md) for the revised plan.
+
 1. **Point and flip:** `openai.model: gpt-live-…`, `turn_mode: full_duplex`. If OpenAI ships a new session type or event names, the changes are confined to `openai_session.py` (`_dispatch` + `send_setup`); the daemon, guards, tracker, prompts, and tests above the protocol are untouched.
 2. **Day-one test matrix (in priority order):**
    - **Music input**: no coverage of singing/music input exists in any GPT-Live reporting — this is the load-bearing unknown. Feed recorded worship (board mix + vocals-only stems); measure fire-offset vs gold timings.
