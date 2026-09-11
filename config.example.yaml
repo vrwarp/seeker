@@ -2,9 +2,13 @@
 # Copy this file to config.yaml and adjust to your environment.
 
 # Which realtime brain drives the slides.
-#   openai — OpenAI Realtime API, conductor-driven (no VAD in the trigger
-#            path; the fix for continuous worship audio). The default.
-#   gemini — legacy Gemini Live path (server-VAD turn segmentation).
+#   openai      — OpenAI Realtime API, conductor-driven (no VAD in the trigger
+#                 path; the fix for continuous worship audio). The default.
+#   openai_live — GPT-Live-1: a full-duplex frontend that hears the room and
+#                 delegates to a Responses backend holding the manuscript;
+#                 Seeker still executes every slide call behind its guards.
+#                 See docs/research/gpt-live-1-api.md. Bake-off candidate.
+#   gemini      — legacy Gemini Live path (server-VAD turn segmentation).
 provider: "openai"
 
 audio:
@@ -24,9 +28,17 @@ openai:
   model: "gpt-realtime-2.1"
   # Streaming input transcription — feeds the deterministic lyric tracker and
   # lets the server swap audio tokens for text in context (cheaper long runs).
-  transcribe_model: "gpt-realtime-whisper"
+  # gpt-live-transcribe succeeds gpt-realtime-whisper at the same price and
+  # takes keyword hints; whisper remains selectable.
+  transcribe_model: "gpt-live-transcribe"
   transcribe_language: "en"
   transcribe_delay: "low"        # minimal|low|medium|high (whisper model only)
+  # Keyword hints bias the transcriber toward what it is about to hear. These
+  # operator terms are always sent; up to transcribe_auto_keywords more are
+  # derived from the deck (section labels, proper nouns, distinctive lyrics).
+  transcribe_keywords: []        # e.g. ["Hosanna", "Emmanuel", "Pastor Dave"]
+  transcribe_auto_keywords: 60   # 0 = only the operator terms
+  transcribe_prompt: ""          # free-form context (gpt-live-transcribe only)
   # conductor    — Seeker owns the decision clock (today's mode)
   # server_vad   — API VAD segments turns (A/B baseline; fails on music)
   # full_duplex  — anticipated gpt-live mode: the model acts on its own
@@ -47,6 +59,29 @@ openai:
   tracker_autofire_margin: 0.08  # required score gap over rival hypotheses (repeat vs
                                  # next vs jump); near-ties defer to the model's ears
   hint_cooldown_s: 4.0           # min spacing of [TRACKER] advisory items to the model
+
+openai_live:
+  api_key: "${OPENAI_API_KEY}"   # Set via environment variable
+  model: "gpt-live-1"
+  # The decision brain behind the voice frontend: it holds the manuscript and
+  # owns trigger_presentation_slide. Luna is the cost tier; try gpt-5.6-terra
+  # if decisions are wrong rather than slow.
+  backend_model: "gpt-5.6-luna"
+  backend_reasoning_effort: "none"   # decisions must be fast, not deep
+  backend_service_tier: ""           # "priority" = Fast mode (2x backend tokens, needs access)
+  backend_max_output_tokens: 64      # a decision is a tool call or HOLD
+  voice: "marin"                 # the frontend talks; Seeker discards it
+  sample_rate: 16000             # Live PCM16 accepts 16 kHz — no resampling
+  store: false                   # true = keep a stereo recording (input left) for the eval harness
+  tick_min_interval_s: 0.9       # fastest client-driven backend tick (tracker boundaries)
+  tick_max_interval_s: 0.0       # optional cadence tick while transcript flows (0 = off)
+  transcript_flush_s: 0.6        # buffer transcript deltas this long before the tracker sees them
+  session_rotate_margin_s: 120   # rotate this long before the server's expires_at
+  reconnect_max_backoff_s: 8.0
+  tracker_autofire: true
+  tracker_autofire_confidence: 0.9
+  tracker_autofire_margin: 0.08
+  hint_cooldown_s: 4.0
 
 gemini:
   api_key: "${GEMINI_API_KEY}"   # Set via environment variable
@@ -84,6 +119,13 @@ logging:
 prompt:
   template: "prompts/v1.0_baseline.txt"
   song_template: "prompts/v1.1_worship.txt"  # Prompt template for song/worship mode
+  # openai / openai_live decide from the v2.0 conductor-regime prompts (for
+  # openai_live they become the backend prompt); the GPT-Live frontend gets a
+  # short delegation policy with a deck outline instead of the manuscript.
+  openai_template: "prompts/v2.0_sermon_openai.txt"
+  openai_song_template: "prompts/v2.0_worship_openai.txt"
+  live_frontend_template: "prompts/v3.0_live_frontend_sermon.txt"
+  live_frontend_song_template: "prompts/v3.0_live_frontend_worship.txt"
   manuscript: ""                 # Path to manuscript file; set at runtime via CLI
   mode: "sermon"                # "sermon" or "song"
   anticipation_seconds: 1.0     # Predictive lead time for song mode (seconds)

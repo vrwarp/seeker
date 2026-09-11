@@ -101,3 +101,41 @@ class TestBuildSystemPromptAnticipation:
         manuscript = Manuscript(blocks=[])
         prompt = build_system_prompt(template, manuscript)
         assert "{anticipation_seconds}" in prompt
+
+
+class TestFrontendPrompt:
+    def test_openai_live_uses_the_openai_tool_schema(self):
+        assert get_tool_declaration("song", "openai_live") is get_tool_declaration("song", "openai")
+
+    def test_song_outline_lists_slides_without_full_lyrics(self):
+        from seeker.prompt_builder import build_deck_outline, build_frontend_prompt
+
+        manuscript = Manuscript(
+            blocks=[
+                SlideBlock(index=0, content="Amazing grace how sweet the sound\nthat saved", section_label="Verse 1"),
+                SlideBlock(index=1, content="My chains are gone", section_label="Chorus"),
+            ]
+        )
+        outline = build_deck_outline(manuscript, mode="song")
+        assert outline.splitlines() == [
+            "- slide 0 [Verse 1]: Amazing grace how sweet the sound that saved",
+            "- slide 1 [Chorus]: My chains are gone",
+        ]
+        prompt = build_frontend_prompt(
+            "Wait {anticipation_seconds}s.\n{deck_outline}", manuscript, mode="song", anticipation_seconds=1.0
+        )
+        assert prompt.startswith("Wait 1.0s.\n- slide 0")
+
+    def test_sermon_outline_gives_shape_and_scripture_refs_only(self):
+        from seeker.prompt_builder import build_deck_outline
+
+        manuscript = Manuscript(
+            blocks=[
+                SlideBlock(index=0, content="Point one", block_type="exposition"),
+                SlideBlock(index=1, content="For God so loved", block_type="scripture", reference="John 3:16"),
+                SlideBlock(index=2, content="Point two", block_type="exposition"),
+            ]
+        )
+        outline = build_deck_outline(manuscript)
+        assert outline == "2 teaching blocks in order; 1 scripture readings (John 3:16)."
+        assert "Point one" not in outline

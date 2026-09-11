@@ -63,25 +63,32 @@ class OpenAIConfig:
     """OpenAI Realtime API configuration.
 
     The realtime session runs with server turn detection DISABLED — Seeker owns
-    the decision clock (the "conductor"). ``turn_mode`` exists so the same
-    session class can adopt gpt-live's server-driven full-duplex mode the day
-    its API ships, without another rewrite:
+    the decision clock (the "conductor"):
 
       * ``conductor``   — turn_detection off; Seeker commits audio and requests
                           a decision on its own cadence (gpt-realtime today).
       * ``server_vad``  — the API's VAD segments turns (A/B baseline only;
                           reproduces the Gemini failure mode on music).
-      * ``full_duplex`` — anticipated gpt-live mode: the model decides when to
-                          act, many times per second; no commits, no ticks.
+      * ``full_duplex`` — no commits, no ticks; experiments only. GPT-Live-1
+                          is a separate API surface — use ``provider:
+                          openai_live`` (:class:`LiveConfig`) for it.
     """
 
     api_key: str = ""
     model: str = "gpt-realtime-2.1"
     # Streaming input transcription (the perception plane / tracker feed).
-    # gpt-realtime-whisper is natively streaming and supports the `delay` knob.
-    transcribe_model: str = "gpt-realtime-whisper"
+    # gpt-live-transcribe (2026-07) succeeds gpt-realtime-whisper at the same
+    # price and accepts keyword biasing; whisper remains selectable.
+    transcribe_model: str = "gpt-live-transcribe"
     transcribe_language: str = "en"
     transcribe_delay: str = "low"  # minimal|low|medium|high (gpt-realtime-whisper only)
+    # Keyword hints bias the ASR toward terms it is about to hear. Operator
+    # terms are always sent; up to `transcribe_auto_keywords` more are derived
+    # from the deck (section labels, proper nouns, distinctive lyric words).
+    transcribe_keywords: list[str] = field(default_factory=list)
+    transcribe_auto_keywords: int = 60
+    # Free-form context for the transcriber (gpt-live-transcribe only).
+    transcribe_prompt: str = ""
     base_url: str = "wss://api.openai.com/v1/realtime"
     # Realtime API PCM16 audio is 24 kHz mono; capture audio is resampled if needed.
     sample_rate: int = 24_000
@@ -114,6 +121,54 @@ class OpenAIConfig:
     tracker_autofire_margin: float = 0.08
     # Minimum spacing between [TRACKER] hint items injected into the model's
     # context (candidate shortlists, repeat-cue alerts).
+    hint_cooldown_s: float = 4.0
+
+
+@dataclass
+class LiveConfig:
+    """GPT-Live-1 (``v1/live/sessions``) configuration — ``provider: openai_live``.
+
+    The full-duplex frontend never calls functions itself: it hears the audio
+    and decides *when* to delegate; a backend Responses model holding the
+    manuscript selects the slide via ``trigger_presentation_slide``, which
+    Seeker still executes behind ``evaluate_trigger``. Seeker can also tick
+    that backend on its own clock (``response.create``) when the tracker
+    senses a boundary. See docs/research/gpt-live-1-api.md.
+    """
+
+    api_key: str = ""
+    model: str = "gpt-live-1"
+    base_url: str = "wss://api.openai.com/v1/live/sessions"
+    # The decision brain behind the voice frontend. Luna is the cost tier;
+    # escalate to gpt-5.6-terra if decisions are wrong rather than slow.
+    backend_model: str = "gpt-5.6-luna"
+    backend_reasoning_effort: str = "none"  # none|minimal|low|… ("" = model default)
+    # "priority" selects Fast mode (2x backend token cost; needs project
+    # access) — the knob to turn if delegation→fire latency is the problem.
+    backend_service_tier: str = ""  # ""|auto|default|flex|priority
+    backend_max_output_tokens: int = 64  # a decision is a tool call or HOLD
+    # The frontend always produces speech; Seeker discards it. Voice is
+    # cosmetic but immutable per session.
+    voice: str = "marin"
+    # Live WebSocket PCM16 is 16 or 24 kHz; 16 kHz matches capture directly.
+    sample_rate: int = 16_000
+    # Store the session for a stereo WAV recording (input on the left channel)
+    # — eval-harness material. Storage must be enabled for the project.
+    store: bool = False
+    # Client-driven backend ticks: at most this often, on tracker boundaries…
+    tick_min_interval_s: float = 0.9
+    # …and optionally on a cadence while new transcript arrives (0 = off; the
+    # frontend's own delegations are the primary clock).
+    tick_max_interval_s: float = 0.0
+    # Transcript deltas are buffered this long before feeding the tracker.
+    transcript_flush_s: float = 0.6
+    # Rotate to a fresh session this long before the server's expires_at.
+    session_rotate_margin_s: float = 120.0
+    reconnect_max_backoff_s: float = 8.0
+    # Song-mode tracker fusion (same semantics as OpenAIConfig).
+    tracker_autofire: bool = True
+    tracker_autofire_confidence: float = 0.9
+    tracker_autofire_margin: float = 0.08
     hint_cooldown_s: float = 4.0
 
 
@@ -171,6 +226,10 @@ class PromptConfig:
     # Templates written for the OpenAI conductor regime (tick → tool or HOLD).
     openai_template: str = "prompts/v2.0_sermon_openai.txt"
     openai_song_template: str = "prompts/v2.0_worship_openai.txt"
+    # GPT-Live frontend instructions (delegation policy, no manuscript); the
+    # openai_* templates above become the backend prompt in that provider.
+    live_frontend_template: str = "prompts/v3.0_live_frontend_sermon.txt"
+    live_frontend_song_template: str = "prompts/v3.0_live_frontend_worship.txt"
     manuscript: str = ""
     mode: str = "sermon"
     anticipation_seconds: float = 1.0
@@ -181,11 +240,13 @@ class PromptConfig:
 class SeekerConfig:
     """Top-level configuration aggregating all subsystem configs."""
 
-    # Which realtime brain drives the slides: "openai" (the pivot) or the
-    # legacy "gemini" path.
+    # Which realtime brain drives the slides: "openai" (the conductor),
+    # "openai_live" (GPT-Live-1 frontend + Responses backend), or the legacy
+    # "gemini" path.
     provider: str = "openai"
     audio: AudioConfig = field(default_factory=AudioConfig)
     openai: OpenAIConfig = field(default_factory=OpenAIConfig)
+    openai_live: LiveConfig = field(default_factory=LiveConfig)
     gemini: GeminiConfig = field(default_factory=GeminiConfig)
     propresenter: ProPresenterConfig = field(default_factory=ProPresenterConfig)
     operator: OperatorConfig = field(default_factory=OperatorConfig)
@@ -230,6 +291,7 @@ def load_config(path: str | Path) -> SeekerConfig:
     section_map = {
         "audio": config.audio,
         "openai": config.openai,
+        "openai_live": config.openai_live,
         "gemini": config.gemini,
         "propresenter": config.propresenter,
         "operator": config.operator,

@@ -108,7 +108,7 @@ OPENAI_SONG_SLIDE_TOOL_DECLARATION: dict[str, Any] = {
 
 def get_tool_declaration(mode: str = "sermon", provider: str = "gemini") -> dict[str, Any]:
     """Return the tool declaration for the given mode in the provider's schema."""
-    if provider == "openai":
+    if provider in ("openai", "openai_live"):
         if mode == "song":
             return OPENAI_SONG_SLIDE_TOOL_DECLARATION
         return OPENAI_SLIDE_TOOL_DECLARATION
@@ -135,6 +135,45 @@ def build_system_prompt(
     if anticipation_seconds is not None:
         result = result.replace("{anticipation_seconds}", str(anticipation_seconds))
     result = result.replace("{song_arrangement}", song_arrangement)
+    return result
+
+
+def build_deck_outline(manuscript: Manuscript, mode: str = "") -> str:
+    """A short outline of the deck for a prompt that must not carry the manuscript.
+
+    Song mode lists every slide's label and opening words — small enough for
+    the GPT-Live frontend, and exactly what it needs to hear a boundary
+    coming. Sermon mode gives only the shape of the message plus the scripture
+    references the preacher may call out.
+    """
+    if mode == "song":
+        lines = []
+        for block in manuscript.blocks:
+            opening = " ".join(block.content.split())[:60]
+            label = f" [{block.section_label}]" if block.section_label else ""
+            lines.append(f"- slide {block.index}{label}: {opening}")
+        return "\n".join(lines)
+
+    scripture = [b for b in manuscript.blocks if b.block_type == "scripture"]
+    teaching = [b for b in manuscript.blocks if b.block_type != "scripture"]
+    parts = [f"{len(teaching)} teaching blocks in order"]
+    if scripture:
+        refs = ", ".join(b.reference for b in scripture if b.reference)
+        parts.append(f"{len(scripture)} scripture readings" + (f" ({refs})" if refs else ""))
+    return "; ".join(parts) + "."
+
+
+def build_frontend_prompt(
+    template: str,
+    manuscript: Manuscript,
+    *,
+    mode: str = "",
+    anticipation_seconds: float | None = None,
+) -> str:
+    """Fill a GPT-Live frontend template: deck outline and timing, no manuscript."""
+    result = template.replace("{deck_outline}", build_deck_outline(manuscript, mode))
+    if anticipation_seconds is not None:
+        result = result.replace("{anticipation_seconds}", str(anticipation_seconds))
     return result
 
 

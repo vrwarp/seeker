@@ -19,11 +19,12 @@ docs/design/gpt-live-pivot.md for the full rationale. In short:
     directly (still routed through ``evaluate_trigger``) without waiting for
     the model.
 
-``turn_mode`` keeps the same class ready for gpt-live's API: ``"conductor"``
-is today's mode; ``"full_duplex"`` disables commits/ticks entirely on the
-assumption the model acts on its own, which is how OpenAI describes gpt-live
-("decisions many times per second: … or invoke a tool"); ``"server_vad"``
-reproduces the turn-segmented baseline for A/B comparison.
+``turn_mode`` selects the clock: ``"conductor"`` is today's mode;
+``"server_vad"`` reproduces the turn-segmented baseline for A/B comparison;
+``"full_duplex"`` disables commits/ticks and is kept only for experiments —
+GPT-Live-1 shipped on a different API surface with a different tool model, so
+it is served by :class:`~seeker.live_session.LiveSession` (``provider:
+openai_live``), not by this class. See docs/research/gpt-live-1-api.md.
 """
 
 from __future__ import annotations
@@ -43,20 +44,20 @@ from websockets.asyncio.client import ClientConnection
 
 from seeker.brain import ToolHandler
 from seeker.config import OpenAIConfig
-from seeker.position_tracker import PositionTracker, detect_repeat_cue
+from seeker.perception import TrackerFusionMixin, derive_keywords
+from seeker.position_tracker import PositionTracker
 
 log = logging.getLogger(__name__)
 logging.getLogger("websockets").setLevel(logging.WARNING)
-
-TOOL_NAME = "trigger_presentation_slide"
 
 
 class LinearResampler:
     """Streaming linear-interpolation PCM16 resampler (pure Python).
 
-    The realtime API accepts only 24 kHz mono PCM16; capture hardware and the
-    legacy Gemini path run at 16 kHz. Carries fractional phase and the last
-    sample across chunks so chunk boundaries stay continuous.
+    The Realtime API accepts only 24 kHz mono PCM16; capture hardware, the
+    legacy Gemini path, and GPT-Live sessions run at 16 kHz. Carries
+    fractional phase and the last sample across chunks so chunk boundaries
+    stay continuous.
     """
 
     def __init__(self, src_rate: int, dst_rate: int) -> None:
@@ -97,7 +98,7 @@ class LinearResampler:
         return out.tobytes()
 
 
-class OpenAIRealtimeSession:
+class OpenAIRealtimeSession(TrackerFusionMixin):
     """Manages a GA Realtime API WebSocket session as a silent slide brain.
 
     Responsibilities:
@@ -256,15 +257,42 @@ class OpenAIRealtimeSession:
         return None
 
     def _transcription(self) -> dict[str, Any] | None:
-        if not self.config.transcribe_model:
+        cfg = self.config
+        model = cfg.transcribe_model
+        if not model:
             return None
-        transcription: dict[str, Any] = {"model": self.config.transcribe_model}
-        if self.config.transcribe_language:
-            transcription["language"] = self.config.transcribe_language
-        # `delay` is only honored by gpt-realtime-whisper.
-        if self.config.transcribe_delay and "whisper" in self.config.transcribe_model:
-            transcription["delay"] = self.config.transcribe_delay
+        transcription: dict[str, Any] = {"model": model}
+        if model in ("gpt-live-transcribe", "gpt-transcribe"):
+            # The GPT-Transcribe family takes a `languages` list (never the
+            # singular field), free-form `prompt` context, and `keywords` —
+            # the lyric/scripture biasing the deck can supply.
+            if cfg.transcribe_language:
+                transcription["languages"] = [cfg.transcribe_language]
+            keywords = self.transcription_keywords()
+            if keywords:
+                transcription["keywords"] = keywords
+            if cfg.transcribe_prompt:
+                transcription["prompt"] = cfg.transcribe_prompt
+            return transcription
+        if cfg.transcribe_language:
+            transcription["language"] = cfg.transcribe_language
+        # `delay` is only honored by gpt-realtime-whisper in GA realtime
+        # sessions, and whisper rejects `prompt`.
+        if "whisper" in model:
+            if cfg.transcribe_delay:
+                transcription["delay"] = cfg.transcribe_delay
+        elif cfg.transcribe_prompt:
+            transcription["prompt"] = cfg.transcribe_prompt
         return transcription
+
+    def transcription_keywords(self) -> list[str]:
+        """Keyword hints for the ASR: operator terms plus deck-derived ones."""
+        blocks = self.tracker.blocks if self.tracker is not None else []
+        return derive_keywords(
+            blocks,
+            limit=self.config.transcribe_auto_keywords,
+            extra=self.config.transcribe_keywords,
+        )
 
     def run_coros(self) -> list[Coroutine[Any, Any, None]]:
         """Long-running coroutines for the daemon to supervise."""
@@ -552,113 +580,8 @@ class OpenAIRealtimeSession:
                 self._record_slide(index, source="model")
 
     # ------------------------------------------------------------------
-    # Tracker fusion (perception plane)
+    # Tracker fusion lives in TrackerFusionMixin; this is its wire adapter.
     # ------------------------------------------------------------------
-
-    async def _on_transcript(self, transcript: str) -> None:
-        if self.tracker is None:
-            return
-
-        # Spoken leader cues ("one more time!") precede ad-lib repeats that no
-        # arrangement predicts — warn the model and make it think now.
-        cue = detect_repeat_cue(transcript) if self.mode == "song" else None
-
-        self.tracker.feed(transcript)
-        proposal = self.tracker.propose()
-
-        if (
-            proposal is not None
-            and self.mode == "song"
-            and self.config.tracker_autofire
-            and proposal.confidence >= self.config.tracker_autofire_confidence
-            and proposal.margin >= self.config.tracker_autofire_margin
-        ):
-            # Verbatim lyric evidence with a clear win over every rival
-            # hypothesis (including repeats and off-plan jumps): fire without
-            # waiting for a tick. The handler still applies every
-            # evaluate_trigger guard.
-            result = await self.tool_handler.handle(
-                TOOL_NAME,
-                {"next_slide_index": proposal.index, "section_label": proposal.reason},
-            )
-            if result.get("ok"):
-                self.stats["tracker_fires"] += 1
-                self._record_slide(proposal.index, source=f"tracker:{proposal.reason}")
-                await self._post_state_item(self._slide_state_text)
-            return
-
-        if cue:
-            self._boundary_tick = True
-            await self._post_hint(
-                f"[TRACKER] Leader cue heard: '{cue}'. Expect an ad-lib repeat of the "
-                "current section even if the arrangement moves on — follow the singing."
-            )
-            return
-
-        # Strong-but-ambiguous evidence (near-tie with a twin section or the
-        # current slide → propose() returned None, or a proposal too close to
-        # a rival to autofire): escalate to the model with the shortlist —
-        # it can hear what text cannot show.
-        strong_ambiguity = False
-        if proposal is None and self.mode == "song" and self.tracker.arrangement:
-            movers = [h for h in self.tracker.hypotheses() if h.reason != "current"]
-            strong_ambiguity = bool(movers) and (
-                movers[0].evidence >= self.tracker.propose_threshold
-            )
-
-        if proposal is not None or strong_ambiguity:
-            self._boundary_tick = True
-            await self._post_hint(self._format_hypotheses_hint())
-        elif self.tracker.near_boundary():
-            self._boundary_tick = True
-
-    def _format_hypotheses_hint(self) -> str:
-        top = [h for h in self.tracker.hypotheses() if h.evidence > 0.4][:3]
-        if not top:
-            return ""
-        listing = "; ".join(
-            f"slide {h.index}"
-            + (f" '{h.label}'" if h.label else "")
-            + f" ({h.reason}, {h.evidence:.2f})"
-            for h in top
-        )
-        return (
-            f"[TRACKER] The lyrics being sung match more than one slide: {listing}. "
-            "Decide by ear (arrangement order, band cues, which repeat this is)."
-        )
-
-    async def _post_hint(self, text: str) -> None:
-        """Inject a rate-limited advisory item for the model's next decision."""
-        if not text:
-            return
-        now = time.monotonic()
-        if now - self._last_hint_at < self.config.hint_cooldown_s:
-            return
-        self._last_hint_at = now
-        await self._post_state_item(text)
-
-    def _record_slide(self, index: int, source: str) -> None:
-        label = ""
-        if self.tracker is not None:
-            self.tracker.anchor(index)
-            label = self.tracker.label_for(index)
-        label_part = f" ({label})" if label else ""
-        self._slide_state_text = (
-            f"[STATE] Slide {index}{label_part} is now on screen (via {source})."
-        )
-
-    def notify_external_slide_change(self, index: int) -> None:
-        """A human moved the deck: re-anchor and tell the model to yield."""
-        if self.tracker is not None:
-            self.tracker.anchor(index)
-        self._slide_state_text = f"[STATE] Operator manually moved to slide {index}."
-        if self._running and self._ws is not None:
-            asyncio.ensure_future(
-                self._post_state_item(
-                    f"{self._slide_state_text} Re-anchor to it and hold until the "
-                    "audio clearly moves on."
-                )
-            )
 
     async def _post_state_item(self, text: str) -> None:
         """Inject a system item so the model always knows the true deck state."""
