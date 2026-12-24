@@ -388,9 +388,18 @@ to fear, And grace my fears relieved"). The words were the same and the tracker 
 punctuation, but it suggests the transcript comes from a model that knows the hymn, and leaves a question:
 when a singer departs from the sheet, does the transcript follow the voice?
 
+Is it the right API? It is the only one: Google's tool table gives Duplex 1 function calling as "asynchronous
+on Live Interactions API only", delivered as `function_call` and `function_result` events, which is what
+Seeker sends and reads; the `behavior: NON_BLOCKING` setting of the older `BidiGenerateContent` API has no
+counterpart here (the SDK says that field "is currently only supported by the BidiGenerateContent method").
+The listening run now counts every kind of event the server sends, so that a call arriving in some other
+form would show.
+
 Still to run, in the order `--matrix` takes them: the same reading without pauses, which is what singing is
-like; that with Google's block for interrupting; the reading with two lines swapped, which answers the
-question above; and the reasoning depth at the API's default instead of `low`.
+like; `generation_config.tool_choice: "any"`, which the Interactions API documents for ordinary requests as
+constraining the model to call a function and the Live guide does not mention; the reading with two lines
+swapped, which answers the question above; and the reading without pauses with Google's block for
+interrupting.
 
 **The free tier is five sessions a day.** The sixth create call was refused: "Rate limit exceeded for model
 gemini-live-duplex-1 (limit: 5 requests per day on Free Tier). Please retry in 1h51m45s". Seeker opens one

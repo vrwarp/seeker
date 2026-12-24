@@ -3,7 +3,8 @@
  *
  *   GEMINI_API_KEY=... node test/live/listen.ts                 one run, as Seeker is configured by default
  *   GEMINI_API_KEY=... node test/live/listen.ts --matrix        the runs that the ones so far called for
- *   ... --profile quiet | --interruption high | --reader continuous|reordered | --thinking medium | --verbose
+ *   ... --profile quiet | --interruption high | --reader continuous|reordered | --thinking medium
+ *       | --tool-choice any | --verbose
  *
  * Each run is one session of about forty seconds: roughly six cents on a paid key, and one of the five
  * sessions a day the free tier allows. The recording and the time each line starts and ends are in
@@ -16,6 +17,9 @@
  * - when Seeker's own lyric tracker, fed the model's transcript of the room, would have shown it;
  * - when the model asked for it by saying its number;
  * - when the model asked for it by calling the function.
+ *
+ * It also counts every kind of event the server sent, so that a call arriving in some form Seeker does not read
+ * would show.
  *
  * It needs a direct connection: `seeker doctor` says whether a WebSocket gets through.
  */
@@ -82,6 +86,11 @@ export interface Variant {
    * with the second and third lines swapped, so the reading leaves the plan and comes back.
    */
   reader: 'paused' | 'continuous' | 'reordered';
+  /**
+   * `generation_config.tool_choice`, which the Interactions API documents for ordinary requests (`any`: "Model
+   * is constrained to always predict a function call") and the Live guide does not mention. Left out when unset.
+   */
+  toolChoice?: 'any' | 'auto' | 'validated';
 }
 
 export const DEFAULT_VARIANT: Variant = {
@@ -100,12 +109,13 @@ export const DEFAULT_VARIANT: Variant = {
 export const MATRIX: Variant[] = [
   // It spoke in the pauses between lines. What does it do when there are none, as in singing?
   { ...DEFAULT_VARIANT, reader: 'continuous' },
-  // Google's block for a model that chimes in while the other side is still speaking.
-  { ...DEFAULT_VARIANT, reader: 'continuous', interruption: 'high' },
+  // The one documented setting that constrains a model to call a function. Does a live session take it, and
+  // does a real `function_call` then arrive?
+  { ...DEFAULT_VARIANT, toolChoice: 'any' },
   // Does the transcript follow the voice or the lyric sheet, and does the tracker follow a jump and its return?
   { ...DEFAULT_VARIANT, reader: 'reordered' },
-  // The API's own default depth for the reasoning model that makes the calls, which never ran at `low`.
-  { ...DEFAULT_VARIANT, thinking: 'medium' },
+  // Google's block for a model that chimes in while the other side is still speaking.
+  { ...DEFAULT_VARIANT, reader: 'continuous', interruption: 'high' },
 ];
 
 export interface Asked {
@@ -126,6 +136,8 @@ export interface ListenResult {
   bySpeech: Asked[];
   byFunction: Asked[];
   usage: BrainUsage;
+  /** How many events of each kind the server sent. */
+  events: Record<string, number>;
   errors: string[];
 }
 
@@ -192,9 +204,11 @@ export async function listen(
   if (!speech && !options.recording) throw new Error('test/live/fixtures/reader.wav is missing');
   const brain = new Duplex1Brain({
     endpoint,
-    wire: false,
+    // Every frame is passed on, so that each kind of event the server sends can be counted.
+    wire: true,
     thinkingLevel: variant.thinking,
     profile: { style: variant.style, interruption: variant.interruption, backchannel: variant.backchannel },
+    ...(variant.toolChoice ? { generationConfig: { tool_choice: variant.toolChoice } } : {}),
   });
   // The tracker as the engine runs it when Seeker is armed: words of another slide first, else the end of this
   // one; and its own slide changes are taken as made.
@@ -220,6 +234,7 @@ export async function listen(
       thinkingOutputTokens: 0,
       estimatedCostUsd: 0,
     },
+    events: {},
     errors: [],
   };
   const speaking = new Map<string, { atMs: number; text: string }>();
@@ -269,6 +284,10 @@ export async function listen(
       result.errors.push(event.message);
       note(`ERROR ${event.message}`);
     }
+    if (event.type === 'wire' && event.direction === 'in') {
+      const kind = String(event.event['event_type'] ?? '(none)');
+      result.events[kind] = (result.events[kind] ?? 0) + 1;
+    }
   });
 
   await brain.start({ plan, item, currentIndex: 0, resuming: false });
@@ -309,6 +328,7 @@ export function describeVariant(variant: Variant): string {
   const parts = [`${variant.style} profile`, `${variant.reader} reading`, `thinking ${variant.thinking}`];
   if (variant.interruption !== 'default') parts.push(`interruption ${variant.interruption}`);
   if (variant.backchannel !== 'default') parts.push(`backchannel ${variant.backchannel}`);
+  if (variant.toolChoice) parts.push(`tool_choice ${variant.toolChoice}`);
   return parts.join(', ');
 }
 
@@ -347,6 +367,12 @@ export function report(result: ListenResult): string {
     `usage: ${usage.audioSeconds} s of audio, thinking tokens ${usage.thinkingInputTokens} in and ` +
       `${usage.thinkingOutputTokens} out, about $${usage.estimatedCostUsd.toFixed(3)}`,
   );
+  // Everything the server sent, by kind. `function_call` is the only event that asks for a tool; a call that
+  // came in any other form would show here as something Seeker does not read.
+  const kinds = Object.entries(result.events)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([kind, count]) => `${kind} ${count}`);
+  out.push(`events received: ${kinds.join(', ') || '(none)'}`);
   for (const error of result.errors) out.push(`error: ${error}`);
   return out.join('\n');
 }
@@ -369,6 +395,7 @@ async function main(argv: string[]): Promise<number> {
     interruption: (value('--interruption') as Variant['interruption']) ?? 'default',
     backchannel: (value('--backchannel') as Variant['backchannel']) ?? 'default',
     thinking: (value('--thinking') as Variant['thinking']) ?? 'low',
+    ...(value('--tool-choice') ? { toolChoice: value('--tool-choice') as Variant['toolChoice'] } : {}),
     reader:
       value('--reader') === 'continuous'
         ? 'continuous'
