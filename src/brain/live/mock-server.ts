@@ -47,6 +47,11 @@ export interface MockLiveServerOptions {
    * "the server will replay events", so the attachment is confirmed and the terminal event is sent again.
    */
   endedAttach?: 'refuse' | 'replay';
+  /**
+   * False stands in for a network that does not pass WebSockets: a proxy that drops the `Upgrade` from the
+   * handshake, so that the API sees an ordinary request for the live endpoint. Default true.
+   */
+  webSockets?: boolean;
 }
 
 type InteractionState = 'created' | 'connected' | 'detached' | 'completed' | 'cancelled' | 'terminated';
@@ -409,6 +414,34 @@ export class MockInteraction {
   }
 }
 
+const NOT_A_WEBSOCKET = 'Live interactions are only supported over WebSocket on v1alpha and v1beta.';
+
+/** `GET /v1beta/models/{model}` as the real API answered on 2026-12-24. */
+const MODELS: Record<string, Record<string, unknown>> = {
+  [DUPLEX_1]: {
+    name: `models/${DUPLEX_1}`,
+    version: DUPLEX_1,
+    displayName: 'Gemini Live Duplex 1',
+    description: 'Gemini Live Duplex 1',
+    inputTokenLimit: 1048576,
+    outputTokenLimit: 65536,
+    thinking: true,
+  },
+  [LIVE_1]: {
+    name: `models/${LIVE_1}`,
+    version: LIVE_1,
+    displayName: 'Gemini Live 1',
+    description: 'Gemini Live 1',
+    inputTokenLimit: 131072,
+    outputTokenLimit: 65536,
+    temperature: 1,
+    topP: 0.95,
+    topK: 64,
+    maxTemperature: 2,
+    thinking: true,
+  },
+};
+
 function hasSearch(tools: unknown): boolean {
   return Array.isArray(tools) && tools.some((tool) => isRecord(tool) && tool['type'] === 'google_search');
 }
@@ -437,6 +470,15 @@ export class MockLiveServer {
         socket.destroy();
         return;
       }
+      if (!this.#options.webSockets) {
+        // What the real API answered, on 2026-12-24, to a handshake whose upgrade a proxy had removed.
+        const body = JSON.stringify({ error: { message: NOT_A_WEBSOCKET, code: 'not_found' } });
+        socket.end(
+          `HTTP/1.1 404 Not Found\r\nContent-Type: application/json; charset=UTF-8\r\n` +
+            `Content-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`,
+        );
+        return;
+      }
       this.#wss.handleUpgrade(request, socket, head, (ws) => this.#live(ws, request, url));
     });
   }
@@ -450,6 +492,7 @@ export class MockLiveServer {
       createDelayMs: options.createDelayMs ?? 0,
       connectDelayMs: options.connectDelayMs ?? 0,
       endedAttach: options.endedAttach ?? 'refuse',
+      webSockets: options.webSockets ?? true,
     });
     await new Promise<void>((resolve) => server.#http.listen(0, '127.0.0.1', resolve));
     return server;
@@ -527,6 +570,13 @@ export class MockLiveServer {
         this.#create(body, response);
         return;
       }
+      const model = /^\/v1beta\/models\/([^/]+)$/.exec(url.pathname);
+      if (request.method === 'GET' && model) {
+        const described = MODELS[decodeURIComponent(model[1]!)];
+        if (described) json(response, 200, described);
+        else fail(response, 404, 'not_found', `models/${decodeURIComponent(model[1]!)} is not found.`);
+        return;
+      }
       const token = /^\/v1beta\/interactions\/([^/]+)\/auth_tokens$/.exec(url.pathname);
       if (request.method === 'POST' && token) {
         const id = decodeURIComponent(token[1]!);
@@ -561,22 +611,24 @@ export class MockLiveServer {
       return;
     }
     const model = body['model'];
-    // ASSUMED: the wording of these validation errors. The rules themselves, and the codes, are documented.
+    // ASSUMED: the wording of the validation errors not marked as observed. The rules and codes are documented.
     if (model !== DUPLEX_1 && model !== LIVE_1) {
       fail(response, 404, 'model_not_found', `Model ${String(model)} is not a Live Interactions model.`);
       return;
     }
     if (body['store'] !== false) {
-      fail(response, 400, 'invalid_request', 'Live Interactions sessions require "store": false.');
+      // Status, code and wording as the real API answered on 2026-12-24.
+      fail(response, 400, 'invalid_request', 'store=true is not supported for this model; set store=false.');
       return;
     }
     const config = isRecord(body['generation_config']) ? body['generation_config'] : {};
     if (model === DUPLEX_1 && config['thinking_level'] === 'minimal') {
+      // Status, code and wording as the real API answered on 2026-12-24.
       fail(
         response,
         400,
         'invalid_request',
-        'thinking_level "minimal" is not supported on gemini-live-duplex-1.',
+        'Thinking level THINKING_LEVEL_MINIMAL is not supported for this model. Please retry with other thinking level.',
       );
       return;
     }

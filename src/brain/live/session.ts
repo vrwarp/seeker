@@ -26,6 +26,7 @@ import WebSocket from 'ws';
 import { type Clock, systemClock } from '../../core/clock.ts';
 import { AUDIO_FRAME_BYTES, AUDIO_FRAME_MS } from '../../core/types.ts';
 import { agentFor, createInteraction, LiveApiError, type LiveEndpoint } from './http.ts';
+import { readRefusal } from './reach.ts';
 import {
   type ClientEvent,
   type CreateInteractionBody,
@@ -374,12 +375,11 @@ export class LiveSession {
         this.#sendOn(socket, { event_type: 'interaction.connect', id });
       });
       socket.on('unexpected-response', (_request, response) => {
-        refusal = new LiveApiError(
-          `The Live API refused the WebSocket upgrade with HTTP ${response.statusCode}`,
-          response.statusCode ?? 0,
-        );
-        response.resume();
-        socket.terminate();
+        // Not a WebSocket after all. What the server says in the body is the useful part.
+        readRefusal(response, (error) => {
+          refusal ??= error;
+          socket.terminate();
+        });
       });
       socket.on('message', (data) => {
         if (leg !== this.#leg) return;

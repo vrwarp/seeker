@@ -20,10 +20,12 @@ Seeker was rebuilt in TypeScript around three decisions.
    presenter, store. Each has its own tests and a lightweight stand-in, so the whole program runs with no key,
    microphone or ProPresenter.
 
-No authenticated Duplex 1 session has been run: no API key was available while this was built. The client is
-verified against Google's documentation, Google's SDK source, Google's SDK itself (connected to this
-repository's stand-in server) and the real endpoint's behaviour without a key. What that leaves unproven is
-listed under [Not verified](#not-verified), with the procedure to settle it.
+The client is verified against Google's documentation, Google's SDK source, Google's SDK itself (connected to
+this repository's stand-in server), and, with a real key, the REST half of the real API: Seeker's create call
+is accepted as sent. **No audio has been streamed to the real model.** The machine this was built on reaches
+the internet through a proxy that does not pass WebSockets to a host it holds a credential for, so the
+streaming half could not be exercised there. What that leaves unproven is listed under
+[Not verified](#not-verified), with the procedure to settle it.
 
 ## Why a rebuild
 
@@ -331,8 +333,12 @@ stand-in server.
 
 ### Not verified
 
-1. **Any authenticated session.** Creation succeeding with the exact body Seeker sends; the model accepting
-   the tool; the events arriving as documented.
+1. **Anything over the WebSocket.** Attaching, the audio pacing, transcripts, function calls, usage reports
+   and reconnection arriving as documented. Confirmed with a real key on 2026-12-24, over REST: the model is
+   offered to the key; the create call succeeds with the exact body Seeker sends, instruction and tool
+   included; `thinking_level: minimal` is refused as documented; errors have the documented shape
+   (`{error: {code: "invalid_request", message}}`); the silent seed used for recovery is accepted; a
+   short-lived token can be minted for an interaction.
 2. **Whether Duplex 1 calls the tool on overheard speech**, how late, and whether it says the slide number.
 3. **Sung lyrics**: the quality of the room transcript over a band, which the tracker depends on.
 4. **Forty minutes of one-way speech** and the mandatory reconnect inside an hour.
@@ -351,9 +357,11 @@ stand-in server.
 
 With a paid key, in this order; each step is cheap and each can end the experiment early.
 
-1. `seeker doctor`, then `pnpm test:live`. The live test checks the protocol, then reads four lines of a
-   hymn to the model in a synthetic voice and prints how long after each line the slide was asked for, and by
-   which path. (Item 1 and a first look at item 2; about ten cents.)
+1. `seeker doctor`, then `pnpm test:live`, on a machine with a direct connection. Doctor checks the key and,
+   separately, that a WebSocket reaches the live endpoint: a proxy that inspects traffic can pass the first
+   and drop the second, which is what stopped this step where Seeker was built. The live test checks the
+   protocol, then reads four lines of a hymn to the model in a synthetic voice and prints how long after each
+   line the slide was asked for, and by which path. (Item 1 and a first look at item 2; about ten cents.)
 2. Record one service: `journal.recordAudio: true`, `presenter.kind: propresenter`, disarmed, beside the
    normal operator. This costs about $10 and produces the only dataset that matters.
 3. `seeker score` that journal: how often and how late each path would have fired against the operator.

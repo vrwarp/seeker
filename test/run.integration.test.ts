@@ -213,8 +213,39 @@ describe('the other commands', () => {
     expect(report.out).toContain(
       'ok    presenter: in-memory presenter; live deck "Amazing Grace" with 4 slides',
     );
-    // The mock has no models endpoint: doctor must report that as a failed check, not crash.
-    expect(report.out).toContain('FAIL  Gemini API:');
+    expect(report.out).toContain(
+      'ok    Gemini API: the key is accepted and Gemini Live Duplex 1 is offered to it',
+    );
+    expect(report.out).toContain('ok    Live API WebSocket: a WebSocket reaches the live endpoint');
+    expect(report.out).toContain('Everything checks out.');
+    expect(report.code).toBe(0);
+    // Doctor opened no session: nothing was created on the API.
+    expect(server.interactions.size).toBe(0);
+  });
+
+  it('tells a network that does not pass WebSockets apart from a bad key', async () => {
+    // The key is accepted over HTTPS, and the WebSocket is not let through: what a proxy that inspects
+    // traffic does. Following a service would fail on its first connection; doctor says so beforehand.
+    await server.close();
+    server = await MockLiveServer.start({ statusIntervalMs: 500, webSockets: false });
+    await writeFile(
+      join(dir, 'proxied.yaml'),
+      [
+        'plan: service.yaml',
+        'audio: { kind: file, path: room.wav }',
+        `brain: { kind: duplex1, apiKey: test-key, baseUrl: "${server.baseUrl}" }`,
+        'presenter: { kind: memory }',
+        `data: ${JSON.stringify(join(dir, 'data'))}`,
+      ].join('\n'),
+    );
+    const report = await run(['doctor', '--config', join(dir, 'proxied.yaml')]);
+    expect(report.out).toContain('ok    Gemini API:');
+    expect(report.out).toContain(
+      'FAIL  Live API WebSocket: The Live API refused the WebSocket upgrade with HTTP 404',
+    );
+    expect(report.out).toContain('Live interactions are only supported over WebSocket');
+    expect(report.out).toContain('does not pass WebSockets');
+    expect(report.out).toContain('1 problem to fix.');
     expect(report.code).toBe(1);
   });
 

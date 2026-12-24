@@ -5,6 +5,7 @@ import { access, constants, mkdir } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { buildPlan, buildPresenter } from '../app/build.ts';
 import { getModel } from '../brain/live/http.ts';
+import { probeLiveSocket } from '../brain/live/reach.ts';
 import type { Io } from '../cli.ts';
 import { loadConfig } from '../config/config.ts';
 import { checkScreen } from '../core/screen.ts';
@@ -116,15 +117,24 @@ export async function doctorCommand(argv: readonly string[], io: Io): Promise<nu
   }
 
   if (config.brain.kind === 'duplex1') {
+    const endpoint = {
+      apiKey: config.brain.apiKey,
+      ...(config.brain.baseUrl ? { baseUrl: config.brain.baseUrl } : {}),
+    };
     try {
-      const model = await getModel(
-        { apiKey: config.brain.apiKey, ...(config.brain.baseUrl ? { baseUrl: config.brain.baseUrl } : {}) },
-        config.brain.model,
-      );
+      const model = await getModel(endpoint, config.brain.model);
       const name = typeof model['displayName'] === 'string' ? model['displayName'] : config.brain.model;
       pass('Gemini API', `the key is accepted and ${name} is offered to it`);
     } catch (error) {
       fail('Gemini API', (error as Error).message);
+    }
+    // The key working over HTTPS does not mean a WebSocket gets through: a proxy may drop the upgrade. The
+    // socket is opened and closed again with nothing sent, so no session is created or billed.
+    try {
+      await probeLiveSocket(endpoint);
+      pass('Live API WebSocket', 'a WebSocket reaches the live endpoint');
+    } catch (error) {
+      fail('Live API WebSocket', (error as Error).message);
     }
   } else {
     pass('brain', 'scripted (no model)');

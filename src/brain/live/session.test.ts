@@ -154,6 +154,20 @@ describe('starting', () => {
     expect(states(events)).toEqual(['creating', 'connecting', 'live']);
   });
 
+  it('fails with what the API said when the WebSocket upgrade does not get through', async () => {
+    // Seen for real on 2026-12-24: the create call succeeded and a proxy dropped the upgrade.
+    await server.close();
+    server = await MockLiveServer.start({ statusIntervalMs: 0, webSockets: false });
+    const { session, events } = open();
+    const error = (await session.start().catch((caught: unknown) => caught)) as LiveApiError;
+    expect(error).toBeInstanceOf(LiveApiError);
+    expect(error.status).toBe(404);
+    expect(error.message).toContain('Live interactions are only supported over WebSocket');
+    expect(error.message).toContain('does not pass WebSockets');
+    expect(error.retryable).toBe(false);
+    expect(states(events)).toEqual(['creating', 'connecting', 'failed']);
+  });
+
   it('cannot be started twice', async () => {
     const { session } = open();
     await session.start();

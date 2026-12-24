@@ -11,9 +11,9 @@ resumes where it stopped. Every piece is swappable from one configuration file.
 > **Status, 24 December 2026.** This is a ground-up rebuild (the earlier Python version is kept in
 > [`legacy/python`](legacy/python)). Every piece has tests, the Duplex 1 client is checked against Google's
 > own SDK and against the real endpoint's error behaviour, and the whole path runs end to end against a
-> stand-in for Google's API. **It has not yet been run against a real Duplex 1 session or a real
-> ProPresenter**: see [What still needs a real room](#what-still-needs-a-real-room) before trusting it with
-> a service.
+> stand-in for Google's API. With a real key, the real API accepts Seeker's create call as sent. **No audio
+> has yet been streamed to the real model, and no real ProPresenter has been driven**: see
+> [What still needs a real room](#what-still-needs-a-real-room) before trusting it with a service.
 
 ## See it in one minute
 
@@ -86,6 +86,9 @@ Each row is one interface in [`src/core/types.ts`](src/core/types.ts) and one se
    ```bash
    node bin/seeker.mjs doctor
    ```
+
+   It checks the key and, separately, that a WebSocket reaches Google: some proxies and firewalls pass
+   ordinary requests and drop WebSockets, and Seeker cannot listen through those.
 
 5. Follow the service:
 
