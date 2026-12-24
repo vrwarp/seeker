@@ -255,6 +255,203 @@ describe('boundary', () => {
   });
 });
 
+describe('the end of a slide', () => {
+  /** Feed words one at a time, as the real API sends them, and report the first proposal and the word it came on. */
+  const hearing = (tracker: PositionTracker, words: string) => {
+    for (const word of words.split(' ')) {
+      tracker.feed(` ${word}`);
+      const proposal = tracker.atSlideEnd();
+      if (proposal) return { proposal, on: word };
+    }
+    return null;
+  };
+
+  it('calls for the planned next slide on the last word of the one on screen', () => {
+    const tracker = song();
+    const heard = hearing(
+      tracker,
+      'Amazing grace how sweet the sound that saved a wretch like me I once was lost',
+    );
+    expect(heard).toMatchObject({
+      on: 'me',
+      proposal: { index: 1, reason: 'slide_end', label: 'Verse 1' },
+    });
+    expect(heard!.proposal.confidence).toBeGreaterThanOrEqual(0.9);
+    // Words of the next slide are not needed, and `propose()` has nothing to say yet.
+    expect(tracker.propose()).toBeNull();
+  });
+
+  it('does not end a slide on its last words alone: most of it must have been heard since it came up', () => {
+    // The singers come in late, or the words are an echo of something else: only the ending is heard.
+    expect(hearing(song(), 'wretch like me')).toBeNull();
+    expect(hearing(song(), 'saved a wretch like me')).toBeNull();
+    expect(hearing(song(), 'sound that saved a wretch like me')).toBeNull();
+    // Eight of its twelve words, the last ones among them: it has ended.
+    expect(hearing(song(), 'the sound that saved a wretch like me')?.on).toBe('me');
+  });
+
+  it('counts from the moment the slide came up', () => {
+    const tracker = song();
+    tracker.feed('Amazing grace how sweet the sound that saved a wretch like me');
+    tracker.anchor(1); // the slide changed: what was heard before belongs to the slide before
+    expect(tracker.atSlideEnd()).toBeNull();
+    expect(hearing(tracker, 'I once was lost but now am found was blind but now I see')).toMatchObject({
+      on: 'see',
+      proposal: { index: 2, label: 'Chorus' },
+    });
+  });
+
+  it('survives a word the transcript got wrong or dropped', () => {
+    const tracker = song();
+    expect(
+      hearing(tracker, 'amazing grace how sweet the sound that saved a wrench like me')?.proposal.index,
+    ).toBe(1);
+    const dropped = song();
+    expect(hearing(dropped, 'amazing grace how sweet the sound saved a wretch like me')?.proposal.index).toBe(
+      1,
+    );
+  });
+
+  it('wants the whole slide when its closing words also occur earlier in it', () => {
+    const blocks: TrackerBlock[] = [
+      { index: 0, label: 'Chorus', text: 'Holy holy holy Lord God Almighty\nholy holy holy' },
+      { index: 1, label: 'Verse', text: 'Early in the morning our song shall rise to thee' },
+    ];
+    const tracker = new PositionTracker(blocks, null);
+    // "holy holy holy" is how the slide ends, and also how it begins.
+    expect(hearing(tracker, 'holy holy holy')).toBeNull();
+    expect(hearing(tracker, 'Lord God Almighty holy holy')).toBeNull();
+    expect(hearing(tracker, 'holy')).toMatchObject({ proposal: { index: 1 } });
+  });
+
+  it('follows the arrangement into a repeat, and has nothing to call for at the end of the plan', () => {
+    const tracker = song();
+    tracker.anchor(5); // the last slide of verse 2; the plan goes back to the chorus
+    expect(hearing(tracker, 'He will my shield and portion be as long as life endures')).toMatchObject({
+      proposal: { index: 2, label: 'Chorus' },
+    });
+    tracker.anchor(2);
+    tracker.anchor(3); // the last slide of the plan
+    expect(hearing(tracker, 'Tis grace has brought me safe thus far and grace will lead me home')).toBeNull();
+  });
+
+  it('leaves paraphrased slides alone, on either side', () => {
+    const blocks: TrackerBlock[] = [
+      { index: 0, label: 'Reading', text: 'The people walking in darkness have seen a great light' },
+      { index: 1, label: 'Point', text: 'Light shows you what is really in the room', verbatim: false },
+      {
+        index: 2,
+        label: 'Reading',
+        text: 'The light shines in the darkness and the darkness has not overcome it',
+      },
+    ];
+    const tracker = new PositionTracker(blocks, null);
+    // A reading ends, but what follows is said in the speaker's own words: no telling when.
+    expect(hearing(tracker, 'the people walking in darkness have seen a great light')).toBeNull();
+    tracker.anchor(1);
+    expect(hearing(tracker, 'light shows you what is really in the room')).toBeNull();
+  });
+
+  it('replays the first real run: each slide is called for before its line begins', () => {
+    // The room transcript exactly as the real API delivered it on 2026-12-24, with the second each committed
+    // fragment arrived at. The reader's lines began at 1.0, 7.9, 14.9 and 21.5 seconds.
+    const heard: [number, string][] = [
+      [2.2, ' Amazing'],
+      [2.8, ' grace'],
+      [3.0, ' how'],
+      [3.4, ' sweet'],
+      [3.6, ' the'],
+      [4.2, ' sound'],
+      [4.4, ' that'],
+      [4.8, ' saved a'],
+      [5.2, ' wretch'],
+      [5.4, ' like'],
+      [5.6, ' me'],
+      [8.8, ' I'],
+      [9.2, ' once was'],
+      [9.8, ' lost'],
+      [10.0, ' but'],
+      [10.2, ' now'],
+      [10.4, ' am'],
+      [11.0, ' found'],
+      [11.2, ' was'],
+      [11.6, ' blind'],
+      [12.0, ' but'],
+      [12.2, ' now'],
+      [12.4, ' I'],
+      [12.6, ' see'],
+      [16.0, ' Twas'],
+      [16.4, ' grace'],
+      [16.6, ' that'],
+      [16.8, ' taught'],
+      [17.0, ' my'],
+      [17.2, ' heart'],
+      [17.4, ' to'],
+      [17.8, ' fear'],
+      [18.0, ' and'],
+      [18.4, ' grace'],
+      [18.6, ' my'],
+      [18.8, ' fears'],
+      [19.4, ' relieved'],
+      [22.4, ' How'],
+      [22.8, ' precious'],
+      [23.0, ' did'],
+      [23.2, ' that'],
+      [23.6, ' grace'],
+      [24.0, ' appear'],
+      [24.2, ' the'],
+      [24.6, ' hour I'],
+      [25.2, ' first'],
+      [25.8, ' believed'],
+    ];
+    const lineBegins = [1.0, 7.935, 14.885, 21.52];
+    const blocks: TrackerBlock[] = [
+      { index: 0, label: 'Verse 1', text: 'Amazing grace how sweet the sound\nthat saved a wretch like me' },
+      { index: 1, label: 'Verse 1', text: 'I once was lost but now am found\nwas blind but now I see' },
+      {
+        index: 2,
+        label: 'Verse 2',
+        text: 'Twas grace that taught my heart to fear\nand grace my fears relieved',
+      },
+      { index: 3, label: 'Verse 2', text: 'How precious did that grace appear\nthe hour I first believed' },
+    ];
+    const run = (advanceAtSlideEnd: boolean): [number, number][] => {
+      const tracker = new PositionTracker(blocks, ['Verse 1', 'Verse 2']);
+      tracker.anchor(0);
+      const shown: [number, number][] = [];
+      for (const [at, text] of heard) {
+        tracker.feed(text);
+        const entered = tracker.propose();
+        const proposal =
+          entered && entered.confidence >= 0.9 && entered.margin >= 0.08
+            ? entered
+            : advanceAtSlideEnd
+              ? tracker.atSlideEnd()
+              : null;
+        if (!proposal) continue;
+        shown.push([proposal.index, at]);
+        tracker.anchor(proposal.index);
+      }
+      return shown;
+    };
+
+    // Waiting for the next slide's opening words: each slide about 1.9 seconds after its line began.
+    expect(run(false)).toEqual([
+      [1, 9.8],
+      [2, 16.8],
+      [3, 23.2],
+    ]);
+    // On the last word of the slide before: each slide more than two seconds before its line begins.
+    const early = run(true);
+    expect(early).toEqual([
+      [1, 5.6],
+      [2, 12.6],
+      [3, 19.4],
+    ]);
+    for (const [index, at] of early) expect(lineBegins[index]! - at).toBeGreaterThan(2);
+  });
+});
+
 describe('tail', () => {
   it('keeps only the last words heard', () => {
     const tracker = song({ tailTokens: 4 });

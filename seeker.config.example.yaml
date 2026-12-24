@@ -61,6 +61,9 @@ engine:
   trackerAutofire: true
   trackerConfidence: 0.9
   trackerMargin: 0.08
+  # Show the planned next slide as the last words of the one on screen are heard, the way a person at the desk
+  # does, rather than a couple of seconds into the next line. Words that go elsewhere still correct it.
+  advanceAtSlideEnd: true
   # Follow the presenter from deck to deck.
   followPresenter: true
   # A hard stop: sessions are billed by the minute.

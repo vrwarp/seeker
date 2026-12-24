@@ -172,6 +172,24 @@ describe('profiles', () => {
     expect(systemInstruction.indexOf(KNOBS.backchannelLow)).toBeGreaterThan(slides);
   });
 
+  it('says outright that speaking over the room is wanted, only when the interrupting block is used', () => {
+    const over = 'Do not wait for a pause: nobody hears you.';
+    expect(buildPrompt(song, '').systemInstruction).not.toContain(over);
+    expect(
+      buildPrompt(song, '', { style: 'callout', backchannel: 'default', interruption: 'low' })
+        .systemInstruction,
+    ).not.toContain(over);
+    const high = buildPrompt(song, '', { style: 'callout', backchannel: 'default', interruption: 'high' });
+    expect(high.systemInstruction).toContain(over);
+    expect(high.systemInstruction.indexOf(over)).toBeLessThan(high.systemInstruction.indexOf('SLIDES'));
+    expect(high.systemInstruction.endsWith(KNOBS.interruptionHigh)).toBe(true);
+    // Asked never to speak, it is not also asked to speak over the room.
+    expect(
+      buildPrompt(song, '', { style: 'quiet', backchannel: 'default', interruption: 'high' })
+        .systemInstruction,
+    ).not.toContain(over);
+  });
+
   it('keeps the exact punctuation Google publishes, the em dash included', () => {
     expect(KNOBS.interruptionLow).toContain('stalls—even');
     expect(KNOBS.backchannelLow.startsWith('Model backchannel frequency: LOW.\n- Do not emit')).toBe(true);

@@ -155,6 +155,7 @@ const OUTCOMES = {
 };
 
 const TRACKER_WHY = {
+  slide_end: 'the slide before had ended',
   arrangement_next: 'planned next',
   repeat_section: 'repeat of the section',
   section_jump: 'jump to a section',

@@ -148,6 +148,7 @@ export function buildEngine(
       trackerAutofire: config.engine.trackerAutofire,
       trackerConfidence: config.engine.trackerConfidence,
       trackerMargin: config.engine.trackerMargin,
+      advanceAtSlideEnd: config.engine.advanceAtSlideEnd,
       followPresenter: config.engine.followPresenter,
       maxSessionMs: config.engine.maxSessionMinutes * 60_000,
     },

@@ -577,6 +577,128 @@ describe('the tracker', () => {
     expect(r.brains[0]!.positions).toEqual([{ index: 1, cause: 'tracker' }]);
   });
 
+  /** A line as the real API delivers it: one committed word at a time, 100 ms apart from `fromMs`. */
+  const wordByWord = (fromMs: number, line: string): ScriptStep[] =>
+    line.split(' ').map((word, at) => ({ atMs: fromMs + at * 100, say: ` ${word}` }));
+
+  it('shows the planned next slide on the last word of the one on screen, before the next line begins', async () => {
+    const r = rig({
+      scripts: {
+        song: [
+          ...wordByWord(100, 'Amazing grace how sweet the sound that saved a wretch like me'),
+          ...wordByWord(2000, 'I once was lost but now am found'),
+        ],
+      },
+    });
+    await r.presenter.connect();
+    r.presenter.operatorGoTo(0);
+    await r.engine.start();
+    // Up to the last word of the first slide (the twelfth, at 1.2 s) and no further.
+    await r.play(1300);
+    expect(r.presenter.commands).toEqual([{ deckId: 'song', index: 1 }]);
+    expect(decisions(r.events)).toMatchObject([
+      { fired: true, proposal: { source: 'tracker', index: 1, reason: 'slide_end', label: 'Verse 1' } },
+    ]);
+    // The next line is then sung under its own slide: nothing more to do.
+    await r.play(2900);
+    expect(r.presenter.commands).toHaveLength(1);
+  });
+
+  it('waits for the opening words of the next slide when told not to go by the end of this one', async () => {
+    const r = rig({
+      policy: { advanceAtSlideEnd: false },
+      scripts: {
+        song: [
+          ...wordByWord(100, 'Amazing grace how sweet the sound that saved a wretch like me'),
+          ...wordByWord(2000, 'I once was lost but now am found'),
+        ],
+      },
+    });
+    await r.presenter.connect();
+    r.presenter.operatorGoTo(0);
+    await r.engine.start();
+    await r.play(1900);
+    expect(r.presenter.commands).toEqual([]);
+    // The fourth word of the next line, at 2.3 s.
+    await r.play(2400);
+    expect(r.presenter.commands).toEqual([{ deckId: 'song', index: 1 }]);
+    expect(decisions(r.events)[0]).toMatchObject({ proposal: { reason: 'arrangement_next' } });
+  });
+
+  it('goes back when the singing does not go where the plan said', async () => {
+    const r = rig({
+      scripts: {
+        song: [
+          // The chorus ends: by the plan verse 2 is next, and its slide comes up.
+          ...wordByWord(100, 'Tis grace has brought me safe thus far and grace will lead me home'),
+          // The leader takes the chorus again instead.
+          ...wordByWord(2000, 'Through many dangers toils and snares'),
+        ],
+      },
+    });
+    await r.presenter.connect();
+    r.presenter.operatorGoTo(3);
+    await r.engine.start();
+    await r.reconcile();
+    await r.play(1500);
+    // Verse 2 is deck slide 5: slide 4 is the disabled one.
+    expect(r.presenter.commands).toEqual([{ deckId: 'song', index: 5 }]);
+    await r.play(2800);
+    expect(r.presenter.commands).toEqual([
+      { deckId: 'song', index: 5 },
+      { deckId: 'song', index: 2 },
+    ]);
+    expect(decisions(r.events).at(-1)).toMatchObject({ fired: true, proposal: { index: 2 } });
+  });
+
+  it('says once what it would have done while only watching, not again with every word', async () => {
+    const r = rig({
+      policy: { armed: false },
+      scripts: {
+        song: [
+          ...wordByWord(100, 'Amazing grace how sweet the sound that saved a wretch like me'),
+          ...wordByWord(2000, 'I once was lost but now am found was blind but now I see'),
+        ],
+      },
+    });
+    await r.presenter.connect();
+    r.presenter.operatorGoTo(0);
+    await r.engine.start();
+    await r.play(3500);
+    // The end of the slide and then eight more words that each make the case for slide 2: one entry.
+    expect(decisions(r.events)).toMatchObject([
+      { fired: false, reason: 'disarmed', proposal: { index: 1, reason: 'slide_end' } },
+    ]);
+    expect(r.presenter.commands).toEqual([]);
+    // The person at the desk changes the slide; from there the next one is news again.
+    r.presenter.operatorGoTo(1);
+    await r.reconcile();
+    expect(eventsOf(r.events, 'operator.override')).toHaveLength(1);
+  });
+
+  it('does not repeat a refused request with every word, and makes it again when the refusal may have lapsed', async () => {
+    const r = rig({
+      policy: { yieldMs: 2000 },
+      scripts: { song: wordByWord(100, 'I once was lost but now am found was blind but now I see') },
+    });
+    await r.presenter.connect();
+    r.presenter.operatorGoTo(0);
+    await r.engine.start();
+    await r.reconcile();
+    // A person goes back to the first slide just as the second is being sung: Seeker holds off.
+    r.presenter.operatorGoTo(1);
+    await r.reconcile();
+    r.presenter.operatorGoTo(0);
+    await r.reconcile();
+    await r.play(900);
+    const refused = () => decisions(r.events).filter((decision) => decision.reason === 'operator_override');
+    expect(refused()).toHaveLength(1);
+    // Later, with the yield over and the words still being sung, it asks again and is heard.
+    await r.clock.advance(2500);
+    await r.play(1400);
+    expect(decisions(r.events).at(-1)).toMatchObject({ fired: true, proposal: { index: 1 } });
+  });
+
   it('stays out of it when switched off, and when the words are not clear enough', async () => {
     const off = rig({
       policy: { trackerAutofire: false },

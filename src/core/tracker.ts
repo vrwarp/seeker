@@ -41,6 +41,10 @@ export interface TrackerOptions {
   priorContinue: number;
   priorRepeat: number;
   priorJump: number;
+  /** How closely the last words heard must match the last words of a slide to call it finished. */
+  endThreshold: number;
+  /** The share of a slide's words that must have been heard since it came up before it can be called finished. */
+  endProgress: number;
 }
 
 export const DEFAULT_TRACKER_OPTIONS: TrackerOptions = {
@@ -51,7 +55,13 @@ export const DEFAULT_TRACKER_OPTIONS: TrackerOptions = {
   priorContinue: 1.0,
   priorRepeat: 0.92,
   priorJump: 0.8,
+  endThreshold: 0.9,
+  endProgress: 0.6,
 };
+
+/** How many closing words of a slide are compared with the last words heard: at least, and at most. */
+const END_WORDS_MIN = 3;
+const END_WORDS_MAX = 6;
 
 export type HypothesisReason = 'current' | 'arrangement_next' | 'repeat_section' | 'section_jump';
 
@@ -73,7 +83,8 @@ export interface TrackerProposal {
   index: number;
   /** Raw lexical evidence for the proposed slide. */
   confidence: number;
-  reason: Exclude<HypothesisReason, 'current'>;
+  /** `slide_end`: the last words of the slide on screen were heard, so the planned next one is due. */
+  reason: Exclude<HypothesisReason, 'current'> | 'slide_end';
   /** Score gap over the best rival, the on-screen slide included. */
   margin: number;
   label: string;
@@ -122,11 +133,23 @@ function normLabel(label: string): string {
   return tokens(label).join(' ');
 }
 
+/** Whether a slide's last few words also occur earlier in it ("holy, holy, holy ... holy, holy, holy"). */
+function endingRecurs(words: readonly string[]): boolean {
+  if (words.length <= END_WORDS_MIN) return false;
+  const ending = words.slice(words.length - END_WORDS_MIN).join(' ');
+  for (let start = 0; start + END_WORDS_MIN < words.length; start += 1) {
+    if (words.slice(start, start + END_WORDS_MIN).join(' ') === ending) return true;
+  }
+  return false;
+}
+
 export class PositionTracker {
   readonly options: TrackerOptions;
   readonly #blocks: readonly TrackerBlock[];
   readonly #arrangement: readonly string[] | null;
   readonly #blockTokens = new Map<number, string[]>();
+  /** Slides whose closing words also occur earlier in the slide, where hearing them proves less. */
+  readonly #endingRecurs = new Set<number>();
   readonly #labels = new Map<number, string>();
   readonly #verbatim = new Map<number, boolean>();
   /** Consecutive blocks sharing a label; each section's first slide is a repeat or jump target. */
@@ -146,7 +169,9 @@ export class PositionTracker {
     this.#blocks = blocks;
     this.#arrangement = arrangement && arrangement.length > 0 ? arrangement : null;
     for (const block of blocks) {
-      this.#blockTokens.set(block.index, tokens(block.text));
+      const words = tokens(block.text);
+      this.#blockTokens.set(block.index, words);
+      if (endingRecurs(words)) this.#endingRecurs.add(block.index);
       this.#labels.set(block.index, block.label);
       this.#verbatim.set(block.index, block.verbatim !== false);
       const last = this.#sections[this.#sections.length - 1];
@@ -310,6 +335,40 @@ export class PositionTracker {
     }
     // Stable sort: on a tie the earlier candidate (the more plausible structurally) stays first.
     return scored.sort((a, b) => b.score - a.score);
+  }
+
+  /**
+   * The planned next slide, the moment the last words of the slide on screen have been heard.
+   *
+   * `propose()` waits for the opening words of the next slide, so its slide comes up some way into the line: 1.7
+   * to 1.9 seconds in, in the first run against the real API, after the room needed the words. A person at the
+   * desk changes as the last words of a slide are sung. This does the same, for the planned path only: where the
+   * singing goes somewhere else instead, `propose()` hears it and corrects, as it always did.
+   *
+   * It asks for three things. Both slides are sung or read as written. Most of the slide has been heard since it
+   * came up (all of it, when its closing words also occur earlier in it), so that an echo of the previous slide
+   * or a refrain inside this one does not end it early. And the last words heard are its last words.
+   */
+  atSlideEnd(): TrackerProposal | null {
+    const current = this.currentIndex;
+    const next = this.nextIndex;
+    if (current === null || next === null || next === current) return null;
+    if (!this.#verbatim.get(current) || !this.#verbatim.get(next)) return null;
+    const block = this.#blockTokens.get(current) ?? [];
+    if (block.length < END_WORDS_MIN + 1) return null;
+    const needed = this.#endingRecurs.has(current)
+      ? block.length - 1
+      : Math.max(this.options.minEvidenceTokens, Math.ceil(block.length * this.options.endProgress));
+    if (this.#tokensSinceFire < needed) return null;
+
+    let best = 0;
+    const most = Math.min(END_WORDS_MAX, block.length, this.#tail.length);
+    for (let k = END_WORDS_MIN; k <= most; k += 1) {
+      const score = tokenSimilarity(this.#tail.slice(this.#tail.length - k), block.slice(block.length - k));
+      if (score > best) best = score;
+    }
+    if (best < this.options.endThreshold) return null;
+    return { index: next, confidence: best, reason: 'slide_end', margin: best, label: this.labelFor(next) };
   }
 
   /**

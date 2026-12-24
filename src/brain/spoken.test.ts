@@ -33,15 +33,56 @@ describe('SpokenCueParser', () => {
     expect(parser.feed('b', 'Slide seven, ')).toEqual([7]);
   });
 
-  it('holds a number at the very end back until more text or the end arrives', () => {
+  it('holds a number at the very end back while it could still become a longer one', () => {
     const parser = new SpokenCueParser();
     expect(parser.feed('a', 'slide twenty')).toEqual([]);
-    expect(parser.feed('a', ' one')).toEqual([]);
-    expect(parser.end('a')).toEqual([21]);
+    expect(parser.holding('a')).toBe(true);
+    // "twenty one" cannot grow any further, so it is not held for the end of the utterance.
+    expect(parser.feed('a', ' one')).toEqual([21]);
+    expect(parser.holding('a')).toBe(false);
+    expect(parser.end('a')).toEqual([]);
 
     expect(parser.feed('b', 'slide 1')).toEqual([]);
     expect(parser.feed('b', '2')).toEqual([]);
     expect(parser.end('b')).toEqual([12]);
+  });
+
+  it('reports at once a number that no longer slide number could begin with', () => {
+    // As the real API sent it on 2026-12-24: " slide", then " 1", then nothing for two seconds.
+    const four = new SpokenCueParser(4);
+    expect(four.feed('tr_3', ' slide')).toEqual([]);
+    expect(four.feed('tr_3', ' 1')).toEqual([1]);
+    expect(four.holding('tr_3')).toBe(false);
+    expect(four.end('tr_3')).toEqual([]);
+
+    // With twelve slides, "1" may be the start of 10, 11 or 12; "2" may not be the start of anything.
+    const twelve = new SpokenCueParser(12);
+    expect(twelve.feed('a', 'slide 2')).toEqual([2]);
+    expect(twelve.feed('b', 'slide 1')).toEqual([]);
+    expect(twelve.holding('b')).toBe(true);
+    expect(twelve.feed('b', '1')).toEqual([11]);
+    expect(twelve.feed('c', 'slide one')).toEqual([1]); // "one hundred" is not a slide here
+    expect(twelve.feed('d', 'slide ten')).toEqual([10]);
+
+    // Thirty slides: "twenty" may go on to "twenty nine", "thirty" may not go on to "thirty one".
+    const thirty = new SpokenCueParser(30);
+    expect(thirty.feed('a', 'slide twenty')).toEqual([]);
+    expect(thirty.feed('b', 'slide thirty')).toEqual([30]);
+    expect(thirty.feed('c', 'slide 3')).toEqual([]);
+    expect(thirty.feed('d', 'slide 4')).toEqual([4]);
+  });
+
+  it('lets go of a held number when told that enough time has passed, and keeps listening', () => {
+    const parser = new SpokenCueParser(12);
+    expect(parser.feed('a', 'slide 1')).toEqual([]);
+    expect(parser.settle('a')).toEqual([1]);
+    expect(parser.holding('a')).toBe(false);
+    // Settled once, it is not reported again, and later words of the same utterance are still read.
+    expect(parser.settle('a')).toEqual([]);
+    expect(parser.feed('a', ' and now slide 3.')).toEqual([3]);
+    expect(parser.end('a')).toEqual([]);
+    expect(parser.settle('never-seen')).toEqual([]);
+    expect(parser.holding('never-seen')).toBe(false);
   });
 
   it('joins pieces that split the phrase anywhere', () => {

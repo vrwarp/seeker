@@ -72,6 +72,11 @@ export interface EnginePolicy {
   trackerConfidence: number;
   /** Lead over every rival explanation the tracker needs to fire on its own. */
   trackerMargin: number;
+  /**
+   * Show the planned next slide as the last words of the one on screen are heard, as a person at the desk does,
+   * instead of waiting for the first words of the next. Words that go somewhere else still correct it.
+   */
+  advanceAtSlideEnd: boolean;
   /** Follow the presenter from deck to deck. Off: stay on the item given, whatever the presenter shows. */
   followPresenter: boolean;
   /** A hard stop. Sessions are billed by the minute and Duplex 1 is not meant to listen forever. */
@@ -88,6 +93,7 @@ export const DEFAULT_ENGINE_POLICY: EnginePolicy = {
   trackerAutofire: true,
   trackerConfidence: 0.9,
   trackerMargin: 0.08,
+  advanceAtSlideEnd: true,
   followPresenter: true,
   maxSessionMs: 3 * 60 * 60_000,
   presenterTimeoutMs: 3000,
@@ -154,7 +160,12 @@ interface Following {
    * Seeker stays on the person's choice instead of following the presenter back.
    */
   chosenOver: DeckRef | null;
+  /** The tracker's last request and when it was made, so that the next few words do not each repeat it. */
+  trackerAsked: { move: string; at: number } | null;
 }
+
+/** How long the tracker keeps quiet about a slide it has just asked for, when Seeker is changing slides. */
+const TRACKER_REPEAT_MS = 1500;
 
 export class Engine {
   readonly log: EventLog;
@@ -439,6 +450,7 @@ export class Engine {
       screenChecked: null,
       numbering: 'unchecked',
       chosenOver: null,
+      trackerAsked: null,
     };
     following.unsubscribe = brain.on((event) => this.#onBrain(following, event));
     this.#following = following;
@@ -572,10 +584,28 @@ export class Engine {
       nearBoundary: tracker.nearBoundary(),
     });
     if (!this.#policy.trackerAutofire) return;
-    const proposal = tracker.propose();
+    // Words of another slide are the stronger sign. Without them, the last words of this slide call for the
+    // planned next one.
+    let proposal = tracker.propose();
+    if (
+      proposal &&
+      (proposal.confidence < this.#policy.trackerConfidence || proposal.margin < this.#policy.trackerMargin)
+    ) {
+      proposal = null;
+    }
+    if (!proposal && this.#policy.advanceAtSlideEnd) {
+      const ended = tracker.atSlideEnd();
+      if (ended && ended.confidence >= this.#policy.trackerConfidence) proposal = ended;
+    }
     if (!proposal) return;
-    if (proposal.confidence < this.#policy.trackerConfidence || proposal.margin < this.#policy.trackerMargin)
-      return;
+    // Words arrive one at a time, and each of the next few makes the same case again. Said once is enough:
+    // for a moment while Seeker is changing slides (a refusal may lapse), and until the slide on screen
+    // changes while it is only watching.
+    const move = `${following.tracking.currentIndex}>${proposal.index}`;
+    const now = this.#clock.now();
+    const asked = following.trackerAsked;
+    if (asked && asked.move === move && (!this.#armed || now - asked.at < TRACKER_REPEAT_MS)) return;
+    following.trackerAsked = { move, at: now };
     void this.#propose({
       source: 'tracker',
       index: proposal.index,

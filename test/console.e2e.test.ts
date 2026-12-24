@@ -212,13 +212,13 @@ describe.skipIf(playwright === null)('the console in a browser', () => {
   });
 
   it('explains in the timeline why Seeker changed the slide', async () => {
-    // About 9 seconds in, the tracker hears the second slide begin and shows it.
+    // A few seconds in, the tracker hears the last words of the first slide and shows the second.
     const changes = page.locator('#timeline .row[data-kind="shown"]');
     await expect.poll(() => changes.count(), { timeout: 15_000 }).toBeGreaterThan(0);
     const row = await changes.first().textContent();
     expect(row).toContain('tracker');
     expect(row).toContain('Slide 2 shown');
-    expect(row).toContain('planned next');
+    expect(row).toContain('the slide before had ended');
     expect(row).toMatch(/\d+ ms/);
     expect(row).toMatch(/\d\d:\d\d:\d\d/);
     expect(demo.presenter.screen.index).toBe(1);

@@ -18,7 +18,8 @@
     "lint": "biome check .",
     "format": "biome format --write .",
     "test": "vitest run",
-    "test:live": "SEEKER_LIVE=1 vitest run --config vitest.live.config.ts"
+    "test:live": "SEEKER_LIVE=1 vitest run --config vitest.live.config.ts",
+    "live:listen": "node --disable-warning=ExperimentalWarning test/live/listen.ts"
   },
   "dependencies": {
     "@earendil-works/chord": "1.11.0",

@@ -112,19 +112,30 @@ function slideLine(cue: Cue, number: number, kind: Item['kind']): string {
   return `slide ${number}${label} (${how}): ${oneLine(cue.text)}${hint}${shows}`;
 }
 
-function action(style: PromptProfile['style']): string {
-  if (style === 'quiet') {
+function action(profile: PromptProfile): string {
+  if (profile.style === 'quiet') {
     return [
       'Each time what you hear moves to a different slide, call show_slide with that slide number, at once.',
       'Never speak: no greeting, no comment, no answer to anything you overhear. You are only listening.',
     ].join('\n');
   }
-  return [
+  const lines = [
     'Each time what you hear moves to a different slide, do both of these at once:',
     '1. Call show_slide with that slide number.',
     '2. Say only the word "slide" and the number, like "slide 4".',
     'Say nothing else, ever: no greeting, no comment, no answer to anything you overhear.',
-  ].join('\n');
+  ];
+  // The first real run showed the model keeping its number for the pause after a line. Google's block for
+  // interrupting is the documented lever against that, and its guide says to take conflicting rules out of
+  // the instruction when a block is used: so with it, the instruction says outright that speaking over the
+  // room is wanted.
+  if (profile.interruption === 'high') {
+    lines.push(
+      'Say the number the moment the words of the new slide begin, over the singing or speaking. Do not wait ' +
+        'for a pause: nobody hears you.',
+    );
+  }
+  return lines.join('\n');
 }
 
 const SONG_RULES = [
@@ -175,7 +186,7 @@ export function buildPrompt(
   profile: PromptProfile = DEFAULT_PROFILE,
 ): BuiltPrompt {
   const numbering = new SlideNumbering(item);
-  const sections: string[] = [scene(item, planTitle), action(profile.style)];
+  const sections: string[] = [scene(item, planTitle), action(profile)];
   sections.push(item.kind === 'song' ? SONG_RULES : SPEECH_RULES);
   if (item.notes?.trim()) sections.push(`About this part of the service:\n${item.notes.trim()}`);
   if (item.kind === 'song' && item.arrangement && item.arrangement.length > 0) {

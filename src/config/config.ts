@@ -101,6 +101,8 @@ const engine = z
     trackerAutofire: z.boolean().default(true),
     trackerConfidence: z.number().min(0).max(1).default(0.9),
     trackerMargin: z.number().min(0).max(1).default(0.08),
+    /** Show the planned next slide as the last words of the one on screen are heard. */
+    advanceAtSlideEnd: z.boolean().default(true),
     followPresenter: z.boolean().default(true),
     maxSessionMinutes: z.number().positive().default(180),
   })
@@ -112,6 +114,7 @@ const engine = z
     trackerAutofire: true,
     trackerConfidence: 0.9,
     trackerMargin: 0.08,
+    advanceAtSlideEnd: true,
     followPresenter: true,
     maxSessionMinutes: 180,
   });

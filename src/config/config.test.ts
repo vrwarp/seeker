@@ -30,6 +30,7 @@ describe('parseConfig', () => {
         trackerAutofire: true,
         trackerConfidence: 0.9,
         trackerMargin: 0.08,
+        advanceAtSlideEnd: true,
         followPresenter: true,
         maxSessionMinutes: 180,
       },

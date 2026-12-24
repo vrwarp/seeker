@@ -256,6 +256,74 @@ describe('spoken cues', () => {
     expect(proposals(events)[0]).toMatchObject({ index: 2 });
   });
 
+  it('shows the slide as the number is said, not when the utterance is declared over two seconds later', async () => {
+    // The real API, 2026-12-24: " slide", " 1" half a second later, and `output.transcript.stop` two seconds
+    // after that. Three slides here, so no longer number could follow.
+    const { brain, events } = make();
+    await brain.start(context());
+    const mock = server.last;
+    mock.emit({ event_type: 'output.transcript.start', transcript_id: 'tr_9', source: 'model' });
+    mock.emit({
+      event_type: 'output.transcript.delta',
+      transcript_id: 'tr_9',
+      transcription_type: 'final',
+      text: ' slide',
+    });
+    mock.emit({
+      event_type: 'output.transcript.delta',
+      transcript_id: 'tr_9',
+      transcription_type: 'final',
+      text: ' 2',
+    });
+    const began = Date.now();
+    await until(() => proposals(events).length === 1);
+    expect(Date.now() - began).toBeLessThan(500);
+    expect(proposals(events)[0]).toMatchObject({ index: 2, reason: 'said "slide 2"' });
+    // The end of the utterance, when it comes, adds nothing.
+    mock.emit({ event_type: 'output.transcript.stop', transcript_id: 'tr_9' });
+    await sleep(60);
+    expect(proposals(events)).toHaveLength(1);
+  });
+
+  it('waits a moment, and only a moment, for a number that could be the start of a longer one', async () => {
+    const twelve: Item = {
+      ...item,
+      cues: Array.from({ length: 12 }, (_, index) => ({
+        index,
+        label: '',
+        text: `line number ${index + 1} of the song`,
+        match: 'verbatim' as const,
+      })),
+    };
+    const { brain, events } = make({ spokenSettleMs: 150 });
+    await brain.start(context({ item: twelve }));
+    const mock = server.last;
+    const say = (id: string, text: string) =>
+      mock.emit({
+        event_type: 'output.transcript.delta',
+        transcript_id: id,
+        transcription_type: 'final',
+        text,
+      });
+
+    // "slide 1" of twelve could become 10, 11 or 12. Nothing more comes: it was slide 1.
+    mock.emit({ event_type: 'output.transcript.start', transcript_id: 'tr_a', source: 'model' });
+    say('tr_a', ' slide 1');
+    await sleep(60);
+    expect(proposals(events)).toEqual([]);
+    await until(() => proposals(events).length === 1);
+    expect(proposals(events)[0]).toMatchObject({ index: 0 });
+
+    // The second digit comes in time: it is slide 12, and slide 1 is never shown on the way.
+    mock.emit({ event_type: 'output.transcript.start', transcript_id: 'tr_b', source: 'model' });
+    say('tr_b', ' slide 1');
+    await sleep(40);
+    say('tr_b', '2');
+    await until(() => proposals(events).length === 2);
+    await sleep(250);
+    expect(proposals(events).map((event) => (event.type === 'proposal' ? event.index : -1))).toEqual([0, 11]);
+  });
+
   it('reads a number the model says across several committed fragments', async () => {
     const { brain, events } = make();
     await brain.start(context());
@@ -492,20 +560,23 @@ describe('losing the interaction', () => {
     const { brain, events } = make();
     await brain.start(context());
     const first = server.last;
-    // The model has said "slide 2" and its utterance is still open (a number is held until it is known to be
-    // complete) when the interaction is lost.
+    // The model has said " slide" and not yet a number when its interaction is lost.
     first.emit({ event_type: 'output.transcript.start', transcript_id: 'tr_0', source: 'model' });
     first.emit({
       event_type: 'output.transcript.delta',
       transcript_id: 'tr_0',
       transcription_type: 'final',
-      text: 'slide 2',
+      text: ' slide',
     });
     await until(() => events.some((event) => event.type === 'transcript'));
     first.terminate();
     await until(() => server.interactions.size === 2 && statuses(events).at(-1) === 'listening');
-    // The new interaction's first utterance is tr_0 again. It is read on its own, not as more of the old one.
-    expect(server.last.transcript('model', 'slide three')).toBe('tr_0');
+    // The new interaction's first utterance is tr_0 again. Read as more of the old one, " 2" would finish its
+    // sentence and show slide 2; read on its own it is just a number.
+    expect(server.last.transcript('model', ' 2')).toBe('tr_0');
+    await sleep(60);
+    expect(proposals(events)).toEqual([]);
+    server.last.transcript('model', ' slide 3');
     await until(() => proposals(events).length >= 1);
     await sleep(40);
     expect(proposals(events)).toMatchObject([{ index: 3, reason: 'said "slide 3"' }]);

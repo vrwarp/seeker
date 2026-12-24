@@ -68,6 +68,12 @@ export interface Duplex1Options {
   recreateForMs?: number;
   /** An interaction that stayed up this long was a good one. Default 30 seconds. */
   settledAfterMs?: number;
+  /**
+   * How long a slide number the model said is held when it might be the start of a longer one ("slide 1" of
+   * twelve) and no more words come. Default 700 ms; the real API takes about two seconds to say an utterance
+   * is over, which is too long to wait.
+   */
+  spokenSettleMs?: number;
   clock?: Clock;
   /** Passed through to the session; tests shorten its timers. */
   session?: Partial<Omit<LiveSessionOptions, 'endpoint' | 'create' | 'clock' | 'wire'>>;
@@ -98,6 +104,8 @@ export class Duplex1Brain implements Brain {
   #spokenCalls = 0;
   /** Which interaction asked for each function call still unanswered: an answer goes back there or nowhere. */
   readonly #callers = new Map<string, LiveSession>();
+  /** One wait per utterance of the model that ends, for now, in a held slide number. */
+  readonly #settling = new Map<string, AbortController>();
   /** Usage of interactions that were lost and replaced, so the total survives a recreation. */
   #carried: LiveUsage = {};
   #latest: LiveUsage = {};
@@ -163,6 +171,7 @@ export class Duplex1Brain implements Brain {
 
   async stop(): Promise<BrainUsage> {
     this.#stopped = true;
+    this.#forgetSpoken();
     const session = this.#session;
     if (session) {
       this.#latest = await session.stop().catch(() => this.#latest);
@@ -220,7 +229,8 @@ export class Duplex1Brain implements Brain {
     // Nothing of the previous interaction carries over: its unanswered calls are gone with it, and transcript
     // ids start again from the first, so a number half heard there must not be finished here.
     this.#callers.clear();
-    this.#spoken = new SpokenCueParser();
+    this.#forgetSpoken();
+    this.#spoken = new SpokenCueParser(prompt.numbering.count);
     this.#liveSince = null;
     await session.start();
   }
@@ -253,6 +263,7 @@ export class Duplex1Brain implements Brain {
         });
         if (event.source === 'model' && event.final && this.#profile.style === 'callout') {
           this.#onSpoken(this.#spoken.feed(event.transcriptId, event.text));
+          this.#settleLater(event.transcriptId);
         }
         return;
       }
@@ -268,6 +279,8 @@ export class Duplex1Brain implements Brain {
       case 'transcript_end': {
         // The end of a model utterance releases a slide number held back at the end of its text.
         if (event.source === 'model' && this.#profile.style === 'callout') {
+          this.#settling.get(event.transcriptId)?.abort();
+          this.#settling.delete(event.transcriptId);
           this.#onSpoken(this.#spoken.end(event.transcriptId));
         }
         return;
@@ -330,6 +343,32 @@ export class Duplex1Brain implements Brain {
         reason: `said "slide ${slide}"`,
       });
     }
+  }
+
+  /**
+   * A number the model just said is being held because it could be the start of a longer one. If no more words
+   * come soon, it was the whole number.
+   */
+  #settleLater(transcriptId: string): void {
+    this.#settling.get(transcriptId)?.abort();
+    this.#settling.delete(transcriptId);
+    if (!this.#spoken.holding(transcriptId)) return;
+    const wait = new AbortController();
+    this.#settling.set(transcriptId, wait);
+    const spoken = this.#spoken;
+    void this.#clock
+      .sleep(this.#options.spokenSettleMs ?? 700, wait.signal)
+      .then(() => {
+        if (this.#settling.get(transcriptId) !== wait || spoken !== this.#spoken) return;
+        this.#settling.delete(transcriptId);
+        this.#onSpoken(spoken.settle(transcriptId));
+      })
+      .catch(() => undefined);
+  }
+
+  #forgetSpoken(): void {
+    for (const wait of this.#settling.values()) wait.abort();
+    this.#settling.clear();
   }
 
   /**

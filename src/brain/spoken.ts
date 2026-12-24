@@ -4,6 +4,11 @@
  * The `callout` prompt asks Duplex 1 to say "slide 4" as it calls the tool. Its speech comes back as a transcript
  * in small pieces, so this parser collects the pieces of one utterance and reports each new "slide N" it finds,
  * once. It understands digits and English number words up to 999.
+ *
+ * How the real API delivers it (first run, 2026-12-24): one word per piece, the number as a digit (" slide", then
+ * " 1" about half a second later), and the end of the utterance a full two seconds after the last word. So a
+ * number is reported the moment it cannot become a longer one, which the highest slide number decides, and the
+ * end of the utterance is not waited for.
  */
 
 const UNITS: Record<string, number> = {
@@ -73,20 +78,41 @@ export function parseSpokenNumber(text: string): number | null {
 }
 
 export class SpokenCueParser {
-  /** Text collected per utterance, and how far into it slide numbers have been reported. */
-  readonly #streams = new Map<string, { text: string; reported: number }>();
+  /** Text collected per utterance, how far into it slide numbers have been reported, and whether one is held. */
+  readonly #streams = new Map<string, { text: string; reported: number; holding: boolean }>();
+  readonly #highest: number;
+
+  /**
+   * @param highest the highest slide number there is. A number that cannot grow into another one up to this is
+   *   complete as soon as it is heard: with nine slides or fewer, every digit is.
+   */
+  constructor(highest = 999) {
+    this.#highest = Math.max(1, Math.min(999, Math.floor(highest)));
+  }
 
   /**
    * One more piece of an utterance. Returns the slide numbers that became complete with it.
    *
-   * A number at the very end of the text so far is held back until more text or `end()` arrives, because
-   * "slide twenty" may still become "slide twenty one".
+   * A number at the very end of the text so far is held back while it could still become a longer one that
+   * exists ("slide 1" with twelve slides, "slide twenty"). It is released by more text, by `settle()` or by
+   * `end()`.
    */
   feed(streamId: string, piece: string): number[] {
-    const stream = this.#streams.get(streamId) ?? { text: '', reported: 0 };
+    const stream = this.#streams.get(streamId) ?? { text: '', reported: 0, holding: false };
     stream.text += piece;
     this.#streams.set(streamId, stream);
     return this.#scan(stream, false);
+  }
+
+  /** Whether a number at the end of this utterance is being held back. */
+  holding(streamId: string): boolean {
+    return this.#streams.get(streamId)?.holding ?? false;
+  }
+
+  /** Enough time has passed without more words: report what is held back, and go on listening. */
+  settle(streamId: string): number[] {
+    const stream = this.#streams.get(streamId);
+    return stream ? this.#scan(stream, true) : [];
   }
 
   /** The utterance is over: report what was held back, and forget it. */
@@ -97,20 +123,40 @@ export class SpokenCueParser {
     return this.#scan(stream, true);
   }
 
-  #scan(stream: { text: string; reported: number }, final: boolean): number[] {
+  #scan(stream: { text: string; reported: number; holding: boolean }, final: boolean): number[] {
     const found: number[] = [];
+    stream.holding = false;
     SPOKEN_SLIDE.lastIndex = stream.reported;
     for (let match = SPOKEN_SLIDE.exec(stream.text); match; match = SPOKEN_SLIDE.exec(stream.text)) {
       const end = match.index + match[0].length;
       const rest = stream.text.slice(end);
-      // A number with nothing after it may still grow ("slide twenty" → "slide twenty one", "1" → "12"), and so
-      // may "one hundred and". Wait for more text or the end of the utterance.
-      const mayGrow = rest.trim() === '' || (/hundred$/i.test(match[0]) && /^[\s-]*and[\s-]*$/i.test(rest));
-      if (mayGrow && !final) break;
       const value = parseSpokenNumber(match[1]!);
+      // A number with nothing after it may still grow ("slide twenty" → "slide twenty one", "1" → "12"), and so
+      // may "one hundred and". Wait for more text, unless no longer number exists.
+      const mayGrow =
+        (rest.trim() === '' && this.#mayGrow(match[1]!, value)) ||
+        (/hundred$/i.test(match[0]) && /^[\s-]*and[\s-]*$/i.test(rest));
+      if (mayGrow && !final) {
+        stream.holding = true;
+        break;
+      }
       if (value !== null) found.push(value);
       stream.reported = end;
     }
     return found;
+  }
+
+  /** Whether more words could turn this number into another slide number that exists. */
+  #mayGrow(text: string, value: number | null): boolean {
+    if (value === null) return true;
+    if (/^\d+$/.test(text.trim())) return value > 0 && value * 10 <= this.#highest;
+    const last =
+      text
+        .trim()
+        .toLowerCase()
+        .split(/[\s-]+/)
+        .at(-1) ?? '';
+    if (last in TENS || last === 'hundred') return value + 1 <= this.#highest; // "twenty" → "twenty one"
+    return value >= 1 && value <= 9 && value * 100 <= this.#highest; // "two" → "two hundred"
   }
 }

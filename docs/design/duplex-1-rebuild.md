@@ -21,11 +21,10 @@ Seeker was rebuilt in TypeScript around three decisions.
    microphone or ProPresenter.
 
 The client is verified against Google's documentation, Google's SDK source, Google's SDK itself (connected to
-this repository's stand-in server), and, with a real key, the REST half of the real API: Seeker's create call
-is accepted as sent. **No audio has been streamed to the real model.** The machine this was built on reaches
-the internet through a proxy that does not pass WebSockets to a host it holds a credential for, so the
-streaming half could not be exercised there. What that leaves unproven is listed under
-[Not verified](#not-verified), with the procedure to settle it.
+this repository's stand-in server), and the real API: a first session ran on 24 December 2026, playing a
+28-second reading of four lines to the model ([what it showed](#the-first-real-run)). The protocol worked as
+built. The model never called the function. What is still unproven, above all singing and long sessions, is
+listed under [Not verified](#not-verified), with the procedure to settle it.
 
 ## Why a rebuild
 
@@ -148,6 +147,12 @@ carries the slide now on screen.
    slide, the next in the arrangement, the section repeating, a jump to another section. When the evidence and
    its lead over every rival pass thresholds, it proposes the slide itself. It never proposes a slide whose
    text is paraphrased (sermon points); those are the model's.
+
+   It also proposes the planned next slide as the last words of the slide on screen are heard
+   (`engine.advanceAtSlideEnd`, on by default), which is when a person at the desk changes it. Waiting for the
+   opening words of the next slide put it up 1.7 to 1.9 seconds into the line in the first real run; going by
+   the end of the slide before put it up more than two seconds ahead of the line, on the same transcript.
+   Where the singing then goes somewhere else, the words say so and the tracker follows them, as before.
 
 A slide requested by two paths changes once: the second request finds the slide already showing.
 
@@ -331,45 +336,82 @@ stand-in server.
 - **Corrected in the stand-in:** its error bodies now follow the documented shape, except for the two key
   errors, which keep the shape observed on the real endpoint.
 
+### The first real run
+
+24 December 2026, on the owner's machine, with `pnpm test:live`: one session of silence, then one in which a
+synthetic voice read four lines of Amazing Grace, one line to a slide, with 2.5 seconds between lines.
+
+**The protocol works as built.** The create call, the attachment (`interaction.connected` came first), the
+audio pacing, eight seconds on keepalive silence alone, the transcripts, `interaction.complete` and the final
+usage all behaved as the client expects. Over REST the same day: `thinking_level: minimal` is refused as
+documented, errors have the documented shape, the silent seed is accepted, and a token can be minted.
+
+**The transcript of the room is good, and prompt.** Every word of the four lines came back correct, one
+committed word at a time, 0.2 to 0.6 seconds after it was spoken, with no `transcription_config` asked for.
+
+**The model never called the function.** It said "slide 1", "slide 2", "slide 3" and "slide 4" and called
+`show_slide` zero times; the usage showed no thinking tokens at all, so the reasoning model that makes the
+calls never ran. This is the failure Google's maintainer reproduced, and the reason the spoken number is read.
+
+**It speaks in the pauses, after the fact.** Each number came about half a second after its line had
+*ended*, in the gap before the next: the model named the slide it had just heard, not the one coming. Seeker
+then lost two more seconds waiting for the utterance to be declared over, which is fixed: a number is taken
+the moment no longer one could follow.
+
+| Slide | Its line began | Tracker, by the end of the slide before | Tracker, by the line's opening words | Model said the number | Model called the function |
+| ----- | -------------- | --------------------------------------- | ------------------------------------ | --------------------- | ------------------------- |
+| 2     | 7.9 s          | 5.6 s                                   | 9.8 s                                | 13.2 s                | never                     |
+| 3     | 14.9 s         | 12.6 s                                  | 16.8 s                               | 20.0 s                | never                     |
+| 4     | 21.5 s         | 19.4 s                                  | 23.2 s                               | 26.6 s                | never                     |
+
+The tracker columns are Seeker's own tracker replayed on the transcript of that run
+([test](../../src/core/tracker.test.ts)). For lyrics, then, Duplex 1's part is its transcript, and the
+slide changes are the tracker's. Whether the model's own timing is any better without pauses to speak in, or
+with Google's block for interrupting, or whether it calls the function when told not to speak, is what
+`node test/live/listen.ts --matrix` measures.
+
+Two smaller things. The model's audio comes continuously whether or not it speaks (375 kB in eight seconds
+of silence), so its size says nothing about speech, and a session downloads about 230 MB an hour that Seeker
+discards. And no usage report arrived in the first eight seconds; the continuous audio is what keeps the
+stall check quiet.
+
 ### Not verified
 
-1. **Anything over the WebSocket.** Attaching, the audio pacing, transcripts, function calls, usage reports
-   and reconnection arriving as documented. Confirmed with a real key on 2026-12-24, over REST: the model is
-   offered to the key; the create call succeeds with the exact body Seeker sends, instruction and tool
-   included; `thinking_level: minimal` is refused as documented; errors have the documented shape
-   (`{error: {code: "invalid_request", message}}`); the silent seed used for recovery is accepted; a
-   short-lived token can be minted for an interaction.
-2. **Whether Duplex 1 calls the tool on overheard speech**, how late, and whether it says the slide number.
-3. **Sung lyrics**: the quality of the room transcript over a band, which the tracker depends on.
+1. **Reconnection and long sessions against the real API.** The drain every connection gets within an hour,
+   a dropped network, an interaction the server lets go of: tested against the stand-in only.
+2. **Whether Duplex 1 ever calls the tool** in this role. It did not in the first run. Untried: the `quiet`
+   profile, continuous audio, the interrupting block.
+3. **Sung lyrics**: the quality of the room transcript over a band, which the tracker depends on. The first
+   run was clear synthetic speech.
 4. **Forty minutes of one-way speech** and the mandatory reconnect inside an hour.
-5. **The silent seed** after a lost interaction: the documentation shows the field and no example of its use.
+5. **The silent seed** after a lost interaction: the API accepts it; what the model does with it is unseen.
 6. **ProPresenter's index** with arrangements and disabled slides.
 7. **The cost estimate**, which uses the published prices and the usage the API reports.
-8. **Places where Google's pages disagree with each other or say nothing**, found by the audit. The ones
-   that could matter on a first run: whether transcripts arrive without a `transcription_config` (the Duplex
-   samples read them without one; the API reference says "If present, ASR is enabled"); `speech_config`
-   against the reference's `structured_speech_config`; what a bad key answers (documented 401, observed 400
-   and 403); how the end of an idle session is signalled; whether a burst of audio after a reconnect is
-   welcome. `brain.generationConfig` adds or overrides fields of the create call without a code change, and
-   `brain.stallSeconds: 0` turns the stall check off if usage reports prove rarer than documented.
+8. **Places where Google's pages disagree with each other or say nothing**, found by the audit:
+   `speech_config` against the reference's `structured_speech_config` (Seeker sends neither by default);
+   what a bad key answers (documented 401, observed 400 and 403); how the end of an idle session is
+   signalled; whether a burst of audio after a reconnect is welcome. `brain.generationConfig` adds or
+   overrides fields of the create call without a code change, and `brain.stallSeconds: 0` turns the stall
+   check off.
 
 ### Settling it
 
 With a paid key, in this order; each step is cheap and each can end the experiment early.
 
-1. `seeker doctor`, then `pnpm test:live`, on a machine with a direct connection. Doctor checks the key and,
-   separately, that a WebSocket reaches the live endpoint: a proxy that inspects traffic can pass the first
-   and drop the second, which is what stopped this step where Seeker was built. The live test checks the
-   protocol, then reads four lines of a hymn to the model in a synthetic voice and prints how long after each
-   line the slide was asked for, and by which path. (Item 1 and a first look at item 2; about ten cents.)
-2. Record one service: `journal.recordAudio: true`, `presenter.kind: propresenter`, disarmed, beside the
+1. Done: `seeker doctor`, then `pnpm test:live`, on a machine with a direct connection. Doctor checks the key
+   and, separately, that a WebSocket reaches the live endpoint: a proxy that inspects traffic can pass the
+   first and drop the second, which is what stopped this step where Seeker was built.
+2. `node test/live/listen.ts --matrix`: the same reading four ways (as configured; told not to speak; without
+   pauses; without pauses and with the interrupting block), each with the table above. About 25 cents. It
+   says whether the model's own requests are worth having at all.
+3. Record one service: `journal.recordAudio: true`, `presenter.kind: propresenter`, disarmed, beside the
    normal operator. This costs about $10 and produces the only dataset that matters.
-3. `seeker score` that journal: how often and how late each path would have fired against the operator.
+4. `seeker score` that journal: how often and how late each path would have fired against the operator.
    (Items 2 to 4.)
-4. Replay the recording (`audio.kind: file`) with `profile.style: quiet`, with the LOW blocks, and with
+5. Replay the recording (`audio.kind: file`) with `profile.style: quiet`, with the LOW blocks, and with
    `thinkingLevel: medium`. Compare scores.
-5. On the ProPresenter machine, the five commands in the driver notes. (Item 6.)
-6. Arm it for one song in a rehearsal.
+6. On the ProPresenter machine, the five commands in the driver notes. (Item 6.)
+7. Arm it for one song in a rehearsal.
 
 ## If Duplex 1 is not good enough
 
