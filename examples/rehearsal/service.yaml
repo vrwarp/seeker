@@ -1,0 +1,44 @@
+title: Rehearsal service
+
+items:
+  # A song from a lyric sheet. The sheet writes the chorus once; the arrangement says when it comes.
+  - kind: song
+    title: Amazing Grace
+    lyrics: |
+      [Verse 1]
+      Amazing grace how sweet the sound
+      That saved a wretch like me
+
+      I once was lost but now am found
+      Was blind but now I see
+
+      [Chorus]
+      Through many dangers toils and snares
+      I have already come
+
+      Tis grace has brought me safe thus far
+      And grace will lead me home
+
+      [Verse 2]
+      The Lord has promised good to me
+      His word my hope secures
+
+      He will my shield and portion be
+      As long as life endures
+    arrangement: V1, C, V2, C
+
+  # A talk: what the slide shows, what the speaker says while it is up, and one verse read aloud.
+  - kind: sermon
+    title: The Light Has Come
+    cues:
+      - text: Why all of us are a little afraid of the dark.
+        display: THE LIGHT HAS COME
+        label: Title
+      - text: The people walking in darkness have seen a great light.
+        reference: Isaiah 9:2
+      - text: Light does not change the room; it shows you what is really there.
+        display: Light reveals
+        label: Point 1
+      - text: What light shows, light can heal.
+        display: Light heals
+        label: Point 2

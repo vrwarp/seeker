@@ -1,0 +1,157 @@
+/** `seeker doctor`: check every piece before the service, without changing a slide or opening a billed session. */
+
+import { execFile } from 'node:child_process';
+import { access, constants, mkdir } from 'node:fs/promises';
+import { parseArgs } from 'node:util';
+import { buildPlan, buildPresenter } from '../app/build.ts';
+import { getModel } from '../brain/live/http.ts';
+import type { Io } from '../cli.ts';
+import { loadConfig } from '../config/config.ts';
+import { checkScreen } from '../core/screen.ts';
+import type { Cue, Deck, Presenter } from '../core/types.ts';
+
+/**
+ * Hold the words on screen against the slide the presenter says is showing. A presenter that counts its slides
+ * differently from the list it hands out (ProPresenter with an arrangement selected) is found here, before a
+ * service, as long as a slide with words is up.
+ */
+export async function slideNumbers(
+  presenter: Presenter,
+  deck: Deck,
+): Promise<{ level: 'ok' | 'FAIL' | 'note'; detail: string } | null> {
+  if (!presenter.screenText) return null;
+  const index = deck.currentIndex;
+  if (index === null) {
+    return {
+      level: 'note',
+      detail:
+        'not checked, because no slide of the live deck is on screen. Show a slide with words and run this again',
+    };
+  }
+  const cues: Cue[] = deck.slides
+    .filter((slide) => slide.text.trim() !== '')
+    .map((slide) => ({ index: slide.index, label: slide.label, text: slide.text, match: 'verbatim' }));
+  const result = checkScreen(cues, index, (await presenter.screenText()) ?? '');
+  if (result.verdict === 'match') {
+    return { level: 'ok', detail: `the words on screen are those of slide ${index + 1}, as reported` };
+  }
+  if (result.verdict === 'mismatch') {
+    return {
+      level: 'FAIL',
+      detail:
+        `the presenter reports slide ${index + 1}, but the words on screen are those of slide ${result.shows + 1} in its ` +
+        'list. Its slide numbers do not match its list (an arrangement or a hidden slide can do this), so Seeker would ' +
+        'show wrong slides in this deck',
+    };
+  }
+  return {
+    level: 'note',
+    detail:
+      'could not be checked on this slide (few or no words on screen). Show a slide with words and run this again',
+  };
+}
+
+export async function doctorCommand(argv: readonly string[], io: Io): Promise<number> {
+  const { values } = parseArgs({ args: [...argv], options: { config: { type: 'string', short: 'c' } } });
+  let failures = 0;
+  const pass = (what: string, detail: string) => io.out(`  ok    ${what}: ${detail}`);
+  const fail = (what: string, detail: string) => {
+    failures += 1;
+    io.out(`  FAIL  ${what}: ${detail}`);
+  };
+
+  const config = await loadConfig(values.config ?? 'seeker.config.yaml');
+  pass('configuration', 'valid');
+
+  const draft = await buildPlan(config).catch((error: Error) => {
+    fail('plan', error.message);
+    return null;
+  });
+  if (draft) {
+    const ready = draft.plan.items.filter((item) => item.cues.length > 0).length;
+    pass(
+      'plan',
+      draft.plan.items.length === 0
+        ? 'none: following whatever the presenter has live'
+        : `"${draft.plan.title}", ${draft.plan.items.length} items (${ready} with slides, ${draft.pending.length} taking theirs from the presenter)`,
+    );
+    for (const warning of draft.warnings ?? []) io.out(`  note  plan: ${warning}`);
+  }
+
+  try {
+    await mkdir(config.data, { recursive: true });
+    await access(config.data, constants.W_OK);
+    pass('data folder', config.data);
+  } catch (error) {
+    fail('data folder', `${config.data} is not writable: ${(error as Error).message}`);
+  }
+
+  const needsFfmpeg =
+    config.audio.kind === 'device' ||
+    config.audio.kind === 'url' ||
+    (config.audio.kind === 'file' && !/\.(pcm|raw|wave?)$/i.test(config.audio.path));
+  if (needsFfmpeg) {
+    const version = await new Promise<string | null>((resolve) => {
+      execFile('ffmpeg', ['-version'], (error, stdout) =>
+        resolve(error ? null : (stdout.split('\n')[0] ?? 'found')),
+      );
+    });
+    if (version) pass('ffmpeg', version);
+    else fail('ffmpeg', 'not found on the PATH; it is needed to capture or decode this audio');
+  }
+  if (config.audio.kind === 'file') {
+    try {
+      await access(config.audio.path, constants.R_OK);
+      pass('audio file', config.audio.path);
+    } catch {
+      fail('audio file', `${config.audio.path} cannot be read`);
+    }
+  } else {
+    pass(
+      'audio',
+      config.audio.kind === 'device'
+        ? `device ${config.audio.device ?? '(system default)'}`
+        : config.audio.kind,
+    );
+  }
+
+  if (config.brain.kind === 'duplex1') {
+    try {
+      const model = await getModel(
+        { apiKey: config.brain.apiKey, ...(config.brain.baseUrl ? { baseUrl: config.brain.baseUrl } : {}) },
+        config.brain.model,
+      );
+      const name = typeof model['displayName'] === 'string' ? model['displayName'] : config.brain.model;
+      pass('Gemini API', `the key is accepted and ${name} is offered to it`);
+    } catch (error) {
+      fail('Gemini API', (error as Error).message);
+    }
+  } else {
+    pass('brain', 'scripted (no model)');
+  }
+
+  if (draft) {
+    try {
+      const presenter = buildPresenter(config.presenter, draft.plan);
+      const info = await presenter.connect();
+      const deck = await presenter.activeDeck();
+      pass(
+        'presenter',
+        `${info.description}; ${deck ? `live deck "${deck.title}" with ${deck.slides.length} slides${deck.currentIndex === null ? '' : `, showing slide ${deck.currentIndex + 1}`}` : 'no deck is live'}`,
+      );
+      // The in-memory presenter shows Seeker's own list, so its numbers cannot differ from it.
+      const numbers = deck && presenter.driver !== 'memory' ? await slideNumbers(presenter, deck) : null;
+      if (numbers?.level === 'ok') pass('slide numbers', numbers.detail);
+      else if (numbers?.level === 'FAIL') fail('slide numbers', numbers.detail);
+      else if (numbers) io.out(`  note  slide numbers: ${numbers.detail}`);
+      await presenter.close();
+    } catch (error) {
+      fail('presenter', (error as Error).message);
+    }
+  }
+
+  io.out(
+    failures === 0 ? '\nEverything checks out.' : `\n${failures} problem${failures === 1 ? '' : 's'} to fix.`,
+  );
+  return failures === 0 ? 0 : 1;
+}

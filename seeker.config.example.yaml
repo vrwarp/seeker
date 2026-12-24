@@ -1,0 +1,87 @@
+# Seeker configuration. Copy to seeker.config.yaml and edit.
+#
+# Each section names one swappable piece. ${NAME} is replaced by the environment variable NAME, so keys stay out
+# of this file. An unknown key is an error, on purpose.
+#
+#   seeker doctor      checks every piece without changing a slide or opening a billed session
+#   seeker plan        shows the plan, and with --prompt what the model will be told
+#   seeker run         follows the service (and resumes one that was interrupted)
+
+# The service plan: its songs, sermon and readings, and where their words come from. See examples/rehearsal.
+# Leave it out and Seeker follows whatever deck the presenter has live, using the deck's own text.
+plan: service.yaml
+
+# Where the room's sound comes from.
+#
+#   kind: device       a sound input, through ffmpeg. Add `device: "Aux Send"` to pick one that
+#                      `seeker devices` lists; without it, the system's default input.
+#   kind: file         replay a recording: add `path: recordings/2026-12-20.wav`
+#   kind: url          a stream ffmpeg can open: add `url: ...`
+#   kind: stdin        raw 16 kHz 16-bit mono PCM piped in
+#   kind: synthetic    generated silence or tone, for rehearsals without a microphone
+audio:
+  kind: device
+
+# What listens. Duplex 1 hears the room continuously and proposes slides. (`kind: scripted` replays a timeline
+# instead, for rehearsals and tests.)
+brain:
+  kind: duplex1
+  apiKey: ${GEMINI_API_KEY}
+  # low | medium | high: depth of the background reasoning that makes the tool calls. low is the fastest.
+  thinkingLevel: low
+  profile:
+    # callout: the model calls show_slide AND says "slide N", which Seeker reads from its transcript. Either
+    #          is enough; this is the default because Duplex 1 sometimes skips the function call.
+    # quiet:   the model is asked never to speak and only to call the tool.
+    style: callout
+    # default | low | high: Google's documented steering blocks, appended verbatim when not `default`.
+    # They are soft steering, and whether `low` also holds back tool calls has not been measured.
+    backchannel: default
+    interruption: default
+
+# What shows the slides.
+#
+#   kind: propresenter   `host` and `port` as shown in ProPresenter > Settings > Network (Enable Network)
+#   kind: ordo           add `url: http://op.localhost:8080` and `pin: ${ORDO_PIN}` (the operate PIN)
+#   kind: memory         slides drawn by Seeker's own console at /screen, for rehearsals
+presenter:
+  kind: propresenter
+  host: 127.0.0.1
+  port: 50001
+
+engine:
+  # false: start by watching only; arm from the console once it follows well.
+  armed: false
+  # After a person moves a slide, Seeker keeps its hands off this long.
+  yieldMs: 5000
+  # Let the lyric tracker change slides itself when the words leave no doubt, and how sure that is.
+  trackerAutofire: true
+  trackerConfidence: 0.9
+  trackerMargin: 0.08
+  # Follow the presenter from deck to deck.
+  followPresenter: true
+  # A hard stop: sessions are billed by the minute.
+  maxSessionMinutes: 180
+  # The largest automatic jump, for sermons without readings only. null: no limit.
+  maxJump: null
+
+# A text model the operator can talk to in the console ("why did that slide come up?", "go back one"):
+# for example google/gemini-flash-latest, which uses GEMINI_API_KEY. null turns it off.
+copilot:
+  model: null
+
+console:
+  enabled: true
+  # Any address but a loopback one requires a token: the console can change slides.
+  host: 127.0.0.1
+  port: 8484
+  token: ""
+
+journal:
+  # Also record every protocol frame and audio level.
+  verbose: false
+  # Keep the room audio for replays. Ask before you record people.
+  recordAudio: false
+
+# The durable store, journals and recordings.
+data: .seeker

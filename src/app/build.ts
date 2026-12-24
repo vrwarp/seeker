@@ -1,0 +1,158 @@
+/**
+ * The composition root: where a configuration file becomes running pieces.
+ *
+ * Every piece of Seeker is chosen here and nowhere else. Adding a brain, an audio source or a presenter means one
+ * more case in one of these functions and one more variant in `config.ts`; nothing else in the program knows
+ * which one is plugged in.
+ */
+
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { parse } from 'yaml';
+import { createAudioSource, withKeepalive } from '../audio/index.ts';
+import { Duplex1Brain } from '../brain/duplex1.ts';
+import { ScriptedBrain, type ScriptStep } from '../brain/scripted.ts';
+import type { AudioConfig, BrainConfig, PresenterConfig, SeekerConfig } from '../config/config.ts';
+import { ConfigError } from '../config/config.ts';
+import type { AudioSource, Brain, Deck, Item, Plan, Presenter } from '../core/types.ts';
+import { Engine, type EngineOptions } from '../engine/engine.ts';
+import { recordAudio } from '../journal/journal.ts';
+import { deckMatches, itemFromDeck, loadPlanFile, type PlanDraft, resolvePending } from '../plan/index.ts';
+import { MemoryPresenter } from '../presenter/memory.ts';
+import { OrdoPresenter } from '../presenter/ordo.ts';
+import { ProPresenterPresenter } from '../presenter/propresenter.ts';
+
+/**
+ * The room's sound. Live inputs are wrapped so that a stalled device sends silence instead of nothing; `onGap`
+ * is told how much silence stood in, once the input is back.
+ */
+export function buildAudio(
+  config: AudioConfig,
+  recordTo: string | null,
+  onGap?: (missingMs: number) => void,
+): AudioSource {
+  let source = createAudioSource(config);
+  if (config.kind === 'device' || config.kind === 'url' || config.kind === 'stdin')
+    source = withKeepalive(source, onGap ? { onGap } : {});
+  return recordTo ? recordAudio(source, recordTo) : source;
+}
+
+/** A function that makes the brain for one item. */
+export async function buildBrainFactory(
+  config: BrainConfig,
+  options: { wire: boolean },
+): Promise<(item: Item) => Brain> {
+  if (config.kind === 'scripted') {
+    let steps: ScriptStep[] = [];
+    if (config.script) {
+      const parsed: unknown = parse(await readFile(config.script, 'utf8'));
+      if (!Array.isArray(parsed)) throw new ConfigError(`${config.script} must be a list of script steps`);
+      steps = parsed as ScriptStep[];
+    }
+    return () => new ScriptedBrain(steps);
+  }
+  return () =>
+    new Duplex1Brain({
+      endpoint: { apiKey: config.apiKey, ...(config.baseUrl ? { baseUrl: config.baseUrl } : {}) },
+      model: config.model,
+      thinkingLevel: config.thinkingLevel,
+      ...(config.voice ? { voice: config.voice } : {}),
+      ...(config.language ? { language: config.language } : {}),
+      profile: config.profile,
+      wire: options.wire,
+    });
+}
+
+/** The thing that shows slides. The in-memory one is built from the plan, so it needs a plan with slides. */
+export function buildPresenter(config: PresenterConfig, plan: Plan): Presenter {
+  switch (config.kind) {
+    case 'propresenter':
+      return new ProPresenterPresenter({
+        host: config.host,
+        ...(config.port ? { port: config.port } : {}),
+        protocol: config.protocol,
+        timeoutMs: config.timeoutMs,
+      });
+    case 'ordo':
+      return new OrdoPresenter({ url: config.url, pin: config.pin });
+    case 'memory': {
+      const withSlides = plan.items.filter((item) => item.cues.length > 0);
+      if (withSlides.length === 0) {
+        throw new ConfigError(
+          "presenter.kind is memory, which shows the plan's own slides, but the plan has none: give its items lyrics or cues",
+        );
+      }
+      return MemoryPresenter.fromItems(withSlides);
+    }
+  }
+}
+
+/** The plan from the configured file, or an empty one when Seeker is to follow whatever the presenter opens. */
+export async function buildPlan(config: SeekerConfig): Promise<PlanDraft> {
+  if (config.plan) return loadPlanFile(config.plan);
+  const today = new Date().toISOString().slice(0, 10);
+  return { plan: { id: `service-${today}`, title: `Service ${today}`, items: [] }, pending: [] };
+}
+
+export interface Pieces {
+  draft: PlanDraft;
+  presenter: Presenter;
+  createBrain: (item: Item) => Brain;
+}
+
+/** Everything that lasts for the whole run. The audio source and the engine are rebuilt per start. */
+export async function buildPieces(config: SeekerConfig): Promise<Pieces> {
+  const draft = await buildPlan(config);
+  const presenter = buildPresenter(config.presenter, draft.plan);
+  const createBrain = await buildBrainFactory(config.brain, { wire: config.journal.verbose });
+  return { draft, presenter, createBrain };
+}
+
+/** An engine for one start (or restart) of the service. */
+export function buildEngine(
+  config: SeekerConfig,
+  pieces: Pieces,
+  resume: { itemId: string | null; armed: boolean; resuming: boolean },
+  sessionDir: string,
+): Engine {
+  const { draft } = pieces;
+  // The audio source exists before the engine whose log its gaps belong in.
+  let reportGap = (_missingMs: number): void => undefined;
+  const options: EngineOptions = {
+    plan: draft.plan,
+    presenter: pieces.presenter,
+    audio: buildAudio(
+      config.audio,
+      config.journal.recordAudio ? join(sessionDir, 'audio.pcm') : null,
+      (missingMs) => reportGap(missingMs),
+    ),
+    createBrain: pieces.createBrain,
+    // A deck the plan does not mention is still followed: its own slides become the item.
+    adoptDeck: (deck: Deck) =>
+      deck.slides.some((slide) => slide.enabled && slide.text.trim() !== '') ? itemFromDeck(deck) : null,
+    // The plan may say which deck an item expects, by name; that beats matching on the item's title.
+    matchDeck: (deck: Deck) =>
+      draft.pending.find((pending) => pending.deck !== undefined && deckMatches(pending.deck, deck))
+        ?.itemId ?? null,
+    resolveItem: (item: Item, deck: Deck) =>
+      draft.pending.some((pending) => pending.itemId === item.id)
+        ? resolvePending(draft, item.id, deck)
+        : item,
+    policy: {
+      armed: resume.resuming ? resume.armed : config.engine.armed,
+      yieldMs: config.engine.yieldMs,
+      maxJump: config.engine.maxJump,
+      reconcileMs: config.engine.reconcileMs,
+      trackerAutofire: config.engine.trackerAutofire,
+      trackerConfidence: config.engine.trackerConfidence,
+      trackerMargin: config.engine.trackerMargin,
+      followPresenter: config.engine.followPresenter,
+      maxSessionMs: config.engine.maxSessionMinutes * 60_000,
+    },
+    resuming: resume.resuming,
+    ...(resume.itemId ? { startItemId: resume.itemId } : {}),
+  };
+  const engine = new Engine(options);
+  reportGap = (missingMs) => engine.log.emit({ type: 'audio.gap', missingMs });
+  return engine;
+}
