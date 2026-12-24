@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Seeker</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body data-contact="connecting">
+    <header class="top">
+      <div class="brand">
+        <h1>Seeker</h1>
+        <p id="plan-title" class="plan-title"></p>
+      </div>
+      <dl class="vitals">
+        <div class="vital" id="state" data-tone="idle">
+          <dt>State</dt>
+          <dd><span class="dot" aria-hidden="true"></span><span id="state-text">Connecting</span></dd>
+        </div>
+        <div class="vital" id="brain" data-tone="idle">
+          <dt>Model session</dt>
+          <dd><span class="dot" aria-hidden="true"></span><span id="brain-text">–</span></dd>
+        </div>
+        <div class="vital">
+          <dt>Elapsed</dt>
+          <dd id="elapsed" class="figure">–</dd>
+        </div>
+        <div class="vital">
+          <dt>Cost so far</dt>
+          <dd id="cost" class="figure">–</dd>
+        </div>
+        <div class="vital vital-level" id="level" data-tone="idle">
+          <dt>Input level</dt>
+          <dd>
+            <span
+              class="meter"
+              id="meter"
+              role="meter"
+              aria-label="Input level"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="0"
+            >
+              <span class="meter-fill"></span>
+              <span class="meter-peak"></span>
+            </span>
+            <span id="level-text" class="level-text">–</span>
+          </dd>
+        </div>
+      </dl>
+    </header>
+
+    <section id="health" class="health" data-level="notice" aria-label="Problems">
+      <svg class="health-icon" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+        <g class="icon-ok">
+          <circle class="stroke" cx="10" cy="10" r="8" />
+          <path class="stroke" d="M6.2 10.4l2.6 2.6 5-5.4" />
+        </g>
+        <g class="icon-warn">
+          <path class="fill" d="M10 2 18.8 17.4H1.2z" />
+          <path class="cut" d="M10 7.6v4.4" />
+          <circle class="cut-dot" cx="10" cy="14.6" r="1.1" />
+        </g>
+        <g class="icon-crit">
+          <circle class="fill" cx="10" cy="10" r="9" />
+          <path class="cut" d="M10 5.2v5.8" />
+          <circle class="cut-dot" cx="10" cy="14.4" r="1.2" />
+        </g>
+      </svg>
+      <p id="health-text" class="health-text" role="status">Connecting to Seeker…</p>
+      <p id="health-detail" class="health-detail"></p>
+      <button
+        type="button"
+        id="health-more"
+        class="btn btn-small"
+        aria-expanded="false"
+        aria-controls="health-list"
+        hidden
+      ></button>
+      <button type="button" id="health-dismiss" class="btn btn-small" hidden>Dismiss</button>
+      <ul id="health-list" class="health-list" hidden></ul>
+      <p id="announce" class="sr" role="alert"></p>
+    </section>
+
+    <main>
+      <div class="hero stale-aware">
+        <section class="panel mode" id="mode" data-mode="off">
+          <button
+            type="button"
+            id="arm"
+            class="arm"
+            role="switch"
+            aria-checked="false"
+            aria-label="Let Seeker change slides by itself"
+            aria-describedby="mode-says mode-note"
+            disabled
+          >
+            <span class="arm-top">
+              <span class="eyebrow">Mode</span>
+              <span class="switch" aria-hidden="true"><span class="knob"></span></span>
+            </span>
+            <span id="mode-word" class="mode-word">–</span>
+            <span id="mode-says" class="mode-says"></span>
+            <span id="mode-note" class="mode-note" data-tone="none"></span>
+            <span id="mode-hint" class="mode-hint"></span>
+          </button>
+          <p id="arm-result" class="result arm-result" role="status"></p>
+        </section>
+
+        <section class="panel now" id="now" aria-labelledby="now-h">
+          <header class="panel-head">
+            <h2 id="now-h" class="eyebrow">On screen now</h2>
+            <p id="item-title" class="item-title"></p>
+          </header>
+          <p class="slide-meta">
+            <span id="now-number" class="slide-number">–</span>
+            <span id="now-of" class="slide-of"></span>
+            <span id="now-label" class="tag" hidden></span>
+          </p>
+          <p id="now-text" class="slide-text" data-size="l"></p>
+          <p id="now-cue" class="slide-cue" hidden></p>
+          <div class="step">
+            <button type="button" id="prev" class="btn" disabled>‹ Previous</button>
+            <button type="button" id="next" class="btn btn-main" disabled>Next ›</button>
+            <p id="step-result" class="result" role="status"></p>
+          </div>
+        </section>
+
+        <section class="panel upnext" id="upnext" aria-labelledby="next-h">
+          <header class="panel-head">
+            <h2 id="next-h" class="eyebrow">Next</h2>
+          </header>
+          <p class="slide-meta">
+            <span id="next-number" class="slide-number">–</span>
+            <span id="next-label" class="tag" hidden></span>
+          </p>
+          <p id="next-text" class="slide-text" data-size="l"></p>
+          <p id="next-cue" class="slide-cue" hidden></p>
+        </section>
+      </div>
+
+      <div class="work">
+        <div class="col">
+        <section class="panel slides stale-aware" aria-labelledby="slides-h">
+          <header class="panel-head">
+            <h2 id="slides-h" class="eyebrow">Slides</h2>
+            <p id="slides-count" class="head-note"></p>
+            <p id="slides-result" class="result" role="status"></p>
+          </header>
+          <ol id="slides" class="slide-list" hidden></ol>
+          <p id="slides-empty" class="empty">No item is being followed.</p>
+        </section>
+
+        <section class="panel plan stale-aware" aria-labelledby="plan-h">
+          <header class="panel-head">
+            <h2 id="plan-h" class="eyebrow">Service plan</h2>
+            <p id="plan-result" class="result" role="status"></p>
+          </header>
+          <ol id="plan-items" class="plan-list"></ol>
+          <p id="plan-empty" class="empty">No plan is loaded.</p>
+        </section>
+        </div>
+
+        <div class="col">
+        <section class="panel hears" aria-labelledby="hears-h">
+          <header class="panel-head">
+            <h2 id="hears-h" class="eyebrow">What Seeker hears</h2>
+            <p class="head-note legend"><span class="who">model</span> not played aloud</p>
+          </header>
+          <div id="captions" class="captions" role="log" aria-label="Captions" tabindex="0" hidden></div>
+          <p id="captions-empty" class="empty">Nothing heard yet.</p>
+        </section>
+
+        <section class="panel tracker" aria-labelledby="tracker-h">
+          <header class="panel-head">
+            <h2 id="tracker-h" class="eyebrow">The tracker's view</h2>
+            <p id="boundary" class="head-note boundary" data-on="false">
+              <span class="lamp" aria-hidden="true"></span><span id="boundary-text"></span>
+            </p>
+          </header>
+          <table class="hyp">
+            <thead>
+              <tr>
+                <th scope="col">Slide</th>
+                <th scope="col">It could be</th>
+                <th scope="col" class="num">Evidence</th>
+                <th scope="col">Score</th>
+              </tr>
+            </thead>
+            <tbody id="tracker"></tbody>
+          </table>
+        </section>
+        </div>
+
+        <div class="col col-why">
+        <section class="panel why" aria-labelledby="why-h">
+          <header class="panel-head">
+            <h2 id="why-h" class="eyebrow">Why it did what it did</h2>
+            <p id="counts" class="head-note"></p>
+          </header>
+          <ol id="timeline" class="timeline" aria-label="Decisions, newest first" tabindex="0" hidden></ol>
+          <p id="timeline-empty" class="empty">Nothing has been decided yet.</p>
+        </section>
+
+        <section class="panel copilot" id="copilot" aria-label="The copilot" hidden>
+          <ol id="copilot-log" class="qa" aria-live="polite" hidden></ol>
+          <form id="copilot-form" class="ask">
+            <label for="copilot-question" class="eyebrow">Copilot</label>
+            <input
+              id="copilot-question"
+              type="text"
+              autocomplete="off"
+              maxlength="2000"
+              placeholder="Ask about the service, or ask for a slide"
+            />
+            <button type="submit" id="copilot-send" class="btn">Ask</button>
+            <button type="button" id="copilot-clear" class="btn" hidden>Clear</button>
+          </form>
+        </section>
+        </div>
+      </div>
+    </main>
+
+    <footer class="foot">
+      <dl id="info" class="info"></dl>
+      <a id="screen-link" class="foot-link" href="/screen" target="_blank" rel="noopener" hidden
+        >Open the screen view</a
+      >
+      <div class="foot-actions">
+        <button type="button" id="debug-toggle" class="btn btn-small" aria-expanded="false" aria-controls="debug">
+          Debug events
+        </button>
+        <button type="button" id="stop" class="btn btn-small btn-danger" disabled>End the service…</button>
+      </div>
+    </footer>
+
+    <aside id="debug" class="drawer" aria-label="Raw event stream" hidden>
+      <header class="drawer-head">
+        <h2 class="eyebrow">Raw events</h2>
+        <label class="field">
+          <span>Type</span>
+          <select id="debug-type">
+            <option value="">All types</option>
+          </select>
+        </label>
+        <label class="field check"><input type="checkbox" id="debug-wire" /><span>Include wire frames</span></label>
+        <button type="button" id="debug-pause" class="btn btn-small" aria-pressed="false">Pause</button>
+        <button type="button" id="debug-download" class="btn btn-small">Download .jsonl</button>
+        <p id="debug-count" class="head-note"></p>
+        <span class="spacer"></span>
+        <button type="button" id="debug-close" class="btn btn-small">Close</button>
+      </header>
+      <ol id="debug-rows" class="debug-rows" tabindex="0"></ol>
+    </aside>
+
+    <dialog id="confirm" class="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-body">
+      <form method="dialog">
+        <h2 id="confirm-title"></h2>
+        <p id="confirm-body"></p>
+        <div class="confirm-actions">
+          <button type="submit" value="cancel" class="btn" autofocus>Cancel</button>
+          <button type="submit" value="confirm" id="confirm-ok" class="btn btn-main"></button>
+        </div>
+      </form>
+    </dialog>
+
+    <noscript><p class="noscript">This page needs JavaScript to show what Seeker is doing.</p></noscript>
+  </body>
+</html>

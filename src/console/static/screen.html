@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Seeker · screen</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        background: #000;
+      }
+
+      body {
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        color: #fff;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      }
+
+      #slide {
+        max-width: 92vw;
+        margin: 0;
+        text-align: center;
+        white-space: pre-line;
+        overflow-wrap: break-word;
+        font-size: 8vmin;
+        font-weight: 600;
+        line-height: 1.25;
+      }
+
+      #slide[data-empty="true"] {
+        color: #707070;
+        font-size: 3vmin;
+        font-weight: 400;
+      }
+    </style>
+    <script type="module" src="/screen.js"></script>
+  </head>
+  <body>
+    <p id="slide" data-empty="true">(nothing on screen)</p>
+  </body>
+</html>
