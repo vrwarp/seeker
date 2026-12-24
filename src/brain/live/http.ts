@@ -13,6 +13,8 @@ import { type CreateInteractionBody, isRecord, LIVE_API_VERSION, LIVE_BASE_URL }
 
 /** Codes that share a retryable HTTP status and yet will not go away by trying again soon. */
 const NOT_WORTH_RETRYING = new Set(['quota_exceeded', 'payment_required', 'unimplemented']);
+/** A wait the API asks for that is longer than this is not one to sit out in the middle of a service. */
+const LONGEST_WORTH_WAITING_MS = 5 * 60_000;
 
 /** A failed call to the API, with what Google said. `status` is the HTTP status, 0 when there was none. */
 export class LiveApiError extends Error {
@@ -32,11 +34,26 @@ export class LiveApiError extends Error {
   }
 
   /**
-   * True when trying again later could work: a per-minute rate limit, capacity, a server fault, a network
-   * failure. A spent daily quota or prepaid balance is not that, although it too answers 429 or 402.
+   * How long the API says to wait, when it says: "Please retry in 1h51m45s" is 6,705,000. Null otherwise.
+   */
+  get retryAfterMs(): number | null {
+    const match = /retry in ((?:\d+h)?(?:\d+m)?(?:\d+(?:\.\d+)?s)?)/i.exec(this.message);
+    const span = match?.[1] ?? '';
+    if (span === '') return null;
+    const part = (unit: string) => Number(new RegExp(`(\\d+(?:\\.\\d+)?)${unit}`).exec(span)?.[1] ?? 0);
+    return Math.round((part('h') * 3600 + part('m') * 60 + part('s')) * 1000);
+  }
+
+  /**
+   * True when trying again soon could work: a per-minute rate limit, capacity, a server fault, a network
+   * failure. A spent daily quota or prepaid balance is not that, although it too answers 429 or 402. The daily
+   * limit of the free tier was seen (2026-12-24) to say so only in its message: "limit: 5 requests per day on
+   * Free Tier. Please retry in 1h51m45s".
    */
   get retryable(): boolean {
     if (this.code !== undefined && NOT_WORTH_RETRYING.has(this.code)) return false;
+    if (/\bper day\b/i.test(this.message)) return false;
+    if ((this.retryAfterMs ?? 0) > LONGEST_WORTH_WAITING_MS) return false;
     return this.status === 0 || this.status === 429 || this.status >= 500;
   }
 }

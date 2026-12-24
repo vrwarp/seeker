@@ -179,17 +179,19 @@ From Google's documentation on 2026-12-24; details and sources in the
   audio and video, so notify end users and get any consent required by law." Seeker runs only while someone
   has started it, for one service. Telling the people in the room is your part.
 - The free tier allows one session at a time and five a day, and its data may be used to improve Google's
-  products. Use a paid key for services.
+  products. Seeker opens a session for each item of a service, so a service needs a paid key; five a day is
+  enough to try it.
 - Duplex 1 is optimized for English.
 
 ## What still needs a real room
 
 These could not be established without a key and a sanctuary, and decide whether Duplex 1 is fit for this:
 
-1. **Does it call the tool unprompted, and how late?** In the first real run it never did: it said the slide
-   numbers, about five seconds after each line began. Seeker's tracker, on the model's transcript of the same
-   audio, had each slide up before its line. Whether the model does better without pauses to speak in, or
-   told not to speak, is one command: `node test/live/listen.ts --matrix`.
+1. **Does it call the tool unprompted, and how late?** In three real sessions it never did. It said the
+   slide numbers, about five seconds after each line began; told not to speak, it said "show_slide(2)"
+   instead of calling it. Seeker reads both, and its tracker, on the model's transcript of the same audio,
+   had each slide up before its line. Whether the model does better without pauses to speak in is one
+   command: `node test/live/listen.ts --matrix`.
 2. **Does it follow sung lyrics** over a band? No public report covers music at all, and the first run was
    clear speech.
 3. **Does it stay useful for 40 minutes** of one-way speech, and across the reconnect every connection needs
@@ -205,7 +207,8 @@ then `seeker score` the journal, change the prompt profile or the brain, and rep
 `GEMINI_API_KEY=... pnpm test:live` checks the protocol against the real API and plays the model a
 28-second reading of four lines. `GEMINI_API_KEY=... node test/live/listen.ts` is the listening part alone,
 as a table: for each slide, when the tracker would have shown it, when the model said its number and when it
-called the function. A run is about six cents; `--matrix` does four.
+called the function. A run is about six cents on a paid key, or one of a free key's five sessions a day;
+`--matrix` does four.
 
 ## Development
 

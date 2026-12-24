@@ -366,9 +366,36 @@ the moment no longer one could follow.
 
 The tracker columns are Seeker's own tracker replayed on the transcript of that run
 ([test](../../src/core/tracker.test.ts)). For lyrics, then, Duplex 1's part is its transcript, and the
-slide changes are the tracker's. Whether the model's own timing is any better without pauses to speak in, or
-with Google's block for interrupting, or whether it calls the function when told not to speak, is what
-`node test/live/listen.ts --matrix` measures.
+slide changes are the tracker's.
+
+Two more sessions the same day, with `node test/live/listen.ts`:
+
+- **As configured, again:** the same to within half a second. Numbers said at 13.2, 20.0 and 26.2 seconds,
+  no function call, no thinking tokens; the tracker, running beside it this time, at 5.6, 12.8 and 19.4.
+- **Told never to speak and only to call the function** (the `quiet` profile): it called nothing and *said the
+  call*. Its speech, at the same moments as before, was "show_slide(1)", "show_slide(2)", "show_slide(3)",
+  "show_slide(4)". The voice model plays the part of a tool caller; the reasoning model that would make the
+  call stays out of it. Seeker now reads that form too, in either profile, so the two profiles come to the
+  same thing.
+
+In three sessions and twelve slide changes, then, `show_slide` was never called. Seeker's declaration of the
+tool is the same shape as the one in Google's guide, so this is the model: the behaviour Google documents as
+"delayed or skipped" and its maintainer reproduced as zero calls in ten.
+
+The transcript's dress changed between sessions: plain words in one ("Twas grace that taught my heart to
+fear and grace my fears relieved"), the hymn as it is printed in another ("'Twas grace that taught my heart
+to fear, And grace my fears relieved"). The words were the same and the tracker ignores case and
+punctuation, but it suggests the transcript comes from a model that knows the hymn, and leaves a question:
+when a singer departs from the sheet, does the transcript follow the voice?
+
+Still to run, in the order `--matrix` takes them: the same reading without pauses, which is what singing is
+like; that with Google's block for interrupting; the reading with two lines swapped, which answers the
+question above; and the reasoning depth at the API's default instead of `low`.
+
+**The free tier is five sessions a day.** The sixth create call was refused: "Rate limit exceeded for model
+gemini-live-duplex-1 (limit: 5 requests per day on Free Tier). Please retry in 1h51m45s". Seeker opens one
+session for each item of a service, and one more whenever a session is lost, so a service does not fit in a
+free key's day. Seeker takes that refusal as final for the day instead of retrying into it.
 
 Two smaller things. The model's audio comes continuously whether or not it speaks (375 kB in eight seconds
 of silence), so its size says nothing about speech, and a session downloads about 230 MB an hour that Seeker

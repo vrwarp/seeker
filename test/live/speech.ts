@@ -16,6 +16,8 @@ export interface SpokenLine {
   /** When the line starts and ends, milliseconds from the start of the audio. */
   startMs: number;
   endMs: number;
+  /** The slide whose words this is, from 1, where the lines are not simply one slide after another. */
+  slide?: number;
 }
 
 export interface Speech {

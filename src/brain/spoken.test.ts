@@ -123,6 +123,35 @@ describe('SpokenCueParser', () => {
     expect(parser.end('never-seen')).toEqual([]);
   });
 
+  it('reads the tool call when the model says it instead of making it', () => {
+    // Seen on the real API: "show_slide(1)" in the transcript of the model's speech, and no function call.
+    const parser = new SpokenCueParser(4);
+    expect(parser.feed('a', 'show_slide(1)')).toEqual([1]);
+    expect(parser.feed('b', ' show_slide(slide=2)')).toEqual([2]);
+    expect(parser.feed('c', 'Show_Slide( slide: 3 )')).toEqual([3]);
+    expect(parser.feed('d', 'show_slide("4")')).toEqual([4]);
+    expect(parser.feed('e', 'show_slide 2')).toEqual([2]);
+    expect(parser.feed('f', 'show slide (3)')).toEqual([3]);
+    expect(parser.feed('g', 'show_slide(two)')).toEqual([2]);
+    // In pieces, however they fall.
+    expect(parser.feed('h', ' show')).toEqual([]);
+    expect(parser.feed('h', '_slide')).toEqual([]);
+    expect(parser.feed('h', '(')).toEqual([]);
+    expect(parser.feed('h', '3)')).toEqual([3]);
+    // With more slides than nine, a digit before the closing bracket is held, and the bracket settles it.
+    const many = new SpokenCueParser(40);
+    expect(many.feed('a', 'show_slide(1')).toEqual([]);
+    expect(many.feed('a', '2)')).toEqual([12]);
+    expect(many.feed('b', 'show_slide(3')).toEqual([]);
+    expect(many.feed('b', ')')).toEqual([3]);
+  });
+
+  it('does not take other names that end in "slide" for the tool', () => {
+    const parser = new SpokenCueParser(9);
+    expect(parser.feed('a', 'next_slide(2) and hide_slide 3 and landslide(4)')).toEqual([]);
+    expect(parser.end('a')).toEqual([]);
+  });
+
   it('does not read a number out of the middle of a word', () => {
     const parser = new SpokenCueParser();
     expect(parser.feed('a', 'landslide 4 times. backslide one more.')).toEqual([]);

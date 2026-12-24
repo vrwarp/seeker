@@ -125,6 +125,33 @@ describe('starting', () => {
     expect(busy).toMatchObject({ status: 503, code: 'service_unavailable', retryable: true });
   });
 
+  it('knows the daily limit of the free tier from the words the API used for it', async () => {
+    // As the real API answered on 2026-12-24, on the sixth session of a day.
+    const message =
+      'Rate limit exceeded for model gemini-live-duplex-1 (limit: 5 requests per day on Free Tier). ' +
+      'Please retry in 1h51m45s or upgrade your tier at https://aistudio.google.com/rate-limit.';
+    server.failNextCreate(429, 'rate_limit_exceeded', message);
+    const daily = (await open()
+      .session.start()
+      .catch((caught: unknown) => caught)) as LiveApiError;
+    expect(daily.message).toContain('5 requests per day on Free Tier');
+    expect(daily.retryAfterMs).toBe((1 * 3600 + 51 * 60 + 45) * 1000);
+    expect(daily.retryable).toBe(false);
+
+    // A limit that passes in seconds is worth waiting out; one that asks for an hour is not, whatever it says.
+    server.failNextCreate(429, 'rate_limit_exceeded', 'Rate limit exceeded. Please retry in 12.5s.');
+    const brief = (await open()
+      .session.start()
+      .catch((caught: unknown) => caught)) as LiveApiError;
+    expect(brief).toMatchObject({ retryAfterMs: 12_500, retryable: true });
+    server.failNextCreate(429, 'rate_limit_exceeded', 'Too many sessions. Please retry in 2h.');
+    const long = (await open()
+      .session.start()
+      .catch((caught: unknown) => caught)) as LiveApiError;
+    expect(long).toMatchObject({ retryAfterMs: 7_200_000, retryable: false });
+    expect(new LiveApiError('no hint here', 429).retryAfterMs).toBeNull();
+  });
+
   it('rejects when the server refuses the attachment', async () => {
     const { session } = open();
     const error = (await session

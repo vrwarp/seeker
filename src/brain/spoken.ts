@@ -9,6 +9,9 @@
  * " 1" about half a second later), and the end of the utterance a full two seconds after the last word. So a
  * number is reported the moment it cannot become a longer one, which the highest slide number decides, and the
  * end of the utterance is not waited for.
+ *
+ * The same day, told never to speak and only to call the tool, the model called nothing and said the call
+ * instead: "show_slide(2)". That is read too, in its likely spellings.
  */
 
 const UNITS: Record<string, number> = {
@@ -44,9 +47,13 @@ const TENS: Record<string, number> = {
   ninety: 90,
 };
 const NUMBER_WORD = `(?:${[...Object.keys(UNITS), ...Object.keys(TENS), 'hundred'].join('|')})`;
+// The word "slide", on its own or as the end of the tool's name, then the number: after a space ("slide 4",
+// "slide number four", "show_slide 4") or as an argument ("show_slide(4)", "show_slide(slide=4)").
 // "and" belongs to a number only between two number words ("one hundred and five").
 const SPOKEN_SLIDE = new RegExp(
-  `\\bslide\\s+(?:number\\s+)?(\\d{1,3}\\b|${NUMBER_WORD}(?:[\\s-]+(?:and[\\s-]+)?${NUMBER_WORD})*)`,
+  '(?:\\b|(?<=show_))slide' +
+    `(?:\\s+(?:number\\s+)?|\\s*\\(\\s*(?:slide\\s*[:=]\\s*)?["']?)` +
+    `(\\d{1,3}\\b|${NUMBER_WORD}(?:[\\s-]+(?:and[\\s-]+)?${NUMBER_WORD})*)`,
   'gi',
 );
 

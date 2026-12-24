@@ -3,9 +3,9 @@
  *
  * One interaction is opened per item of the plan, because the model's reference text lives in the system
  * instruction and Duplex 1 does not accept a new one mid-session (nor any mid-session text). What the model wants
- * arrives on two channels, a `show_slide` function call and, with the `callout` profile, its own speech
- * ("slide 4") read from the transcript; both become proposals for the engine to arbitrate. The model's voice is
- * never played.
+ * arrives on two channels, a `show_slide` function call and its own speech ("slide 4", which the `callout`
+ * profile asks for, or "show_slide(4)", which it has been seen to say instead of calling), read from the
+ * transcript; both become proposals for the engine to arbitrate. The model's voice is never played.
  *
  * When Google's side loses the interaction (a host restart, a reconnect that came too late) a new one is created
  * and told, silently, which slide is on screen.
@@ -261,7 +261,8 @@ export class Duplex1Brain implements Brain {
           final: event.final,
           streamId: event.transcriptId,
         });
-        if (event.source === 'model' && event.final && this.#profile.style === 'callout') {
+        // In either profile: told not to speak, the model has been seen to say the call it does not make.
+        if (event.source === 'model' && event.final) {
           this.#onSpoken(this.#spoken.feed(event.transcriptId, event.text));
           this.#settleLater(event.transcriptId);
         }
@@ -278,7 +279,7 @@ export class Duplex1Brain implements Brain {
       }
       case 'transcript_end': {
         // The end of a model utterance releases a slide number held back at the end of its text.
-        if (event.source === 'model' && this.#profile.style === 'callout') {
+        if (event.source === 'model') {
           this.#settling.get(event.transcriptId)?.abort();
           this.#settling.delete(event.transcriptId);
           this.#onSpoken(this.#spoken.end(event.transcriptId));

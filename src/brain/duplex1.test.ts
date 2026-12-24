@@ -353,19 +353,28 @@ describe('spoken cues', () => {
     expect(proposals(events)).toEqual([]);
   });
 
-  it('ignores a spoken number that is not a slide, and all speech in the quiet profile', async () => {
-    const loud = make();
-    await loud.brain.start(context());
+  it('ignores a spoken number that is not a slide', async () => {
+    const { brain, events } = make();
+    await brain.start(context());
     server.last.say('slide forty.');
     await sleep(60);
-    expect(proposals(loud.events)).toEqual([]);
+    expect(proposals(events)).toEqual([]);
+  });
 
-    const quiet = make({ profile: { style: 'quiet' } });
-    await quiet.brain.start(context());
-    server.last.say('slide 2.');
-    await sleep(60);
-    expect(proposals(quiet.events)).toEqual([]);
-    expect(quiet.brain.systemInstruction).toContain('Never speak');
+  it('reads the call the model says instead of making it, when it was told not to speak', async () => {
+    // The real model, 2026-12-24, in the quiet profile: no function call, and "show_slide(2)" said aloud.
+    const { brain, events } = make({ profile: { style: 'quiet' } });
+    await brain.start(context());
+    expect(brain.systemInstruction).toContain('Never speak');
+    const mock = server.last;
+    mock.transcript('model', 'show_slide(2)');
+    await until(() => proposals(events).length === 1);
+    const proposal = proposals(events)[0]!;
+    expect(proposal).toMatchObject({ index: 2, reason: 'said "slide 2"' });
+    // Nothing was called, so there is nothing to answer.
+    brain.resolve(proposal.type === 'proposal' ? proposal.callId : '', decision({ currentIndex: 2 }));
+    await sleep(40);
+    expect(mock.functionResults).toEqual([]);
   });
 });
 

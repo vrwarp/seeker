@@ -2,12 +2,14 @@
  * Plays a reading of four lines of a hymn to the real model and reports what came back, slide by slide.
  *
  *   GEMINI_API_KEY=... node test/live/listen.ts                 one run, as Seeker is configured by default
- *   GEMINI_API_KEY=... node test/live/listen.ts --matrix        the four runs that the first one called for
- *   ... --profile quiet | --interruption high | --reader continuous | --thinking medium | --verbose
+ *   GEMINI_API_KEY=... node test/live/listen.ts --matrix        the runs that the ones so far called for
+ *   ... --profile quiet | --interruption high | --reader continuous|reordered | --thinking medium | --verbose
  *
- * Each run is one session of about forty seconds (roughly six cents). The recording and the time each line
- * starts and ends are in `fixtures/`; a continuous reading, without the pauses between lines, is cut from the
- * same recording. SEEKER_LIVE_AUDIO names another recording (16 kHz mono .wav or .pcm) to play instead.
+ * Each run is one session of about forty seconds: roughly six cents on a paid key, and one of the five
+ * sessions a day the free tier allows. The recording and the time each line starts and ends are in
+ * `fixtures/`; a continuous reading, without the pauses between lines, and a reading with two lines swapped
+ * are cut from the same recording. SEEKER_LIVE_AUDIO names another recording (16 kHz mono .wav or .pcm) to
+ * play instead.
  *
  * For each slide the report gives three times, all measured from the start of the audio:
  *
@@ -20,7 +22,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { Duplex1Brain, SPOKEN_CALL_PREFIX } from '../../src/brain/duplex1.ts';
-import type { LiveEndpoint } from '../../src/brain/live/http.ts';
+import { LiveApiError, type LiveEndpoint } from '../../src/brain/live/http.ts';
 import type { ThinkingLevel } from '../../src/brain/live/protocol.ts';
 import type { PromptProfile } from '../../src/brain/prompt.ts';
 import { PositionTracker } from '../../src/core/tracker.ts';
@@ -75,8 +77,11 @@ export interface Variant {
   interruption: PromptProfile['interruption'];
   backchannel: PromptProfile['backchannel'];
   thinking: ThinkingLevel;
-  /** `paused`: 2.5 seconds between lines, as recorded. `continuous`: a quarter of a second. */
-  reader: 'paused' | 'continuous';
+  /**
+   * `paused`: 2.5 seconds between lines, as recorded. `continuous`: a quarter of a second. `reordered`: paused,
+   * with the second and third lines swapped, so the reading leaves the plan and comes back.
+   */
+  reader: 'paused' | 'continuous' | 'reordered';
 }
 
 export const DEFAULT_VARIANT: Variant = {
@@ -87,15 +92,20 @@ export const DEFAULT_VARIANT: Variant = {
   reader: 'paused',
 };
 
-/** What the first real run (2026-12-24) left to find out. */
+/**
+ * What the real runs of 2026-12-24 left to find out, most telling first, since a free key has five sessions a
+ * day. Already answered there, twice over: as configured, the model says each number in the pause after its
+ * line and calls nothing; told not to speak, it says "show_slide(2)" and still calls nothing.
+ */
 export const MATRIX: Variant[] = [
-  DEFAULT_VARIANT,
-  // Does the model call the function when it has been told not to speak?
-  { ...DEFAULT_VARIANT, style: 'quiet' },
-  // It spoke in the pauses between lines. What does it do when there are none?
+  // It spoke in the pauses between lines. What does it do when there are none, as in singing?
   { ...DEFAULT_VARIANT, reader: 'continuous' },
   // Google's block for a model that chimes in while the other side is still speaking.
   { ...DEFAULT_VARIANT, reader: 'continuous', interruption: 'high' },
+  // Does the transcript follow the voice or the lyric sheet, and does the tracker follow a jump and its return?
+  { ...DEFAULT_VARIANT, reader: 'reordered' },
+  // The API's own default depth for the reasoning model that makes the calls, which never ran at `low`.
+  { ...DEFAULT_VARIANT, thinking: 'medium' },
 ];
 
 export interface Asked {
@@ -136,19 +146,25 @@ export async function loadReader(reader: Variant['reader'] = 'paused'): Promise<
   }
   // A canonical 44-byte header, then 16 kHz, 16-bit, mono samples: the file is written that way.
   const pcm = wav.subarray(44);
-  if (reader === 'paused') return { pcm, lines };
+  const numbered = lines.map((line, at) => ({ ...line, slide: at + 1 }));
+  if (reader === 'paused') return { pcm, lines: numbered };
 
-  // The same lines with the pauses cut down to a quarter of a second: nearer to singing, which has none.
-  const gap = Buffer.alloc(250 * BYTES_PER_MS);
+  // The same lines cut out and put together again: with the pauses down to a quarter of a second, which is
+  // nearer to singing, or in another order.
+  const order = reader === 'reordered' ? [0, 2, 1, 3] : [0, 1, 2, 3];
+  const pause = reader === 'continuous' ? 250 : 2500;
+  const gap = Buffer.alloc(pause * BYTES_PER_MS);
   const parts: Buffer[] = [Buffer.alloc(1000 * BYTES_PER_MS)];
   const moved: SpokenLine[] = [];
   let at = 1000;
-  for (const line of lines) {
+  for (const which of order) {
+    const line = numbered[which];
+    if (!line) continue;
     const spoken = pcm.subarray(line.startMs * BYTES_PER_MS, line.endMs * BYTES_PER_MS);
     const length = line.endMs - line.startMs;
-    moved.push({ text: line.text, startMs: at, endMs: at + length });
+    moved.push({ text: line.text, slide: line.slide, startMs: at, endMs: at + length });
     parts.push(spoken, gap);
-    at += length + 250;
+    at += length + pause;
   }
   return { pcm: Buffer.concat(parts), lines: moved };
 }
@@ -305,13 +321,13 @@ export function report(result: ListenResult): string {
     .trim();
   out.push(`room transcript (${result.room.length} pieces): ${words || '(nothing)'}`);
   if (result.lines.length > 0) {
-    // Slide 1 is showing at the start, so line N should bring up slide N from the second on.
+    // Slide 1 is showing at the start, so every line after the first should bring its slide up.
     out.push(
       'slide: line begins | tracker would show it | model said its number | model called the function',
     );
     for (const [number, line] of result.lines.entries()) {
       if (number === 0) continue;
-      const slide = number + 1;
+      const slide = line.slide ?? number + 1;
       const first = (list: Asked[]) => list.find((entry) => entry.slide === slide);
       out.push(
         `  ${slide}: ${seconds(line.startMs)} | ${against(line, first(result.byTracker))} | ` +
@@ -353,12 +369,17 @@ async function main(argv: string[]): Promise<number> {
     interruption: (value('--interruption') as Variant['interruption']) ?? 'default',
     backchannel: (value('--backchannel') as Variant['backchannel']) ?? 'default',
     thinking: (value('--thinking') as Variant['thinking']) ?? 'low',
-    reader: value('--reader') === 'continuous' ? 'continuous' : 'paused',
+    reader:
+      value('--reader') === 'continuous'
+        ? 'continuous'
+        : value('--reader') === 'reordered'
+          ? 'reordered'
+          : 'paused',
   };
   const recording = process.env['SEEKER_LIVE_AUDIO'];
   const variants = argv.includes('--matrix') ? MATRIX : [single];
   let failed = 0;
-  for (const variant of variants) {
+  for (const [at, variant] of variants.entries()) {
     try {
       const result = await listen(endpoint, variant, {
         ...(recording ? { recording } : {}),
@@ -368,6 +389,12 @@ async function main(argv: string[]): Promise<number> {
     } catch (error) {
       failed += 1;
       console.log(`== ${describeVariant(variant)} ==\nfailed: ${(error as Error).message}\n`);
+      // A limit that will not pass for hours: the runs still to come would only fail the same way.
+      if (error instanceof LiveApiError && error.status === 429 && !error.retryable) {
+        const left = variants.slice(at + 1).map((next) => `  ${describeVariant(next)}`);
+        if (left.length > 0) console.log(`not run, for the same reason:\n${left.join('\n')}\n`);
+        break;
+      }
     }
   }
   return failed === 0 ? 0 : 1;
