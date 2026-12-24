@@ -12,7 +12,9 @@ import { dirname, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { z } from 'zod';
 
-const steering = z.enum(['default', 'low', 'high']);
+// Google's `high` blocks ask the model to chime in. Seeker's instruction asks it to say nothing but slide numbers,
+// and the guide says to remove whichever of two such rules conflicts: so `high` is not offered here.
+const steering = z.enum(['default', 'low']);
 
 const audio = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -53,6 +55,16 @@ const brain = z.discriminatedUnion('kind', [
         interruption: steering.default('default'),
       })
       .default({ style: 'callout', backchannel: 'default', interruption: 'default' }),
+    /**
+     * Replace a connection the API has sent nothing on for this many seconds. Duplex 1 is documented to report
+     * usage about every 15 seconds; 0 turns the check off, should that turn out not to hold.
+     */
+    stallSeconds: z.number().nonnegative().default(45),
+    /**
+     * Extra fields for the `generation_config` of the create call, laid over the ones Seeker sends. The API is
+     * `v1beta` and its pages do not always agree; this is how to try a field without changing the program.
+     */
+    generationConfig: z.record(z.string(), z.unknown()).optional(),
     /** Another API host, for tests and proxies. */
     baseUrl: z.string().optional(),
   }),

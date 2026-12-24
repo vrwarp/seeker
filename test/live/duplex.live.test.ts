@@ -120,7 +120,7 @@ describe.skipIf(apiKey === '')('the real Live Interactions API', () => {
       endpoint,
       create: { model: DUPLEX_1, store: false, generation_config: { thinking_level: 'minimal' as never } },
     });
-    await expect(session.start()).rejects.toThrow(/INVALID_ARGUMENT|minimal|thinking/i);
+    await expect(session.start()).rejects.toThrow(/INVALID_ARGUMENT|invalid_request|minimal|thinking/i);
   });
 
   it.skipIf(recording === '' ? speech === null : !existsSync(recording))(
@@ -201,7 +201,10 @@ describe.skipIf(apiKey === '')('the real Live Interactions API', () => {
           `slides asked for: ${asked.length} (${asked.filter((entry) => entry.spoken).length} by spoken cue, ` +
           `${asked.filter((entry) => !entry.spoken).length} by function call); usage ${JSON.stringify(usage)}`,
       );
-      expect(room.length).toBeGreaterThan(0);
+      // Google's Duplex samples read transcripts without asking for them. Should none arrive here, the API
+      // reference has a `transcription_config` ("If present, ASR is enabled") to try through
+      // `brain.generationConfig`.
+      expect(room.length, 'no transcript of the room arrived').toBeGreaterThan(0);
     },
     600_000,
   );

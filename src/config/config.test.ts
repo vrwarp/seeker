@@ -19,6 +19,7 @@ describe('parseConfig', () => {
         model: 'gemini-live-duplex-1',
         thinkingLevel: 'low',
         profile: { style: 'callout', backchannel: 'default', interruption: 'default' },
+        stallSeconds: 45,
       },
       presenter: { kind: 'propresenter', host: '127.0.0.1', protocol: 'http', timeoutMs: 2000 },
       engine: {
@@ -94,6 +95,37 @@ describe('parseConfig', () => {
     expect(
       parseConfig({ ...minimal, console: { host: '0.0.0.0', enabled: false } }, '/x', env).console.enabled,
     ).toBe(false);
+  });
+});
+
+describe('the Duplex 1 brain settings', () => {
+  const brain = (extra: Record<string, unknown>) => ({ brain: { ...minimal.brain, ...extra } });
+
+  it('offers the quiet steering blocks and not the ones that ask the model to chime in', () => {
+    const quiet = parseConfig(brain({ profile: { backchannel: 'low', interruption: 'low' } }), '/x', env);
+    expect(quiet.brain).toMatchObject({
+      profile: { style: 'callout', backchannel: 'low', interruption: 'low' },
+    });
+    // Seeker's instruction tells the model to say nothing but slide numbers; `high` would contradict it.
+    expect(() => parseConfig(brain({ profile: { backchannel: 'high' } }), '/x', env)).toThrow(
+      /brain\.profile\.backchannel/,
+    );
+    expect(() => parseConfig(brain({ profile: { interruption: 'high' } }), '/x', env)).toThrow(
+      /brain\.profile\.interruption/,
+    );
+  });
+
+  it('takes extra generation_config fields and the stall check as given', () => {
+    const config = parseConfig(
+      brain({ stallSeconds: 0, generationConfig: { transcription_config: { language_codes: ['en-US'] } } }),
+      '/x',
+      env,
+    );
+    expect(config.brain).toMatchObject({
+      stallSeconds: 0,
+      generationConfig: { transcription_config: { language_codes: ['en-US'] } },
+    });
+    expect(() => parseConfig(brain({ stallSeconds: -1 }), '/x', env)).toThrow(/brain\.stallSeconds/);
   });
 });
 

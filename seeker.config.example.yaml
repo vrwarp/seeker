@@ -34,10 +34,13 @@ brain:
     #          is enough; this is the default because Duplex 1 sometimes skips the function call.
     # quiet:   the model is asked never to speak and only to call the tool.
     style: callout
-    # default | low | high: Google's documented steering blocks, appended verbatim when not `default`.
-    # They are soft steering, and whether `low` also holds back tool calls has not been measured.
+    # default | low: Google's documented steering blocks, appended verbatim when `low`. They are soft
+    # steering, and whether `low` also holds back tool calls has not been measured.
     backchannel: default
     interruption: default
+  # Replace a connection the API has sent nothing on for this many seconds (it is documented to report usage
+  # about every 15). 0 turns the check off.
+  stallSeconds: 45
 
 # What shows the slides.
 #

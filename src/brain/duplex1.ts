@@ -52,10 +52,22 @@ export interface Duplex1Options {
   voice?: string;
   language?: string;
   profile?: Partial<PromptProfile>;
+  /** Extra fields for the create call's `generation_config`, laid over the ones built here. */
+  generationConfig?: Record<string, unknown>;
   /** Emit every wire frame as a `wire` event. */
   wire?: boolean;
-  /** How many times one item may have its interaction recreated after a loss before the brain gives up. */
+  /**
+   * How many interactions in a row may be lost soon after they were created before the brain gives up on the
+   * item. One that held for `settledAfterMs` starts the count again. Default 5.
+   */
   maxRecreations?: number;
+  /**
+   * After a loss, how long to keep trying to create a replacement when the API answers "not now" (a rate limit,
+   * no capacity, no network). Default two minutes: long enough to outlast a per-minute limit and a short outage.
+   */
+  recreateForMs?: number;
+  /** An interaction that stayed up this long was a good one. Default 30 seconds. */
+  settledAfterMs?: number;
   clock?: Clock;
   /** Passed through to the session; tests shorten its timers. */
   session?: Partial<Omit<LiveSessionOptions, 'endpoint' | 'create' | 'clock' | 'wire'>>;
@@ -76,10 +88,16 @@ export class Duplex1Brain implements Brain {
   #unsubscribe: (() => void) | null = null;
   #currentIndex: number | null = null;
   #status: BrainStatus = 'idle';
+  /** Interactions lost in a row, each soon after it was created. */
   #recreations = 0;
+  /** When the current interaction went live; null while there is none. */
+  #liveSince: number | null = null;
+  #recreating = false;
   #stopped = false;
   #spoken = new SpokenCueParser();
   #spokenCalls = 0;
+  /** Which interaction asked for each function call still unanswered: an answer goes back there or nowhere. */
+  readonly #callers = new Map<string, LiveSession>();
   /** Usage of interactions that were lost and replaced, so the total survives a recreation. */
   #carried: LiveUsage = {};
   #latest: LiveUsage = {};
@@ -113,7 +131,8 @@ export class Duplex1Brain implements Brain {
     try {
       await this.#open(context.resuming);
     } catch (error) {
-      this.#setStatus('failed', (error as Error).message);
+      // Stopped before it had started: `stop()` has already said how this ended.
+      if (!this.#stopped) this.#setStatus('failed', (error as Error).message);
       throw error;
     }
   }
@@ -128,7 +147,12 @@ export class Duplex1Brain implements Brain {
     const showing = numbering?.toNumber(decision.currentIndex) ?? null;
     const result: Record<string, unknown> = { ok: decision.allow, showing };
     if (!decision.allow) result['why'] = explain(decision.reason);
-    this.#session?.sendFunctionResult(callId, SHOW_SLIDE, result, false);
+    // A call id means something only to the interaction that issued it. If that one has been replaced, its
+    // successor never made this call and must not be answered for it.
+    const caller = this.#callers.get(callId);
+    this.#callers.delete(callId);
+    if (!caller || caller !== this.#session) return;
+    caller.sendFunctionResult(callId, SHOW_SLIDE, result, false);
   }
 
   notifyPosition(currentIndex: number | null, _cause: ProposalSource): void {
@@ -154,6 +178,10 @@ export class Duplex1Brain implements Brain {
   async #open(seeded: boolean): Promise<void> {
     const context = this.#context!;
     const prompt = this.#prompt!;
+    // `speech_config.language` is the language the model speaks, not the one it hears. With the `callout`
+    // profile its speech is "slide 4", which Seeker reads as English whatever the service is held in.
+    const asked = this.#options.language ?? context.item.language;
+    const language = asked && this.#profile.style === 'callout' ? 'en-US' : asked;
     const create: CreateInteractionBody = {
       model: this.#options.model ?? DUPLEX_1,
       store: false,
@@ -163,16 +191,17 @@ export class Duplex1Brain implements Brain {
         thinking_level: this.#options.thinkingLevel ?? 'low',
         audio_config: { input_stream: INPUT_AUDIO_MIME },
         // The array form: the docs allow a flat object too, but Google's own starter and SDK types use the array.
-        ...(this.#options.voice || this.#options.language || context.item.language
+        ...(this.#options.voice || language
           ? {
               speech_config: [
                 {
                   ...(this.#options.voice ? { voice: this.#options.voice } : {}),
-                  language: this.#options.language ?? context.item.language ?? 'en-US',
+                  language: language ?? 'en-US',
                 },
               ],
             }
           : {}),
+        ...this.#options.generationConfig,
       },
       ...(seeded
         ? { input: resumeSeed(prompt.numbering.toNumber(this.#currentIndex)), input_mode: 'silent' as const }
@@ -188,6 +217,11 @@ export class Duplex1Brain implements Brain {
     this.#unsubscribe?.();
     this.#unsubscribe = session.on((event) => this.#onSession(session, event));
     this.#session = session;
+    // Nothing of the previous interaction carries over: its unanswered calls are gone with it, and transcript
+    // ids start again from the first, so a number half heard there must not be finished here.
+    this.#callers.clear();
+    this.#spoken = new SpokenCueParser();
+    this.#liveSince = null;
     await session.start();
   }
 
@@ -195,9 +229,14 @@ export class Duplex1Brain implements Brain {
     if (session !== this.#session) return; // an interaction that has since been replaced
     switch (event.type) {
       case 'state': {
-        if (event.state === 'live') this.#setStatus('listening');
-        else if (event.state === 'reconnecting') this.#setStatus('reconnecting', event.detail);
-        else if (event.state === 'lost') void this.#recreate(event.detail ?? 'the interaction was lost');
+        if (event.state === 'live') {
+          this.#liveSince ??= this.#clock.now();
+          this.#setStatus('listening');
+        } else if (event.state === 'reconnecting') {
+          this.#setStatus('reconnecting', event.detail);
+        } else if (event.state === 'lost') {
+          void this.#recreate(event.detail ?? 'the interaction was lost');
+        }
         return;
       }
       case 'function_call': {
@@ -275,6 +314,7 @@ export class Duplex1Brain implements Brain {
       return;
     }
     const heard = typeof args['heard'] === 'string' ? args['heard'] : undefined;
+    if (this.#session) this.#callers.set(callId, this.#session);
     this.#emit({ type: 'proposal', index, callId, reason: heard ? `heard: ${heard}` : 'function call' });
   }
 
@@ -292,37 +332,64 @@ export class Duplex1Brain implements Brain {
     }
   }
 
-  /** Replace a lost interaction with a new one that is told where things stand. */
+  /**
+   * Replace a lost interaction with a new one that is told where things stand.
+   *
+   * Two things end the attempt for good, with a fatal error the engine reports: interactions that keep being
+   * lost soon after they are created (`maxRecreations` in a row), and an API that will not create one, either
+   * because it says so in a way that waiting cannot cure, or because it has said "not now" for `recreateForMs`.
+   */
   async #recreate(reason: string): Promise<void> {
-    if (this.#stopped) return;
-    const limit = this.#options.maxRecreations ?? 5;
-    this.#carried = addUsage(this.#carried, this.#latest);
-    this.#latest = {};
-    while (!this.#stopped) {
+    if (this.#stopped || this.#recreating) return;
+    this.#recreating = true;
+    try {
+      const now = this.#clock.now();
+      const held = this.#liveSince === null ? 0 : now - this.#liveSince;
+      if (held >= (this.#options.settledAfterMs ?? 30_000)) this.#recreations = 0;
+      this.#liveSince = null;
+      this.#carried = addUsage(this.#carried, this.#latest);
+      this.#latest = {};
+
+      const limit = this.#options.maxRecreations ?? 5;
       if (this.#recreations >= limit) {
-        this.#setStatus('failed', `gave up after ${limit} recreations: ${reason}`);
-        this.#emit({
-          type: 'error',
-          message: `The Duplex 1 session could not be kept alive: ${reason}`,
-          fatal: true,
-        });
+        this.#giveUp(`${limit} interactions in a row were lost soon after they began: ${reason}`);
         return;
       }
       this.#recreations += 1;
       this.#setStatus('reconnecting', `recreating the interaction (${reason})`);
-      try {
-        await this.#open(true);
-        return;
-      } catch (error) {
-        reason = (error as Error).message;
-        if (error instanceof LiveApiError && !error.retryable) {
-          this.#setStatus('failed', reason);
-          this.#emit({ type: 'error', message: reason, code: error.code, fatal: true });
+
+      const deadline = now + (this.#options.recreateForMs ?? 120_000);
+      let wait = 500;
+      while (!this.#stopped) {
+        try {
+          await this.#open(true);
           return;
+        } catch (error) {
+          if (this.#stopped) return;
+          reason = (error as Error).message;
+          if (error instanceof LiveApiError && !error.retryable) {
+            this.#giveUp(reason, error.code);
+            return;
+          }
+          if (this.#clock.now() + wait > deadline) break;
+          await this.#clock.sleep(wait).catch(() => undefined);
+          wait = Math.min(15_000, wait * 2);
         }
-        await this.#clock.sleep(Math.min(8000, 500 * 2 ** (this.#recreations - 1))).catch(() => undefined);
       }
+      if (!this.#stopped) this.#giveUp(reason);
+    } finally {
+      this.#recreating = false;
     }
+  }
+
+  #giveUp(reason: string, code?: string): void {
+    this.#setStatus('failed', reason);
+    this.#emit({
+      type: 'error',
+      message: `The Duplex 1 session could not be kept alive: ${reason}`,
+      ...(code ? { code } : {}),
+      fatal: true,
+    });
   }
 
   #usage(): BrainUsage {

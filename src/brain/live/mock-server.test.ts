@@ -152,7 +152,22 @@ describe('REST', () => {
       (e: unknown) => e,
     )) as LiveApiError;
     expect(error.status).toBe(400);
-    expect(error.code).toBe('INVALID_ARGUMENT');
+    expect(error.code).toBe('invalid_request');
+  });
+
+  it("reports the API's own errors in the documented shape: an error object with a snake_case code", async () => {
+    const response = await fetch(`${server.baseUrl}/v1beta/interactions`, {
+      method: 'POST',
+      headers: { 'x-goog-api-key': 'test-key', 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'gemini-9-nonexistent', store: false }),
+    });
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({
+      error: {
+        code: 'model_not_found',
+        message: 'Model gemini-9-nonexistent is not a Live Interactions model.',
+      },
+    });
   });
 
   it('rejects minimal thinking on Duplex 1 and accepts it on Live 1', async () => {
@@ -162,7 +177,7 @@ describe('REST', () => {
       store: false,
       generation_config: minimal,
     }).catch((e: unknown) => e)) as LiveApiError;
-    expect(error.code).toBe('INVALID_ARGUMENT');
+    expect(error.code).toBe('invalid_request');
     await expect(
       createInteraction(endpoint(), { model: LIVE_1, store: false, generation_config: minimal }),
     ).resolves.toMatch(/^v1_/);

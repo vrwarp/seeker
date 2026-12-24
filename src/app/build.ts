@@ -59,6 +59,8 @@ export async function buildBrainFactory(
       ...(config.voice ? { voice: config.voice } : {}),
       ...(config.language ? { language: config.language } : {}),
       profile: config.profile,
+      session: { stallAfterMs: config.stallSeconds * 1000 },
+      ...(config.generationConfig ? { generationConfig: config.generationConfig } : {}),
       wire: options.wire,
     });
 }

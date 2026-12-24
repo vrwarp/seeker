@@ -102,11 +102,35 @@ describe('starting', () => {
   });
 
   it('sends the voice and language as a one-element speech_config array when they are set', async () => {
-    const { brain } = make({ voice: 'Fola', thinkingLevel: 'medium' });
+    const { brain } = make({ voice: 'Fola', thinkingLevel: 'medium', profile: { style: 'quiet' } });
     await brain.start(context({ item: { ...item, language: 'en-GB' } }));
     expect(server.last.body.generation_config).toMatchObject({
       thinking_level: 'medium',
       speech_config: [{ voice: 'Fola', language: 'en-GB' }],
+    });
+  });
+
+  it('has the model speak English when its speech is read for slide numbers, whatever the service is in', async () => {
+    // `speech_config.language` is the language the model speaks. "Diapositiva cuatro" would not be read.
+    const calling = make();
+    await calling.brain.start(context({ item: { ...item, language: 'es-ES' } }));
+    expect(server.last.body.generation_config).toMatchObject({ speech_config: [{ language: 'en-US' }] });
+
+    // Asked never to speak, it may as well be set to the language of the service.
+    const quiet = make({ profile: { style: 'quiet' } });
+    await quiet.brain.start(context({ item: { ...item, language: 'es-ES' } }));
+    expect(server.last.body.generation_config).toMatchObject({ speech_config: [{ language: 'es-ES' }] });
+  });
+
+  it('lays extra generation_config fields over its own, for an API whose pages do not always agree', async () => {
+    const { brain } = make({
+      generationConfig: { transcription_config: { language_codes: ['en-US'] }, thinking_level: 'high' },
+    });
+    await brain.start(context());
+    expect(server.last.body.generation_config).toEqual({
+      thinking_level: 'high',
+      audio_config: { input_stream: 'audio/pcm;rate=16000' },
+      transcription_config: { language_codes: ['en-US'] },
     });
   });
 
@@ -232,6 +256,35 @@ describe('spoken cues', () => {
     expect(proposals(events)[0]).toMatchObject({ index: 2 });
   });
 
+  it('reads a number the model says across several committed fragments', async () => {
+    const { brain, events } = make();
+    await brain.start(context());
+    server.last.transcript('model', 'slide three', { fragments: ['sl', 'ide ', 'th', 'ree'] });
+    await until(() => proposals(events).length === 1);
+    expect(proposals(events)[0]).toMatchObject({ index: 3, reason: 'said "slide 3"' });
+  });
+
+  it('does not take the room saying "slide two" for the model, even when the transcript arrives unlabelled', async () => {
+    const { brain, events } = make();
+    await brain.start(context());
+    const mock = server.last;
+    // Labelled as the room's: never a cue.
+    mock.transcript('user', 'now if you look at slide 2 you will see');
+    // Unlabelled: its start was sent while the connection was down.
+    mock.emit({
+      event_type: 'output.transcript.delta',
+      transcript_id: 'tr_lost',
+      transcription_type: 'final',
+      text: 'can we go back to slide 2 please',
+    });
+    mock.emit({ event_type: 'output.transcript.stop', transcript_id: 'tr_lost' });
+    await until(
+      () => events.filter((event) => event.type === 'transcript' && event.source === 'room').length === 2,
+    );
+    await sleep(40);
+    expect(proposals(events)).toEqual([]);
+  });
+
   it('ignores a spoken number that is not a slide, and all speech in the quiet profile', async () => {
     const loud = make();
     await loud.brain.start(context());
@@ -340,26 +393,122 @@ describe('losing the interaction', () => {
     expect(last).toMatchObject({ usage: { audioSeconds: 150 } });
   });
 
-  it('gives up with a fatal error when the API will not create another', async () => {
-    const { brain, events } = make({ maxRecreations: 2 });
-    await brain.start(context());
-    server.failNextCreate(403, 'PERMISSION_DENIED', 'Billing is disabled for this project.');
-    server.last.terminate();
-    await until(() => statuses(events).at(-1) === 'failed');
-    const fatal = events.find((event) => event.type === 'error' && event.fatal);
-    expect(fatal).toMatchObject({
-      message: expect.stringContaining('Billing is disabled'),
-      code: 'PERMISSION_DENIED',
-    });
-    expect(server.interactions.size).toBe(1);
+  it('gives up at once, with a fatal error, when the API will not create another and waiting cannot help', async () => {
+    for (const [status, code, message] of [
+      [403, 'permission_denied', 'Billing is disabled for this project.'],
+      [429, 'quota_exceeded', 'You have exceeded your daily quota.'],
+    ] as const) {
+      const { brain, events } = make();
+      await brain.start(context());
+      const before = server.requests.length;
+      server.failNextCreate(status, code, message, 10);
+      server.last.terminate();
+      await until(() => statuses(events).at(-1) === 'failed');
+      const fatal = events.find((event) => event.type === 'error' && event.fatal);
+      expect(fatal).toMatchObject({ message: expect.stringContaining(message), code });
+      // Asked once, not ten times.
+      expect(server.requests.length - before).toBe(1);
+      server.stopFailing();
+      await brain.stop();
+    }
   });
 
-  it('keeps trying through a capacity error', async () => {
-    const { brain, events } = make({ maxRecreations: 3 });
+  it('keeps trying through a rate limit, for as long as it is allowed to', async () => {
+    const { brain, events } = make();
     await brain.start(context());
-    server.failNextCreate(429, 'RESOURCE_EXHAUSTED', 'Concurrent session limit reached.');
+    server.failNextCreate(429, 'rate_limit_exceeded', 'Concurrent session limit reached.', 2);
     server.last.terminate();
-    await until(() => server.interactions.size === 2 && statuses(events).at(-1) === 'listening', 5000);
+    await until(() => server.interactions.size === 2 && statuses(events).at(-1) === 'listening', 6000);
+    expect(events.filter((event) => event.type === 'error' && event.fatal)).toEqual([]);
+  }, 10_000);
+
+  it('gives up when the API has said "not now" for the whole time it was given', async () => {
+    const { brain, events } = make({ recreateForMs: 700 });
+    await brain.start(context());
+    const before = server.requests.length;
+    server.failNextCreate(503, 'service_unavailable', 'The service is temporarily overloaded.', 100);
+    const began = Date.now();
+    server.last.terminate();
+    await until(() => statuses(events).at(-1) === 'failed', 5000);
+    // It tried more than once, and it did not sit out a last wait after the time was up.
+    expect(server.requests.length - before).toBeGreaterThanOrEqual(2);
+    expect(Date.now() - began).toBeLessThan(1500);
+    expect(events.find((event) => event.type === 'error' && event.fatal)).toMatchObject({
+      message: expect.stringContaining('temporarily overloaded'),
+    });
+  }, 10_000);
+
+  it('gives up on interactions that keep being lost as soon as they begin', async () => {
+    const { brain, events } = make({ maxRecreations: 3 });
+    server.onInteraction((interaction) => {
+      // Every replacement dies young too.
+      if (server.interactions.size > 1) setTimeout(() => interaction.terminate(), 30);
+    });
+    await brain.start(context());
+    server.last.terminate();
+    await until(() => statuses(events).at(-1) === 'failed', 6000);
+    expect(server.interactions.size).toBe(4); // the first and three replacements
+    expect(events.find((event) => event.type === 'error' && event.fatal)).toMatchObject({
+      message: expect.stringContaining('3 interactions in a row were lost soon after they began'),
+    });
+  }, 10_000);
+
+  it('counts afresh once a replacement has held', async () => {
+    const { brain, events } = make({ maxRecreations: 1, settledAfterMs: 80 });
+    await brain.start(context());
+    for (let lost = 1; lost <= 3; lost += 1) {
+      await sleep(120); // longer than `settledAfterMs`: this one was a good one
+      server.last.terminate();
+      await until(() => server.interactions.size === lost + 1 && statuses(events).at(-1) === 'listening');
+    }
+    expect(events.filter((event) => event.type === 'error' && event.fatal)).toEqual([]);
+  });
+
+  it('does not answer the new interaction for a call the lost one made', async () => {
+    const { brain, events } = make();
+    await brain.start(context());
+    const first = server.last;
+    const callId = first.functionCall('show_slide', { slide: 2 });
+    await until(() => proposals(events).length === 1);
+    first.terminate();
+    await until(() => server.interactions.size === 2 && statuses(events).at(-1) === 'listening');
+    const second = server.last;
+
+    brain.resolve(callId, decision({ currentIndex: 2 }));
+    await sleep(60);
+    expect(second.functionResults).toEqual([]);
+    expect(first.functionResults).toEqual([]);
+
+    // The new interaction's own calls are answered as usual, even under the same id.
+    const again = second.functionCall('show_slide', { slide: 3 });
+    expect(again).toBe(callId);
+    await until(() => proposals(events).length === 2);
+    brain.resolve(again, decision({ currentIndex: 3 }));
+    await until(() => second.functionResults.length === 1);
+    expect(second.functionResults[0]).toMatchObject({ call_id: again, result: { ok: true, showing: 3 } });
+  });
+
+  it('starts reading the model afresh in a new interaction, whose transcript ids begin again', async () => {
+    const { brain, events } = make();
+    await brain.start(context());
+    const first = server.last;
+    // The model has said "slide 2" and its utterance is still open (a number is held until it is known to be
+    // complete) when the interaction is lost.
+    first.emit({ event_type: 'output.transcript.start', transcript_id: 'tr_0', source: 'model' });
+    first.emit({
+      event_type: 'output.transcript.delta',
+      transcript_id: 'tr_0',
+      transcription_type: 'final',
+      text: 'slide 2',
+    });
+    await until(() => events.some((event) => event.type === 'transcript'));
+    first.terminate();
+    await until(() => server.interactions.size === 2 && statuses(events).at(-1) === 'listening');
+    // The new interaction's first utterance is tr_0 again. It is read on its own, not as more of the old one.
+    expect(server.last.transcript('model', 'slide three')).toBe('tr_0');
+    await until(() => proposals(events).length >= 1);
+    await sleep(40);
+    expect(proposals(events)).toMatchObject([{ index: 3, reason: 'said "slide 3"' }]);
   });
 });
 
@@ -381,5 +530,20 @@ describe('stopping', () => {
     // No new interaction appears after a stop, whatever the server does.
     await sleep(60);
     expect(server.interactions.size).toBe(1);
+  });
+
+  it('leaves nothing attached and nothing billed when it is stopped while it is still starting', async () => {
+    await server.close();
+    server = await MockLiveServer.start({ statusIntervalMs: 0, createDelayMs: 120 });
+    const { brain, events } = make({ session: { keepaliveAfterMs: 50, completeTimeoutMs: 300 } });
+    const starting = brain.start(context()).catch((caught: unknown) => caught);
+    await sleep(30);
+    await brain.stop();
+    expect(await starting).toBeInstanceOf(Error);
+    await sleep(350);
+    expect(server.interactions.size).toBe(1);
+    expect(server.last.connections).toBe(0);
+    expect(server.last.audioChunks).toBe(0);
+    expect(statuses(events)).toEqual(['connecting', 'closed']);
   });
 });

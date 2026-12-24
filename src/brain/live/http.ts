@@ -11,10 +11,17 @@ import https from 'node:https';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { type CreateInteractionBody, isRecord, LIVE_API_VERSION, LIVE_BASE_URL } from './protocol.ts';
 
+/** Codes that share a retryable HTTP status and yet will not go away by trying again soon. */
+const NOT_WORTH_RETRYING = new Set(['quota_exceeded', 'payment_required', 'unimplemented']);
+
 /** A failed call to the API, with what Google said. `status` is the HTTP status, 0 when there was none. */
 export class LiveApiError extends Error {
   readonly status: number;
-  /** Google's error status string when present: `INVALID_ARGUMENT`, `PERMISSION_DENIED`, `RESOURCE_EXHAUSTED`. */
+  /**
+   * The machine-readable code, when the answer had one. The Interactions API documents snake_case codes
+   * (`invalid_request`, `rate_limit_exceeded`, `quota_exceeded`); a request turned away before it reaches the
+   * API, as one with a bad key is, carries Google's general status name instead (`INVALID_ARGUMENT`).
+   */
   readonly code: string | undefined;
 
   constructor(message: string, status: number, code?: string) {
@@ -24,8 +31,12 @@ export class LiveApiError extends Error {
     this.code = code;
   }
 
-  /** True when trying again later could work: rate limits, capacity, a network failure. */
+  /**
+   * True when trying again later could work: a per-minute rate limit, capacity, a server fault, a network
+   * failure. A spent daily quota or prepaid balance is not that, although it too answers 429 or 402.
+   */
   get retryable(): boolean {
+    if (this.code !== undefined && NOT_WORTH_RETRYING.has(this.code)) return false;
     return this.status === 0 || this.status === 429 || this.status >= 500;
   }
 }
@@ -137,12 +148,20 @@ function requestJson(
             resolve(parsed);
             return;
           }
-          // Observed live on 2026-12-24: this endpoint wraps its error body in a one-element array.
+          // Two shapes are handled. Documented for the Interactions API: `{error: {code: "snake_case",
+          // message}}`. Observed live on 2026-12-24 for a bad or missing key, which is turned away before the
+          // API: Google's general envelope `{error: {code: 400, message, status: "INVALID_ARGUMENT"}}`, wrapped
+          // in a one-element array.
           const envelope = Array.isArray(parsed) ? parsed[0] : parsed;
           const error = isRecord(envelope) && isRecord(envelope['error']) ? envelope['error'] : undefined;
           const message =
             typeof error?.['message'] === 'string' ? error['message'] : text.slice(0, 300) || 'no body';
-          const code = typeof error?.['status'] === 'string' ? error['status'] : undefined;
+          const code =
+            typeof error?.['code'] === 'string'
+              ? error['code']
+              : typeof error?.['status'] === 'string'
+                ? error['status']
+                : undefined;
           reject(new LiveApiError(`${url.pathname} answered ${status}: ${message}`, status, code));
         });
       },

@@ -96,13 +96,33 @@ describe('starting', () => {
     expect(states(events)).toEqual(['creating', 'failed']);
   });
 
-  it('reports a capacity failure as retryable', async () => {
-    server.failNextCreate(429, 'RESOURCE_EXHAUSTED', 'Concurrent session limit reached.');
+  it('reports a rate limit as retryable, with the documented code', async () => {
+    server.failNextCreate(429, 'rate_limit_exceeded', 'Concurrent session limit reached.');
     const { session } = open();
     const error = (await session.start().catch((caught: unknown) => caught)) as LiveApiError;
     expect(error.status).toBe(429);
-    expect(error.code).toBe('RESOURCE_EXHAUSTED');
+    expect(error.code).toBe('rate_limit_exceeded');
     expect(error.retryable).toBe(true);
+  });
+
+  it('does not call a spent daily quota or an empty balance retryable, though they answer like a rate limit', async () => {
+    server.failNextCreate(429, 'quota_exceeded', 'You have exceeded your daily quota.');
+    const quota = (await open()
+      .session.start()
+      .catch((caught: unknown) => caught)) as LiveApiError;
+    expect(quota).toMatchObject({ status: 429, code: 'quota_exceeded', retryable: false });
+
+    server.failNextCreate(402, 'payment_required', 'Your Prepay credit balance is depleted.');
+    const unpaid = (await open()
+      .session.start()
+      .catch((caught: unknown) => caught)) as LiveApiError;
+    expect(unpaid).toMatchObject({ status: 402, code: 'payment_required', retryable: false });
+
+    server.failNextCreate(503, 'service_unavailable', 'The service is temporarily overloaded.');
+    const busy = (await open()
+      .session.start()
+      .catch((caught: unknown) => caught)) as LiveApiError;
+    expect(busy).toMatchObject({ status: 503, code: 'service_unavailable', retryable: true });
   });
 
   it('rejects when the server refuses the attachment', async () => {
@@ -113,6 +133,25 @@ describe('starting', () => {
     expect(error).toBeInstanceOf(LiveApiError);
     expect(error.message).toContain('not available');
     expect(session.state).toBe('failed');
+  });
+
+  it('takes any event that is not an error as the sign that it is attached', async () => {
+    // A server that never sends `interaction.connected` but starts reporting: Google's SDK would carry on too.
+    await server.close();
+    server = await MockLiveServer.start({ statusIntervalMs: 0, connectDelayMs: 60_000 });
+    const { session, events } = open({ connectTimeoutMs: 2000 });
+    const starting = session.start();
+    await until(() => server.interactions.size === 1 && server.last.connections === 1);
+    server.last.emit({
+      event_type: 'interaction.status_update',
+      status: 'in_progress',
+      usage: { total_audio_seconds: 2 },
+    });
+    await starting;
+    expect(session.state).toBe('live');
+    // The event that confirmed it was not swallowed.
+    expect(session.usage).toEqual({ total_audio_seconds: 2 });
+    expect(states(events)).toEqual(['creating', 'connecting', 'live']);
   });
 
   it('cannot be started twice', async () => {
@@ -146,6 +185,25 @@ describe('audio', () => {
     expect(session.stats.keepaliveFramesSent).toBeGreaterThanOrEqual(3);
     // Never faster than real time: 900 ms cannot have carried more than 900 ms of silence plus the burst credit.
     expect(interaction.audioBytes).toBeLessThanOrEqual(((900 + 1500) / 100) * AUDIO_FRAME_BYTES);
+  });
+
+  it('sends that silence at the pace of the clock: a frame for every 100 ms, not fewer', async () => {
+    const { session } = open({ keepaliveAfterMs: 300 });
+    await session.start();
+    await sleep(1300);
+    const interaction = server.last;
+    // 1.3 s of quiet: nothing for the first 300 ms, then a frame every 100 ms. About ten, never half that.
+    expect(interaction.audioChunks).toBeGreaterThanOrEqual(8);
+    expect(interaction.audioChunks).toBeLessThanOrEqual(12);
+    expect(session.stats.keepaliveFramesSent).toBe(interaction.audioChunks);
+    // The room comes back: its audio goes out and the silence stops at once.
+    for (let i = 0; i < 3; i += 1) {
+      session.pushAudio(frame(5));
+      await sleep(100);
+    }
+    const quiet = session.stats.keepaliveFramesSent;
+    expect(session.stats.audioFramesSent).toBe(3);
+    expect(quiet).toBeLessThanOrEqual(interaction.audioChunks - 3);
   });
 
   it('loses a session that is left without audio: the mock enforces the documented idle rule', async () => {
@@ -237,13 +295,46 @@ describe('server events', () => {
     ]);
   });
 
-  it('attributes a transcript that was never started to the model, as the official samples do', async () => {
-    interaction.emit({ event_type: 'output.transcript.delta', transcript_id: 'tr_x', text: 'hello' });
-    await until(() => events.some((event) => event.type === 'transcript'));
+  it("takes a transcript whose start it never saw as the room's, never as the model's", async () => {
+    // Taken as the model's, a speaker saying "slide two" would count as the model asking for a slide.
+    interaction.emit({
+      event_type: 'output.transcript.delta',
+      transcript_id: 'tr_x',
+      text: 'can we go back to slide 2 please',
+    });
+    interaction.emit({ event_type: 'output.transcript.stop', transcript_id: 'tr_x' });
+    await until(() => events.some((event) => event.type === 'transcript_end'));
     expect(events.find((event) => event.type === 'transcript')).toMatchObject({
-      source: 'model',
+      source: 'user',
       final: true,
     });
+    expect(events.find((event) => event.type === 'transcript_end')).toMatchObject({ source: 'user' });
+  });
+
+  it('still takes a started transcript with no source as the model, as the official samples do', async () => {
+    interaction.emit({ event_type: 'output.transcript.start', transcript_id: 'tr_y' });
+    interaction.emit({ event_type: 'output.transcript.delta', transcript_id: 'tr_y', text: 'slide 4' });
+    await until(() => events.some((event) => event.type === 'transcript'));
+    expect(events.find((event) => event.type === 'transcript')).toMatchObject({ source: 'model' });
+  });
+
+  it('passes a function call on once, even if the server sends it again', async () => {
+    const call = {
+      event_type: 'function_call',
+      call_id: 'call_77',
+      name: 'show_slide',
+      arguments: { slide: 2 },
+    };
+    interaction.emit(call);
+    interaction.emit(call);
+    interaction.emit({ ...call, call_id: 'call_78' });
+    await until(() => events.filter((event) => event.type === 'function_call').length === 2);
+    await sleep(30);
+    expect(events.flatMap((event) => (event.type === 'function_call' ? [event.callId] : []))).toEqual([
+      'call_77',
+      'call_78',
+    ]);
+    expect(session.stats).toMatchObject({ functionCalls: 2, repeatedFunctionCalls: 1 });
   });
 
   it('decodes several events batched into one frame', async () => {
@@ -393,6 +484,134 @@ describe('reconnection', () => {
     await until(() => session.state === 'lost');
     expect(session.usage).toEqual({ total_audio_seconds: 3 });
   });
+
+  it('takes every way the server has of saying the interaction is over', async () => {
+    for (const ending of [
+      { event_type: 'interaction.cancelled' },
+      { event_type: 'interaction.canceled' }, // the spelling Google's SDKs also accept
+      { event_type: 'interaction.status_update', status: 'failed' },
+      { event_type: 'interaction.status_update', status: 'completed', usage: { total_audio_seconds: 9 } },
+      { event_type: 'interaction.status_update', status: 'cancelled' },
+    ]) {
+      const { session, events } = open({ keepaliveAfterMs: 10_000 });
+      await session.start();
+      const interaction = server.last;
+      interaction.emit(ending);
+      await until(() => session.state === 'lost');
+      // Lost at once: no round of reattachments to an interaction that is gone.
+      expect(states(events), JSON.stringify(ending)).toEqual(['creating', 'connecting', 'live', 'lost']);
+      expect(interaction.connections).toBe(1);
+    }
+  });
+
+  it('carries on through the statuses of an interaction that is alive', async () => {
+    const { session } = open({ keepaliveAfterMs: 10_000 });
+    await session.start();
+    for (const status of ['in_progress', 'requires_action', 'idle']) {
+      server.last.emit({
+        event_type: 'interaction.status_update',
+        status,
+        usage: { total_audio_seconds: 4 },
+      });
+    }
+    await until(() => session.usage.total_audio_seconds === 4);
+    await sleep(30);
+    expect(session.state).toBe('live');
+  });
+
+  it('is lost, not live, on a server that accepts a client for an interaction that has ended', async () => {
+    await server.close();
+    server = await MockLiveServer.start({ statusIntervalMs: 0, endedAttach: 'replay' });
+    const first = open();
+    await first.session.start();
+    const id = first.session.interactionId!;
+    await first.session.stop();
+    expect(server.last.state).toBe('completed');
+
+    const second = open();
+    await second.session.start(id).catch(() => undefined);
+    await until(() => second.session.state === 'lost' || second.session.state === 'failed');
+    expect(second.session.state).toBe('lost');
+  });
+
+  it('gives up on a server that accepts every connection and drops it at once', async () => {
+    const { session, events } = open({ keepaliveAfterMs: 10_000, reattachDelaysMs: [0, 20, 40] });
+    await session.start();
+    const interaction = server.last;
+    interaction.dropOnAttach = true;
+    interaction.drop();
+    await until(() => session.state === 'lost');
+    // One connection that held, then one for each delay in the list, and no more.
+    expect(interaction.connections).toBe(4);
+    expect(session.stats.legs).toBe(4);
+    expect(states(events).filter((state) => state === 'lost')).toHaveLength(1);
+    await sleep(100);
+    expect(interaction.connections).toBe(4);
+  });
+
+  it('gives a connection that held a fresh run of attempts when it drops', async () => {
+    const { session } = open({ keepaliveAfterMs: 10_000, reattachDelaysMs: [0, 20], stableAfterMs: 60 });
+    await session.start();
+    const interaction = server.last;
+    // Five drops, each after the connection had held: more than the two attempts one run allows.
+    for (let drop = 1; drop <= 5; drop += 1) {
+      await sleep(90);
+      interaction.drop();
+      await until(() => interaction.connections === drop + 1 && session.state === 'live');
+    }
+    expect(session.state).toBe('live');
+  });
+
+  it('answers a function call that came before the connection dropped, once it is back', async () => {
+    const { session, events } = open({ keepaliveAfterMs: 10_000, reattachDelaysMs: [150] });
+    await session.start();
+    const interaction = server.last;
+    const callId = interaction.functionCall('show_slide', { slide: 3 });
+    await until(() => events.some((event) => event.type === 'function_call'));
+    interaction.drop();
+    await until(() => session.state === 'reconnecting');
+    expect(session.sendFunctionResult(callId, 'show_slide', { ok: true, showing: 3 })).toBe(false);
+    expect(interaction.functionResults).toEqual([]);
+    await until(() => session.state === 'live');
+    await until(() => interaction.functionResults.length === 1);
+    expect(interaction.functionResults[0]).toEqual({
+      call_id: callId,
+      name: 'show_slide',
+      is_error: false,
+      result: { ok: true, showing: 3 },
+    });
+  });
+
+  it('heeds the time the server says is left before it closes a draining connection', async () => {
+    // A long grace of its own, but the server says a fifth of a second: detach after half of that.
+    const { session } = open({ keepaliveAfterMs: 10_000, drainGraceMs: 30_000 });
+    await session.start();
+    const interaction = server.last;
+    interaction.emit({ event_type: 'interaction.requires_reconnection', time_left: '0.2s' });
+    await until(() => interaction.connections === 2 && session.state === 'live', 1500);
+    expect(interaction.received.map((event) => event['event_type'])).toContain('interaction.disconnect');
+  });
+
+  it('replaces a connection the server has gone silent on', async () => {
+    const { session, events } = open({ keepaliveAfterMs: 50, stallAfterMs: 200 });
+    await session.start();
+    const interaction = server.last;
+    // The stand-in sends nothing unprompted here (no periodic status), as a dead connection would.
+    await until(() => interaction.connections >= 2 && session.state === 'live', 2000);
+    const reconnecting = events.find((event) => event.type === 'state' && event.state === 'reconnecting');
+    expect(reconnecting).toMatchObject({ detail: expect.stringContaining('nothing came from the server') });
+    expect(session.interactionId).toBe(interaction.id);
+  });
+
+  it('leaves alone a connection the server keeps reporting on', async () => {
+    await server.close();
+    server = await MockLiveServer.start({ statusIntervalMs: 60 });
+    const { session } = open({ keepaliveAfterMs: 50, stallAfterMs: 200 });
+    await session.start();
+    await sleep(700);
+    expect(server.last.connections).toBe(1);
+    expect(session.state).toBe('live');
+  });
 });
 
 describe('stopping', () => {
@@ -408,6 +627,54 @@ describe('stopping', () => {
     expect(states(events).slice(-2)).toEqual(['completing', 'closed']);
     // Stopping twice is harmless.
     await expect(session.stop()).resolves.toEqual(usage);
+  });
+
+  it('attaches nothing when it is stopped while the interaction is still being created', async () => {
+    await server.close();
+    server = await MockLiveServer.start({ statusIntervalMs: 0, createDelayMs: 150 });
+    const { session, events } = open({ keepaliveAfterMs: 50 });
+    const starting = session.start().catch((caught: unknown) => caught);
+    await until(() => session.state === 'creating');
+    await sleep(30);
+    await session.stop();
+    expect(await starting).toMatchObject({ message: 'The session was stopped while it was starting' });
+    // Long enough for the create call to have answered and for silence to have started flowing, if it would.
+    await sleep(400);
+    expect(states(events)).toEqual(['creating', 'completing', 'closed']);
+    expect(server.last.connections).toBe(0);
+    expect(server.last.audioChunks).toBe(0);
+    expect(session.stats.legs).toBe(0);
+  });
+
+  it('settles a start that is stopped in the middle of the handshake, and stays unattached', async () => {
+    await server.close();
+    server = await MockLiveServer.start({ statusIntervalMs: 0, connectDelayMs: 200 });
+    const { session, events } = open({ keepaliveAfterMs: 50 });
+    const starting = session.start().catch((caught: unknown) => caught);
+    await until(() => server.interactions.size === 1 && server.last.connections === 1);
+    await session.stop();
+    const outcome = await Promise.race([starting, sleep(1500).then(() => 'never settled')]);
+    expect(outcome).toMatchObject({ message: 'The session was stopped while it was starting' });
+    await sleep(350);
+    expect(states(events)).toEqual(['creating', 'connecting', 'completing', 'closed']);
+    expect(server.last.attached).toBe(false);
+    expect(server.last.audioChunks).toBe(0);
+  });
+
+  it('is one stop however often it is asked: the second does not cut the first short', async () => {
+    const { session } = open({ keepaliveAfterMs: 10_000, completeTimeoutMs: 3000 });
+    await session.start();
+    const interaction = server.last;
+    interaction.emit({ event_type: 'interaction.status_update', usage: { total_audio_seconds: 12 } });
+    await until(() => session.usage.total_audio_seconds === 12);
+    const began = Date.now();
+    const [first, second] = await Promise.all([session.stop(), session.stop()]);
+    expect(Date.now() - began).toBeLessThan(1500);
+    expect(interaction.state).toBe('completed');
+    expect(second).toBe(first);
+    expect(
+      interaction.received.filter((event) => event['event_type'] === 'interaction.complete'),
+    ).toHaveLength(1);
   });
 
   it('does not reattach after it was stopped', async () => {

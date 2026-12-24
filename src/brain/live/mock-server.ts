@@ -37,6 +37,16 @@ export interface MockLiveServerOptions {
    * so that is the default; a client must decode bytes either way.
    */
   frames?: 'binary' | 'text';
+  /** Wait this long before answering the create call, to let a test act while it is under way. Default 0. */
+  createDelayMs?: number;
+  /** Wait this long before confirming an attachment with `interaction.connected`. Default 0. */
+  connectDelayMs?: number;
+  /**
+   * What a client that attaches to a completed or cancelled interaction gets. The documentation does not say.
+   * `refuse` (the default): an error and a close. `replay`: Google's SDK says of a finished interaction that
+   * "the server will replay events", so the attachment is confirmed and the terminal event is sent again.
+   */
+  endedAttach?: 'refuse' | 'replay';
 }
 
 type InteractionState = 'created' | 'connected' | 'detached' | 'completed' | 'cancelled' | 'terminated';
@@ -62,6 +72,9 @@ export class MockInteraction {
   #statusTimer: NodeJS.Timeout | null = null;
   #transcripts = 0;
   #calls = 0;
+  #viaToken = false;
+  /** When set, every attachment is confirmed and then dropped at once: a server that accepts and hangs up. */
+  dropOnAttach = false;
   readonly #options: Required<MockLiveServerOptions>;
 
   constructor(id: string, body: CreateInteractionBody, options: Required<MockLiveServerOptions>) {
@@ -104,8 +117,17 @@ export class MockInteraction {
     return callId;
   }
 
-  /** A complete transcript line: start, deltas (optionally with interim guesses first), stop. */
-  transcript(source: 'user' | 'model', text: string, options: { interim?: string[] } = {}): string {
+  /**
+   * A complete transcript line: start, deltas, stop. As Google's SDK types describe them, a `final` delta is a
+   * committed fragment that adds to the utterance ("incremental, non-cumulative"), and an `interim` delta is a
+   * guess at the words not yet committed. `interim` guesses go out first; then `text` is committed, whole or,
+   * with `fragments`, in those pieces.
+   */
+  transcript(
+    source: 'user' | 'model',
+    text: string,
+    options: { interim?: string[]; fragments?: string[] } = {},
+  ): string {
     const id = `tr_${this.#transcripts}`;
     this.#transcripts += 1;
     this.emit({ event_type: 'output.transcript.start', transcript_id: id, source });
@@ -117,12 +139,14 @@ export class MockInteraction {
         text: guess,
       });
     }
-    this.emit({
-      event_type: 'output.transcript.delta',
-      transcript_id: id,
-      transcription_type: 'final',
-      text,
-    });
+    for (const fragment of options.fragments ?? [text]) {
+      this.emit({
+        event_type: 'output.transcript.delta',
+        transcript_id: id,
+        transcription_type: 'final',
+        text: fragment,
+      });
+    }
     this.emit({ event_type: 'output.transcript.stop', transcript_id: id });
     return id;
   }
@@ -203,9 +227,10 @@ export class MockInteraction {
   }
 
   /** @internal Attach a client. False when another is attached: one transport at a time. */
-  attach(socket: WebSocket): boolean {
+  attach(socket: WebSocket, viaToken = false): boolean {
     if (this.#socket) return false;
     this.#socket = socket;
+    this.#viaToken = viaToken;
     this.connections += 1;
     this.state = 'connected';
     this.#connectedAt = Date.now();
@@ -213,8 +238,26 @@ export class MockInteraction {
     if (this.#options.statusIntervalMs > 0) {
       this.#statusTimer = setInterval(() => this.statusUpdate(), this.#options.statusIntervalMs);
     }
-    sendFrame(socket, { event_type: 'interaction.connected' }, this.#options.frames);
+    const confirm = () => {
+      if (this.#socket !== socket) return;
+      sendFrame(socket, { event_type: 'interaction.connected' }, this.#options.frames);
+      if (this.dropOnAttach) this.drop();
+    };
+    if (this.#options.connectDelayMs > 0) setTimeout(confirm, this.#options.connectDelayMs);
+    else confirm();
     return true;
+  }
+
+  /**
+   * @internal A client attaches to an interaction that has already ended, on a server that replays: the
+   * attachment is confirmed, the terminal event is sent again, and the connection closes.
+   */
+  replayEnd(socket: WebSocket): void {
+    this.connections += 1;
+    sendFrame(socket, { event_type: 'interaction.connected' }, this.#options.frames);
+    const ended = this.state === 'cancelled' ? 'interaction.cancelled' : 'interaction.completed';
+    sendFrame(socket, { event_type: ended, usage: this.usage }, this.#options.frames);
+    socket.close(1000, 'ended');
   }
 
   /** @internal Keep the `interaction.connect` that attached a client, so tests can assert on it. */
@@ -253,6 +296,17 @@ export class MockInteraction {
         return;
       }
       case 'interaction.update': {
+        if (this.#viaToken) {
+          // Documented: mid-session tool updates need an API-key session. ASSUMED: the error shape.
+          this.emit({
+            event_type: 'error',
+            error: {
+              code: 'permission_denied',
+              message: 'interaction.update is not available to sessions opened with an auth token.',
+            },
+          });
+          return;
+        }
         if (duplex && (event['system_instruction'] !== undefined || hasSearch(event['tools']))) {
           // Documented: Duplex 1 rejects system_instruction and google_search updates. ASSUMED: the error shape.
           this.emit({
@@ -325,9 +379,14 @@ export class MockInteraction {
     }
   }
 
-  /** Documented: idle or detached Duplex 1 sessions terminate after the idle timeout. */
+  /**
+   * Documented: idle or detached Duplex 1 sessions terminate after the idle timeout. Gemini Live 1 suspends an
+   * idle stream instead and keeps a detached one for an hour, which this stand-in does not model.
+   */
   #armIdle(): void {
     if (this.#idleTimer) clearTimeout(this.#idleTimer);
+    this.#idleTimer = null;
+    if (this.body.model !== DUPLEX_1) return;
     this.#idleTimer = setTimeout(() => {
       if (this.state === 'completed' || this.state === 'cancelled' || this.state === 'terminated') return;
       this.terminate('Session terminated after session_idle_timeout.');
@@ -366,7 +425,7 @@ export class MockLiveServer {
   readonly #http: http.Server;
   readonly #wss: WebSocketServer;
   #onInteraction: ((interaction: MockInteraction) => void) | null = null;
-  #failNextCreate: { status: number; code: string; message: string } | null = null;
+  #failCreates: { status: number; code: string; message: string; left: number } | null = null;
 
   private constructor(options: Required<MockLiveServerOptions>) {
     this.#options = options;
@@ -388,6 +447,9 @@ export class MockLiveServer {
       idleTimeoutMs: options.idleTimeoutMs ?? 60_000,
       statusIntervalMs: options.statusIntervalMs ?? 15_000,
       frames: options.frames ?? 'binary',
+      createDelayMs: options.createDelayMs ?? 0,
+      connectDelayMs: options.connectDelayMs ?? 0,
+      endedAttach: options.endedAttach ?? 'refuse',
     });
     await new Promise<void>((resolve) => server.#http.listen(0, '127.0.0.1', resolve));
     return server;
@@ -410,9 +472,17 @@ export class MockLiveServer {
     return last;
   }
 
-  /** Make the next create call fail, as capacity or quota errors do. */
-  failNextCreate(status: number, code: string, message: string): void {
-    this.#failNextCreate = { status, code, message };
+  /**
+   * Make the next create call fail, as capacity or quota errors do; with `times`, that many in a row. `code` is
+   * one of the documented snake_case codes: `rate_limit_exceeded`, `quota_exceeded`, `service_unavailable`.
+   */
+  failNextCreate(status: number, code: string, message: string, times = 1): void {
+    this.#failCreates = { status, code, message, left: times };
+  }
+
+  /** Answer create calls normally again. */
+  stopFailing(): void {
+    this.#failCreates = null;
   }
 
   async close(): Promise<void> {
@@ -433,7 +503,7 @@ export class MockLiveServer {
       try {
         body = chunks.length > 0 ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
       } catch {
-        fail(response, 400, 'INVALID_ARGUMENT', 'Invalid JSON payload received.');
+        fail(response, 400, 'invalid_request', 'Invalid JSON payload received.');
         return;
       }
       this.requests.push({
@@ -442,13 +512,15 @@ export class MockLiveServer {
         apiKey: typeof apiKey === 'string' ? apiKey : undefined,
         body,
       });
-      // Both error bodies below were observed on the real endpoint on 2026-12-24.
+      // Both answers below, status and body, were observed on the real endpoint on 2026-12-24. They come from
+      // the layer in front of the API and have its shape, not the one the API documents for its own errors
+      // (which would be 401 `authentication`).
       if (apiKey === undefined) {
-        fail(response, 403, 'PERMISSION_DENIED', 'Permission denied on the service.');
+        failAtTheDoor(response, 403, 'PERMISSION_DENIED', 'Permission denied on the service.');
         return;
       }
       if (apiKey !== this.#options.apiKey) {
-        fail(response, 400, 'INVALID_ARGUMENT', 'API key not valid. Please pass a valid API key.');
+        failAtTheDoor(response, 400, 'INVALID_ARGUMENT', 'API key not valid. Please pass a valid API key.');
         return;
       }
       if (request.method === 'POST' && url.pathname === '/v1beta/interactions') {
@@ -459,7 +531,7 @@ export class MockLiveServer {
       if (request.method === 'POST' && token) {
         const id = decodeURIComponent(token[1]!);
         if (!this.interactions.has(id)) {
-          fail(response, 404, 'NOT_FOUND', 'Interaction not found.');
+          fail(response, 404, 'not_found', 'Interaction not found.');
           return;
         }
         const authToken = `auth_tokens/${randomBytes(32).toString('hex')}`;
@@ -472,29 +544,30 @@ export class MockLiveServer {
         });
         return;
       }
-      fail(response, 404, 'NOT_FOUND', `No such method: ${request.method} ${url.pathname}`);
+      fail(response, 404, 'not_found', `No such method: ${request.method} ${url.pathname}`);
     });
   }
 
   #create(body: unknown, response: http.ServerResponse): void {
-    if (this.#failNextCreate) {
-      const failure = this.#failNextCreate;
-      this.#failNextCreate = null;
+    if (this.#failCreates) {
+      const failure = this.#failCreates;
+      failure.left -= 1;
+      if (failure.left <= 0) this.#failCreates = null;
       fail(response, failure.status, failure.code, failure.message);
       return;
     }
     if (!isRecord(body)) {
-      fail(response, 400, 'INVALID_ARGUMENT', 'Request body must be an object.');
+      fail(response, 400, 'invalid_request', 'Request body must be an object.');
       return;
     }
     const model = body['model'];
-    // ASSUMED: the wording of these validation errors. The rules themselves are documented.
+    // ASSUMED: the wording of these validation errors. The rules themselves, and the codes, are documented.
     if (model !== DUPLEX_1 && model !== LIVE_1) {
-      fail(response, 404, 'NOT_FOUND', `Model ${String(model)} is not a Live Interactions model.`);
+      fail(response, 404, 'model_not_found', `Model ${String(model)} is not a Live Interactions model.`);
       return;
     }
     if (body['store'] !== false) {
-      fail(response, 400, 'INVALID_ARGUMENT', 'Live Interactions sessions require "store": false.');
+      fail(response, 400, 'invalid_request', 'Live Interactions sessions require "store": false.');
       return;
     }
     const config = isRecord(body['generation_config']) ? body['generation_config'] : {};
@@ -502,7 +575,7 @@ export class MockLiveServer {
       fail(
         response,
         400,
-        'INVALID_ARGUMENT',
+        'invalid_request',
         'thinking_level "minimal" is not supported on gemini-live-duplex-1.',
       );
       return;
@@ -511,7 +584,7 @@ export class MockLiveServer {
       fail(
         response,
         400,
-        'INVALID_ARGUMENT',
+        'invalid_request',
         'Live sessions take create-time input only with input_mode "silent".',
       );
       return;
@@ -520,7 +593,9 @@ export class MockLiveServer {
     const interaction = new MockInteraction(id, body as unknown as CreateInteractionBody, this.#options);
     this.interactions.set(id, interaction);
     this.#onInteraction?.(interaction);
-    json(response, 200, { id, status: 'in_progress', model });
+    const answer = () => json(response, 200, { id, status: 'in_progress', model });
+    if (this.#options.createDelayMs > 0) setTimeout(answer, this.#options.createDelayMs);
+    else answer();
   }
 
   #live(socket: WebSocket, request: http.IncomingMessage, url: URL): void {
@@ -563,10 +638,12 @@ export class MockLiveServer {
           continue;
         }
         if (event.event_type !== 'interaction.connect') {
+          // The real API also lets a socket create its interaction with `interaction.create`. Seeker creates
+          // over REST, and this stand-in does not implement the other way.
           refuse(
             socket,
             'invalid_request',
-            'The first event must be interaction.connect.',
+            'This stand-in only accepts interaction.connect as the first event.',
             this.#options.frames,
           );
           return;
@@ -582,17 +659,17 @@ export class MockLiveServer {
           );
           return;
         }
+        const ended = found?.state === 'completed' || found?.state === 'cancelled';
+        if (found && ended && this.#options.endedAttach === 'replay') {
+          found.replayEnd(socket);
+          return;
+        }
         // ASSUMED: the codes and wording of these three refusals.
-        if (
-          !found ||
-          found.state === 'terminated' ||
-          found.state === 'completed' ||
-          found.state === 'cancelled'
-        ) {
+        if (!found || found.state === 'terminated' || ended) {
           refuse(socket, 'not_found', `Interaction ${id} is not available.`, this.#options.frames);
           return;
         }
-        if (!found.attach(socket)) {
+        if (!found.attach(socket, Boolean(tokenInteraction))) {
           refuse(
             socket,
             'failed_precondition',
@@ -631,7 +708,18 @@ function json(response: http.ServerResponse, status: number, body: unknown): voi
   response.end(text);
 }
 
-/** The error envelope as the real endpoint sends it: a one-element array. */
+/**
+ * An error of the Interactions API itself, in the documented shape: "All errors from the Interactions API return
+ * an `error` object containing a `code` and `message`", the code a snake_case string.
+ */
 function fail(response: http.ServerResponse, status: number, code: string, message: string): void {
-  json(response, status, [{ error: { code: status, message, status: code } }]);
+  json(response, status, { error: { code, message } });
+}
+
+/**
+ * A request turned away before it reaches the API (a missing or invalid key), as observed on the real endpoint:
+ * Google's general error envelope, a numeric `code` and an upper-case `status`, wrapped in a one-element array.
+ */
+function failAtTheDoor(response: http.ServerResponse, status: number, name: string, message: string): void {
+  json(response, status, [{ error: { code: status, message, status: name } }]);
 }
