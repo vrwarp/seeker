@@ -97,10 +97,17 @@ tool, `thinking_level` and the input format. A WebSocket to `/v1beta/interaction
   is dropped rather than queued: stale audio would make every later slide late.
 - **Keepalive.** When the source is silent or stalls, zero-filled frames keep the stream alive.
 - **Reconnection.** On `interaction.requires_reconnection` or a dropped socket it re-attaches to the same
-  interaction, with backoff, inside the 60-second window. If Google has lost the interaction the session
-  reports `lost`.
+  interaction, with backoff, inside the 60-second window. The attempts are bounded across connections: one
+  that dies young does not earn a fresh run, so a server that accepts and hangs up is given up on like one
+  that refuses. If Google has lost or ended the interaction, however it says so, the session reports `lost`.
+- **Stalls.** A connection the server has sent nothing on for 45 seconds (it reports usage about every 15),
+  or that has stopped taking audio, is dropped and replaced. Otherwise the server would end a session it
+  cannot hear after 60 seconds while Seeker went on showing "listening".
+- **Function results** that cannot be sent because the connection is being replaced are kept and sent when
+  it is back: a call belongs to the interaction, not to the connection.
 - **Ending.** `interaction.complete`, then a wait for the final usage. Every exit path does this, because a
-  session left attached keeps billing.
+  session left attached keeps billing; and once a session is told to stop, nothing is attached again,
+  however far its start had got.
 
 [`src/brain/duplex1.ts`](../../src/brain/duplex1.ts) sits on top. It opens **one interaction per item**. When
 a session is lost mid-item it creates a new one and seeds it, silently (`input_mode: "silent"`), with the slide
@@ -128,6 +135,12 @@ carries the slide now on screen.
    fragments. This exists because of the reproduced bug in which the voice model says it acted and the
    reasoning model never calls. The voice is never played, so in the room this costs nothing. The `quiet`
    profile asks for silence and relies on the call alone.
+
+   This is a deliberate departure from Google's guide, which says to "verify state changes against actual
+   `function_call` events rather than spoken confirmation" and warns of "premature claims of results". Seeker
+   does not take the speech as confirmation of anything; it takes it as a second request, subject to the same
+   guards as the first, and records which path each slide came by so that the trade can be measured. Words
+   are only ever read as the model's when their transcript was announced as the model's.
 3. **Tracker.** The transcript of the room (`source: "user"`) feeds
    [`src/core/tracker.ts`](../../src/core/tracker.ts), which scores hypotheses for verbatim text: still on this
    slide, the next in the arrangement, the section repeating, a jump to another section. When the evidence and
@@ -295,6 +308,27 @@ Each piece is tested on its own, then the program as a whole.
 `pnpm test:live` runs the same client against the real API. It needs `GEMINI_API_KEY`, is skipped without it,
 and bills a few seconds.
 
+### An audit against the sources
+
+Because no real session could be run, the client was also audited by a reviewer that had not written it,
+against the mirrored documentation and Google's SDK source, field by field, with probes run against the
+stand-in server.
+
+- **Confirmed:** every path, header, field and event name the client sends or reads; the create body (it is
+  the guide's Duplex sample plus instruction, tool and seed); the timing constants; the four steering blocks,
+  byte for byte; the prices.
+- **Found and fixed, each with a test that fails on the old code:** a session stopped while starting could
+  come up attached and billed with nothing owning it; reconnection had no bound across connections (the probe
+  made ten thousand connections in two seconds against a server that accepted and dropped); function results
+  were discarded while reconnecting and could be sent to a replacement interaction; a failed or cancelled
+  status left the brain "listening" to nothing; nothing detected a connection that had gone quiet; keepalive
+  silence ran at half real time; a transcript whose start was missed was taken as the model's and could fire a
+  slide from a speaker saying "slide two"; the spoken-cue reader's state survived into a new interaction;
+  recreation gave up after fifteen seconds, less than a per-minute limit lasts; the REST error code was read
+  from the wrong field.
+- **Corrected in the stand-in:** its error bodies now follow the documented shape, except for the two key
+  errors, which keep the shape observed on the real endpoint.
+
 ### Not verified
 
 1. **Any authenticated session.** Creation succeeding with the exact body Seeker sends; the model accepting
@@ -305,6 +339,13 @@ and bills a few seconds.
 5. **The silent seed** after a lost interaction: the documentation shows the field and no example of its use.
 6. **ProPresenter's index** with arrangements and disabled slides.
 7. **The cost estimate**, which uses the published prices and the usage the API reports.
+8. **Places where Google's pages disagree with each other or say nothing**, found by the audit. The ones
+   that could matter on a first run: whether transcripts arrive without a `transcription_config` (the Duplex
+   samples read them without one; the API reference says "If present, ASR is enabled"); `speech_config`
+   against the reference's `structured_speech_config`; what a bad key answers (documented 401, observed 400
+   and 403); how the end of an idle session is signalled; whether a burst of audio after a reconnect is
+   welcome. `brain.generationConfig` adds or overrides fields of the create call without a code change, and
+   `brain.stallSeconds: 0` turns the stall check off if usage reports prove rarer than documented.
 
 ### Settling it
 
