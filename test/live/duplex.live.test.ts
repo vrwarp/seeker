@@ -8,17 +8,22 @@
  * call, keeps a session open on Seeker's audio pacing, reports usage, and completes cleanly; and what Duplex 1
  * actually does with a one-way speaker and the `show_slide` tool.
  *
- * The listening test has the lyrics below read aloud by ffmpeg's speech filter, so it knows when each line was
- * spoken and can print how long after it each slide was asked for, and by which path. It prints what it
- * observed rather than asserting on the model's judgment. Set SEEKER_LIVE_AUDIO to a recording (16 kHz mono
- * .wav or .pcm) to use a human voice, or singing, instead; set SEEKER_LIVE_PROFILE to `quiet` to try the
+ * The listening test plays `fixtures/reader.wav`: the four lines below read by a synthetic voice, with the time
+ * each line starts and ends in `fixtures/reader.json`. So it knows when each line was spoken and can print how
+ * long after it each slide was asked for, and by which path. It needs nothing but Node and the key. It prints
+ * what it observed rather than asserting on the model's judgment. Set SEEKER_LIVE_AUDIO to a recording (16 kHz
+ * mono .wav or .pcm) to use a human voice, or singing, instead; set SEEKER_LIVE_PROFILE to `quiet` to try the
  * profile that asks the model never to speak.
+ *
+ * These need a direct connection: a proxy that does not pass WebSockets fails the second test with a message
+ * that says so (`seeker doctor` checks the same thing without opening a session).
  */
 
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import type { PromptProfile } from '../../src/brain/prompt.ts';
-import { type Speech, synthesize } from './speech.ts';
+import type { Speech } from './speech.ts';
 import { Duplex1Brain } from '../../src/brain/duplex1.ts';
 import { getModel } from '../../src/brain/live/http.ts';
 import { DUPLEX_1 } from '../../src/brain/live/protocol.ts';
@@ -29,7 +34,9 @@ import { AUDIO_FRAME_BYTES, type BrainEvent, type Item, type Plan } from '../../
 const apiKey = process.env['GEMINI_API_KEY'] ?? '';
 const recording = process.env['SEEKER_LIVE_AUDIO'] ?? '';
 const style: PromptProfile['style'] = process.env['SEEKER_LIVE_PROFILE'] === 'quiet' ? 'quiet' : 'callout';
-const endpoint = { apiKey };
+// SEEKER_LIVE_BASE_URL points these tests at another host: a stand-in server, to try the tests themselves.
+const baseUrl = process.env['SEEKER_LIVE_BASE_URL'];
+const endpoint = { apiKey, ...(baseUrl ? { baseUrl } : {}) };
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** One line per slide. Read these aloud, slowly, for SEEKER_LIVE_AUDIO. */
@@ -67,14 +74,21 @@ const item: Item = {
 };
 const plan: Plan = { id: 'live', title: 'Live API test', items: [item] };
 
-/** The reader's audio, made only when the tests will run. Null when this ffmpeg cannot speak. */
-const speech: Speech | null =
-  apiKey !== '' && recording === ''
-    ? await synthesize(
-        item.cues.map((cue) => cue.text.replace(/\n/g, ', ')),
-        { gapMs: 2500 },
-      )
-    : null;
+/** The recorded reader and when it says each line; `fixtures/make.ts` made both. Null if they are missing. */
+async function loadReader(): Promise<Speech | null> {
+  try {
+    const wav = await readFile(new URL('./fixtures/reader.wav', import.meta.url));
+    const timings = JSON.parse(
+      await readFile(new URL('./fixtures/reader.json', import.meta.url), 'utf8'),
+    ) as Pick<Speech, 'lines'>;
+    // A canonical 44-byte header, then 16 kHz, 16-bit, mono samples: the file is written that way.
+    return { pcm: wav.subarray(44), lines: timings.lines };
+  } catch {
+    return null;
+  }
+}
+
+const speech: Speech | null = apiKey !== '' && recording === '' ? await loadReader() : null;
 
 describe.skipIf(apiKey === '')('the real Live Interactions API', () => {
   it('accepts the key and offers Duplex 1 to it', async () => {

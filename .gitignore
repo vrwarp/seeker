@@ -17,10 +17,11 @@ dist
 # Logs
 *.log
 
-# Audio test files (generated fixtures are created at test time)
+# Audio test files (generated fixtures are created at test time), except the one recording the live test plays
 *.raw
 *.pcm
 *.wav
+!test/live/fixtures/*.wav
 
 # Python (legacy/python)
 __pycache__/
