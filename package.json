@@ -1,0 +1,48 @@
+{
+  "name": "seeker",
+  "version": "2.0.0-alpha.0",
+  "private": true,
+  "type": "module",
+  "description": "Listens to a live service through Gemini Live Duplex 1 and keeps the right slide on screen.",
+  "license": "MIT",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "bin": {
+    "seeker": "./bin/seeker.mjs"
+  },
+  "scripts": {
+    "seeker": "node --disable-warning=ExperimentalWarning src/cli.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "test": "vitest run",
+    "test:live": "SEEKER_LIVE=1 vitest run --config vitest.live.config.ts"
+  },
+  "dependencies": {
+    "@earendil-works/chord": "1.11.0",
+    "@earendil-works/pi-ai": "1.11.0",
+    "@earendil-works/pi-durable": "1.11.0",
+    "@earendil-works/pi-schema": "1.11.0",
+    "fast-xml-parser": "^5.11.2",
+    "fflate": "^0.8.4",
+    "https-proxy-agent": "^9.1.0",
+    "ws": "^8.23.0",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.4",
+    "@google/genai": "3.12.0",
+    "@types/node": "^22.15.0",
+    "@types/ws": "^8.18.2",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

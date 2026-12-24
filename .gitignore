@@ -1,37 +1,42 @@
-# Byte-compiled / optimized / DLL files
-__pycache__/
-*.py[cod]
-*$py.class
+# Node
+node_modules
+dist
+.cache/
 
-# Distribution / packaging
-dist/
-build/
-*.egg-info/
-*.egg
+# Seeker session data: durable stores, journals, recorded audio
+.seeker/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
 
-# Virtual environments
-.venv/
-venv/
-env/
-
-# IDE
-.idea/
-.vscode/
-*.swp
-*.swo
-
-# Environment / secrets
+# Secrets and local configuration (at the top of the repository only: the examples keep theirs)
 .env
-config.yaml
+/seeker.config.yaml
+/config.yaml
 
 # Logs
 *.log
 
-# Audio test files
+# Audio test files (generated fixtures are created at test time)
 *.raw
 *.pcm
 *.wav
 
-# OS
+# Python (legacy/python)
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
 .DS_Store
 Thumbs.db
+
+# Research scratch (reports are published under docs/research)
+research_notes/
+reports/
