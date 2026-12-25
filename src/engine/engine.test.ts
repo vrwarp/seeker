@@ -757,6 +757,121 @@ describe('the tracker', () => {
   });
 });
 
+describe('the number the model says for a slide that has just been sung', () => {
+  /** A line as the real API delivers it: one committed word at a time, 100 ms apart from `fromMs`. */
+  const words = (fromMs: number, line: string): ScriptStep[] =>
+    line.split(' ').map((word, at) => ({ atMs: fromMs + at * 100, say: ` ${word}` }));
+  const summary = (events: SeekerEvent[]) =>
+    decisions(events).map((decision) => [decision.proposal.source, decision.proposal.index, decision.reason]);
+
+  it('does not send the screen back when Seeker has already moved on', async () => {
+    // As the real model does it, session after session: Seeker shows the next slide on the last word of the one
+    // on screen, and about half a second later the model names the slide it has now heard to the end.
+    const r = rig({
+      scripts: {
+        song: [
+          ...words(100, 'Amazing grace how sweet the sound that saved a wretch like me'),
+          { atMs: 1700, propose: 0 },
+          ...words(3500, 'I once was lost but now am found was blind but now I see'),
+          { atMs: 5200, propose: 1 },
+        ],
+      },
+    });
+    await r.presenter.connect();
+    r.presenter.operatorGoTo(0);
+    await r.engine.start();
+    await r.play(2000);
+    expect(r.presenter.commands).toEqual([{ deckId: 'song', index: 1 }]);
+    expect(summary(r.events)).toEqual([
+      ['tracker', 1, 'ok'],
+      ['model', 0, 'already_sung'],
+    ]);
+    // The model is told why, should the number have come as a function call.
+    expect(r.brains[0]!.resolved.at(-1)?.decision).toMatchObject({ reason: 'already_sung', fired: false });
+
+    await r.play(5500);
+    // And so on down the song: the screen leads, the numbers trail and change nothing.
+    expect(r.presenter.commands).toEqual([
+      { deckId: 'song', index: 1 },
+      { deckId: 'song', index: 2 },
+    ]);
+    expect(summary(r.events).at(-1)).toEqual(['model', 1, 'already_sung']);
+    expect(r.engine.status().currentIndex).toBe(2);
+  });
+
+  it('does not send the screen back to a slide a person moved on from before its last words', async () => {
+    const r = rig({
+      policy: { yieldMs: 5000 },
+      scripts: {
+        song: [
+          ...words(100, 'Amazing grace how sweet the sound'),
+          // Here the person at the desk goes to the next slide, early. The line is finished afterwards.
+          ...words(7000, 'that saved a wretch like me'),
+          { atMs: 8000, propose: 0 },
+        ],
+      },
+    });
+    await r.presenter.connect();
+    r.presenter.operatorGoTo(0);
+    await r.engine.start();
+    await r.play(1000);
+    r.presenter.operatorGoTo(1);
+    await r.reconcile();
+    // Long after the person's move: the yield that follows it is over.
+    await r.clock.advance(6000);
+    await settle();
+    expect(r.engine.status().yielding).toBe(false);
+    await r.play(8300);
+    expect(summary(r.events)).toEqual([['model', 0, 'already_sung']]);
+    expect(r.presenter.commands).toEqual([]);
+    expect(r.engine.status().currentIndex).toBe(1);
+  });
+
+  it('is taken once the words have gone on: then it is a request, whatever is behind it', async () => {
+    const r = rig({
+      scripts: {
+        song: [
+          ...words(100, 'Amazing grace how sweet the sound that saved a wretch like me'),
+          // Eleven words of the next slide. The closing words of the first are no longer the last ones heard.
+          ...words(1500, 'I once was lost but now am found was blind but'),
+          { atMs: 2800, propose: 0 },
+        ],
+      },
+    });
+    await r.presenter.connect();
+    r.presenter.operatorGoTo(0);
+    await r.engine.start();
+    await r.play(3000);
+    expect(summary(r.events)).toEqual([
+      ['tracker', 1, 'ok'],
+      ['model', 0, 'ok'],
+    ]);
+  });
+
+  it('is taken at its word where there are no written words to go by', async () => {
+    // Sermon points are followed by their meaning. There the model saying "slide 1" again is a correction.
+    const r = rig({
+      items: [sermon],
+      scripts: {
+        sermon: [
+          { atMs: 100, say: 'So first of all light exposes what we would rather hide' },
+          { atMs: 200, propose: 1 },
+          { atMs: 400, say: 'But let me go back a moment to why we fear the dark at all' },
+          { atMs: 500, propose: 0 },
+        ],
+      },
+    });
+    await r.presenter.connect();
+    r.presenter.operatorGoTo(0);
+    await r.engine.start();
+    await r.play(700);
+    expect(summary(r.events)).toEqual([
+      ['model', 1, 'ok'],
+      ['model', 0, 'ok'],
+    ]);
+  });
+});
+
 describe('the human operator', () => {
   it('wins: a slide moved by hand re-anchors Seeker and holds automatic sources back for a while', async () => {
     const r = rig({
@@ -813,6 +928,26 @@ describe('the human operator', () => {
     expect(await r.engine.goTo(3, 'copilot')).toMatchObject({ fired: true, proposal: { source: 'copilot' } });
     expect(await r.engine.goTo(3)).toMatchObject({ fired: false, reason: 'noop_already_current' });
     expect(await r.engine.goTo(42)).toMatchObject({ fired: false, reason: 'out_of_range' });
+  });
+
+  it('holds the automatic sources back after a slide asked for through Seeker, as after one moved at the desk', async () => {
+    const r = rig({ policy: { yieldMs: 5000 }, scripts: { song: [{ atMs: 300, propose: 2 }] } });
+    await r.engine.start();
+    expect(await r.engine.goTo(1)).toMatchObject({ fired: true });
+    expect(r.engine.status().yielding).toBe(true);
+    await r.play(500);
+    expect(decisions(r.events).at(-1)).toMatchObject({
+      proposal: { source: 'model', index: 2 },
+      reason: 'operator_override',
+      fired: false,
+    });
+    // It is the person's own request, not something done behind Seeker's back at the desk.
+    expect(eventsOf(r.events, 'operator.override')).toEqual([]);
+    expect(r.engine.status().counts.overrides).toBe(0);
+
+    await r.clock.advance(5000);
+    await settle();
+    expect(r.engine.status().yielding).toBe(false);
   });
 
   it('steps to the next and previous slide in the order the item lists them, over gaps', async () => {

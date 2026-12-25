@@ -479,6 +479,8 @@ function explain(reason: Decision['reason']): string {
       return 'There is no such slide.';
     case 'jump_too_large':
       return 'That slide is too far from the one showing.';
+    case 'already_sung':
+      return 'That slide has just been sung and the next one is showing. Call for a slide as its words begin.';
     case 'disarmed':
       return 'Slide changes are switched off for now. Keep listening.';
     case 'desk_in_charge':

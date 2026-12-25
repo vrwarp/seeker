@@ -18,7 +18,9 @@ export interface TrackingState {
   commandedAt: number | null;
   /** The slide that was on screen when Seeker last asked: a reading of it just afterwards is only lag. */
   priorIndex: number | null;
-  /** When a human last moved the slide, on the engine clock, or null. */
+  /** The slide the screen last moved on from, whoever moved it, or null. */
+  leftIndex: number | null;
+  /** When a human last moved the slide, at the desk or through Seeker, on the engine clock, or null. */
   overrideAt: number | null;
 }
 
@@ -29,6 +31,7 @@ export function initialTrackingState(totalCues = 0): TrackingState {
     commandedIndex: null,
     commandedAt: null,
     priorIndex: null,
+    leftIndex: null,
     overrideAt: null,
   };
 }
@@ -130,6 +133,7 @@ export function observe(
   }
   const from = state.currentIndex;
   state.currentIndex = observedIndex;
+  if (from !== null) state.leftIndex = from;
   if (observedIndex === state.commandedIndex) return { kind: 'confirmed', index: observedIndex };
   // The first reading of a session is where things already were, not somebody moving them.
   if (from === null && state.commandedIndex === null) return { kind: 'confirmed', index: observedIndex };
@@ -137,12 +141,19 @@ export function observe(
   return { kind: 'override', from, to: observedIndex };
 }
 
-/** Record that Seeker asked the presenter for `index` and, optimistically, that it is now on screen. */
-export function recordCommand(state: TrackingState, index: number, now: number): void {
+/**
+ * Record that Seeker asked the presenter for `index` and, optimistically, that it is now on screen.
+ *
+ * `byPerson`: a person asked for it through Seeker. That is a human moving the slide as much as a hand at the
+ * desk is, so the automatic sources yield to it in the same way.
+ */
+export function recordCommand(state: TrackingState, index: number, now: number, byPerson = false): void {
   state.priorIndex = state.currentIndex;
+  if (state.currentIndex !== null && state.currentIndex !== index) state.leftIndex = state.currentIndex;
   state.commandedIndex = index;
   state.commandedAt = now;
   state.currentIndex = index;
+  if (byPerson) state.overrideAt = now;
 }
 
 /** Whether automatic sources are currently yielding to a human. */

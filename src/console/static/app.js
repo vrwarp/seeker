@@ -126,6 +126,8 @@ const OUTCOMES = {
     after: 'held back (a person had just moved the slide)',
     told: 'Not shown: a person had just moved the slide',
   },
+  // The model names a slide once it has been sung. By then the screen has usually moved on.
+  already_sung: { kind: 'quiet', after: 'not needed (it had just been sung, and the screen had moved on)' },
   out_of_range: {
     kind: 'held',
     after: 'refused (there is no such slide)',
@@ -159,6 +161,7 @@ const TRACKER_WHY = {
   arrangement_next: 'planned next',
   repeat_section: 'repeat of the section',
   section_jump: 'jump to a section',
+  slide_jump: 'jump to a slide within a section',
 };
 
 const OPERATOR_WHY = {
@@ -173,6 +176,7 @@ const HYPOTHESIS_WORDS = {
   arrangement_next: ['Planned next', 'the planned next slide'],
   repeat_section: ['A repeat', 'the section being sung again from its first slide'],
   section_jump: ['A jump', 'a jump to the first slide of another section'],
+  slide_jump: ['A jump', 'a jump to a slide in the middle of a section'],
 };
 
 const ERROR_PLACES = {

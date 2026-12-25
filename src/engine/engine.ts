@@ -593,10 +593,9 @@ export class Engine {
     ) {
       proposal = null;
     }
-    if (!proposal && this.#policy.advanceAtSlideEnd) {
-      const ended = tracker.atSlideEnd();
-      if (ended && ended.confidence >= this.#policy.trackerConfidence) proposal = ended;
-    }
+    // The end of a slide is judged by the tracker's own measures: how much of the slide was heard, and how
+    // exactly its last words. `trackerConfidence` is about words of another slide, and does not apply.
+    if (!proposal && this.#policy.advanceAtSlideEnd) proposal = tracker.atSlideEnd();
     if (!proposal) return;
     // Words arrive one at a time, and each of the next few makes the same case again. Said once is enough:
     // for a moment while Seeker is changing slides (a refusal may lapse), and until the slide on screen
@@ -651,6 +650,17 @@ export class Engine {
     if (!following.indices.has(proposal.index)) return refuse('out_of_range', tracking.currentIndex);
     const verdict = evaluateTrigger(tracking, proposal.index, following.policy, this.#clock.now(), byHuman);
     if (!verdict.allow) return refuse(verdict.reason, tracking.currentIndex);
+    // The model names a slide after its words, not as they begin: in every real session so far its number came
+    // when the slide had been sung to the end. By then Seeker has usually moved on, and the number would send the
+    // screen back. So a number for the slide the screen has just left, whose closing words are the last ones
+    // heard, is the model catching up, not a request.
+    if (
+      proposal.source === 'model' &&
+      tracking.leftIndex === proposal.index &&
+      following.tracker.endHeard(proposal.index)
+    ) {
+      return refuse('already_sung', tracking.currentIndex);
+    }
     if (!this.#armed && !byHuman) {
       // Shadow mode: the proposal passed every guard and would have fired.
       return this.#record(
@@ -683,7 +693,7 @@ export class Engine {
       this.#heldBack = null;
       this.log.emit({ type: 'note', text: 'The presenter is taking slides from Seeker again' });
     }
-    recordCommand(tracking, proposal.index, this.#clock.now());
+    recordCommand(tracking, proposal.index, this.#clock.now(), byHuman);
     following.tracker.anchor(proposal.index);
     following.brain.notifyPosition(proposal.index, proposal.source);
     return this.#record(

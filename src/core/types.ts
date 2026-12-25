@@ -102,6 +102,8 @@ export type DecisionReason =
   | 'noop_already_current'
   | 'jump_too_large'
   | 'operator_override'
+  /** A number from the model for a slide the screen has just moved on from, whose closing words were just heard. */
+  | 'already_sung'
   | 'disarmed'
   | 'stale_item'
   | 'desk_in_charge'

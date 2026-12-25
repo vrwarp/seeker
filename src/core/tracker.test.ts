@@ -17,6 +17,31 @@ const BLOCKS: TrackerBlock[] = [
 const ARRANGEMENT = ['Verse 1', 'Chorus', 'Verse 2', 'Chorus'];
 const song = (options = {}) => new PositionTracker(BLOCKS, ARRANGEMENT, options);
 
+/**
+ * The tracker as the engine runs it when Seeker is changing slides: the transcript arrives a word at a time,
+ * the opening words of another slide are the stronger sign, the end of this one calls for the next, and every
+ * change asked for is made. Returns each change as [slide index, why, the word it came on].
+ */
+function sung(tracker: PositionTracker, transcript: string): [number, string, string][] {
+  const changes: [number, string, string][] = [];
+  for (const word of transcript.split(/\s+/).filter(Boolean)) {
+    tracker.feed(` ${word}`);
+    const entered = tracker.propose();
+    const proposal =
+      entered && entered.confidence >= 0.9 && entered.margin >= 0.08 ? entered : tracker.atSlideEnd();
+    if (!proposal) continue;
+    changes.push([proposal.index, proposal.reason, word]);
+    tracker.anchor(proposal.index);
+  }
+  return changes;
+}
+const VERSE_1 =
+  'Amazing grace how sweet the sound that saved a wretch like me I once was lost but now am found was blind but now I see';
+const CHORUS =
+  'Through many dangers toils and snares I have already come Tis grace has brought me safe thus far and grace will lead me home';
+const VERSE_2 =
+  'The Lord has promised good to me His word my hope secures He will my shield and portion be as long as life endures';
+
 describe('path expansion', () => {
   it('expands the arrangement to a slide path', () => {
     expect(song().path).toEqual([0, 1, 2, 3, 4, 5, 2, 3]);
@@ -133,10 +158,28 @@ describe('anchor', () => {
     expect(tracker.nextIndex).toBe(5);
   });
 
-  it('keeps its position for a slide the path does not contain', () => {
+  it('knows when the screen is on a slide the arrangement leaves out, and keeps its place in the plan', () => {
+    const tracker = new PositionTracker(BLOCKS, ['Verse 1', 'Chorus']);
+    tracker.anchor(1);
+    tracker.anchor(5); // Verse 2 is in the deck and not in the arrangement
+    expect(tracker.currentIndex).toBe(5);
+    // There is no plan from a slide nobody planned to show, so nothing is shown ahead of its words there.
+    expect(tracker.nextIndex).toBeNull();
+    for (const word of 'He will my shield and portion be as long as life endures'.split(' '))
+      tracker.feed(word);
+    expect(tracker.atSlideEnd()).toBeNull();
+    // The words of the plan's next slide bring it back, and the plan goes on from where it was.
+    tracker.feed('Through many dangers toils and snares');
+    expect(tracker.propose()).toMatchObject({ index: 2, reason: 'section_jump' });
+    tracker.anchor(2);
+    expect(tracker.currentIndex).toBe(2);
+    expect(tracker.nextIndex).toBe(3);
+  });
+
+  it('ignores a slide number the deck does not have', () => {
     const tracker = new PositionTracker(BLOCKS, ['Verse 1']);
     tracker.anchor(1);
-    tracker.anchor(5);
+    tracker.anchor(99);
     expect(tracker.currentIndex).toBe(1);
   });
 });
@@ -326,13 +369,18 @@ describe('the end of a slide', () => {
 
   it('follows the arrangement into a repeat, and has nothing to call for at the end of the plan', () => {
     const tracker = song();
-    tracker.anchor(5); // the last slide of verse 2; the plan goes back to the chorus
+    tracker.anchor(5); // joined on the last slide of verse 2; the plan goes back to the chorus from there
     expect(hearing(tracker, 'He will my shield and portion be as long as life endures')).toMatchObject({
       proposal: { index: 2, label: 'Chorus' },
     });
-    tracker.anchor(2);
-    tracker.anchor(3); // the last slide of the plan
-    expect(hearing(tracker, 'Tis grace has brought me safe thus far and grace will lead me home')).toBeNull();
+    const last = song();
+    last.anchor(3);
+    last.anchor(4);
+    last.anchor(5);
+    last.anchor(2);
+    last.anchor(3); // the chorus the second time round: the last slide of the plan
+    expect(last.nextIndex).toBeNull();
+    expect(hearing(last, 'Tis grace has brought me safe thus far and grace will lead me home')).toBeNull();
   });
 
   it('leaves paraphrased slides alone, on either side', () => {
@@ -449,6 +497,431 @@ describe('the end of a slide', () => {
       [3, 19.4],
     ]);
     for (const [index, at] of early) expect(lineBegins[index]! - at).toBeGreaterThan(2);
+  });
+});
+
+describe('a slide that came up late, by its opening words', () => {
+  // The Doxology (Ken, 1674): four short slides.
+  const doxology: TrackerBlock[] = [
+    { index: 0, label: 'Doxology', text: 'Praise God from whom all blessings flow' },
+    { index: 1, label: 'Doxology', text: 'Praise him all creatures here below' },
+    { index: 2, label: 'Doxology', text: 'Praise him above ye heavenly host' },
+    { index: 3, label: 'Doxology', text: 'Praise Father Son and Holy Ghost' },
+  ];
+
+  it('is still heard out, so the slides after it are not late too', () => {
+    const tracker = new PositionTracker(doxology, null);
+    tracker.anchor(0);
+    // The transcript loses the last word of the first slide, so its end is not heard.
+    const changes = sung(
+      tracker,
+      'Praise God from whom all blessings Praise him all creatures here below Praise him above ye heavenly host',
+    );
+    expect(changes).toEqual([
+      // Four words in, by its own words.
+      [1, 'arrangement_next', 'creatures'],
+      // Two words later it ends. The four that brought it up count as heard: six of its six.
+      [2, 'slide_end', 'below'],
+      [3, 'slide_end', 'host'],
+    ]);
+  });
+});
+
+describe('slides that open with the same line', () => {
+  // Holy, Holy, Holy (Heber, 1826). The first and last verses open with the same line, and so do their second
+  // slides, which are the same words throughout.
+  const hymn: TrackerBlock[] = [
+    {
+      index: 0,
+      label: 'Verse 1',
+      text: 'Holy holy holy Lord God Almighty\nEarly in the morning our song shall rise to thee',
+    },
+    {
+      index: 1,
+      label: 'Verse 1',
+      text: 'Holy holy holy merciful and mighty\nGod in three persons blessed Trinity',
+    },
+    {
+      index: 2,
+      label: 'Verse 2',
+      text: 'Holy holy holy all the saints adore thee\nCasting down their golden crowns around the glassy sea',
+    },
+    {
+      index: 3,
+      label: 'Verse 2',
+      text: 'Cherubim and seraphim falling down before thee\nWhich wert and art and evermore shalt be',
+    },
+    {
+      index: 4,
+      label: 'Verse 4',
+      text: 'Holy holy holy Lord God Almighty\nAll thy works shall praise thy name in earth and sky and sea',
+    },
+    {
+      index: 5,
+      label: 'Verse 4',
+      text: 'Holy holy holy merciful and mighty\nGod in three persons blessed Trinity',
+    },
+  ];
+  const everyWord = hymn.map((block) => block.text.replace(/\n/g, ' ')).join(' ');
+
+  it('are each shown in their turn, and the one just shown is not left for its twin', () => {
+    const tracker = new PositionTracker(hymn, ['Verse 1', 'Verse 2', 'Verse 4']);
+    tracker.anchor(0);
+    // A slide that has just come up has the slide before it in most of the last words heard. Judged on those,
+    // it lost to the other slide with the same opening line: to the last verse during the first, and to the
+    // first during the last, with the wrong words on screen from the second line on.
+    expect(sung(tracker, everyWord)).toEqual([
+      [1, 'slide_end', 'thee'],
+      [2, 'slide_end', 'Trinity'],
+      [3, 'slide_end', 'sea'],
+      [4, 'slide_end', 'be'],
+      [5, 'slide_end', 'sea'],
+    ]);
+    expect(tracker.onPlan).toBe(true);
+  });
+
+  it('are still told apart by the plan when the words alone cannot', () => {
+    // On the last slide of verse 2 with nothing shown ahead: the opening line belongs to two slides, and the
+    // one the plan has next is taken.
+    const tracker = new PositionTracker(hymn, ['Verse 1', 'Verse 2', 'Verse 4'], { endThreshold: 2 });
+    for (const index of [0, 1, 2, 3]) tracker.anchor(index);
+    tracker.feed('Cherubim and seraphim falling down before thee Which wert and art and evermore shalt be');
+    tracker.feed('Holy holy holy Lord God');
+    expect(tracker.propose()).toMatchObject({ index: 4, reason: 'arrangement_next' });
+  });
+});
+
+describe('a chorus the plan did not call for', () => {
+  // Slides: 0 and 1 are verse 1, 2 and 3 the chorus, 4 and 5 verse 2. The plan: verse 1, chorus, verse 2, chorus.
+  it('is followed, and costs two late slides: the repeat itself and the section after it', () => {
+    const tracker = song();
+    tracker.anchor(0);
+    const changes = sung(tracker, `${VERSE_1} ${CHORUS} ${CHORUS} ${VERSE_2} ${CHORUS}`);
+    expect(changes).toEqual([
+      [1, 'slide_end', 'me'],
+      [2, 'slide_end', 'see'],
+      [3, 'slide_end', 'come'],
+      // The chorus ends and verse 2 is shown, as planned. The leader takes the chorus again.
+      [4, 'slide_end', 'home'],
+      // Late by its four opening words. It is taken as the chorus just sung, again: the plan still has verse 2
+      // after it. But the plan was wrong a moment ago and is not believed.
+      [2, 'section_jump', 'toils'],
+      // The rest of the chorus is shown ahead all the same: a section is sung through.
+      [3, 'slide_end', 'come'],
+      // Not verse 2 ahead of its words: that is another section. Late by its four opening words. They are
+      // what the plan said, so the plan is believed again,
+      [4, 'arrangement_next', 'promised'],
+      [5, 'slide_end', 'secures'],
+      // and the last chorus is shown as verse 2 ends.
+      [2, 'slide_end', 'endures'],
+      [3, 'slide_end', 'come'],
+    ]);
+    expect(tracker.onPlan).toBe(true);
+  });
+
+  it('shows nothing it should not when it was a leap to the last chorus and the song ends there', () => {
+    const tracker = song();
+    tracker.anchor(0);
+    const changes = sung(tracker, `${VERSE_1} ${CHORUS} ${CHORUS}`);
+    // The same slides as a repeat, as far as it goes.
+    expect(changes.slice(4)).toEqual([
+      [2, 'section_jump', 'toils'],
+      [3, 'slide_end', 'come'],
+    ]);
+    // Then the song is over. Verse 2 is what the plan has next, and it is not shown: the plan is not believed.
+    expect(tracker.currentIndex).toBe(3);
+    expect(tracker.atSlideEnd()).toBeNull();
+  });
+
+  it('is the chorus just sung even when the screen has not gone ahead of it', () => {
+    const tracker = song();
+    for (const index of [0, 1, 2, 3]) tracker.anchor(index);
+    // A person goes back to the first slide of the chorus while its last slide is up.
+    tracker.anchor(2);
+    tracker.anchor(3);
+    expect(tracker.nextIndex).toBe(4);
+  });
+});
+
+describe('believing the plan again', () => {
+  it('takes a step into another section that the plan called for and the words bear out', () => {
+    const tracker = song();
+    for (const index of [0, 1]) tracker.anchor(index);
+    // A person goes to verse 2 from verse 1: the plan said the chorus.
+    tracker.anchor(4);
+    expect(tracker.onPlan).toBe(false);
+    // Verse 2 is sung through, its second slide shown ahead: that proves nothing about what comes after.
+    expect(sung(tracker, VERSE_2)).toEqual([[5, 'slide_end', 'secures']]);
+    expect(tracker.onPlan).toBe(false);
+    expect(tracker.atSlideEnd()).toBeNull();
+    // The chorus follows, by its words, as the plan has it after verse 2.
+    expect(sung(tracker, 'Through many dangers toils')).toEqual([[2, 'arrangement_next', 'toils']]);
+    expect(tracker.onPlan).toBe(true);
+  });
+
+  it('does not take a person going to the planned slide early as proof, until its words come', () => {
+    const tracker = song();
+    for (const index of [0, 1]) tracker.anchor(index);
+    tracker.anchor(4); // off the plan
+    sung(tracker, VERSE_2);
+    // A person goes on to the chorus, which the plan has next, before a word of it.
+    tracker.anchor(2);
+    expect(tracker.onPlan).toBe(false);
+    sung(tracker, 'Through many dangers toils');
+    expect(tracker.onPlan).toBe(true);
+  });
+
+  it('is not proved by a slide that was stepped past without being sung', () => {
+    const tracker = song();
+    for (const index of [0, 1]) tracker.anchor(index);
+    tracker.anchor(4); // off the plan
+    // A person steps on through verse 2 to the chorus with nobody singing. The steps are the plan's own, and
+    // show nothing about where the singing is.
+    tracker.anchor(5);
+    tracker.anchor(2);
+    sung(tracker, 'Through many dangers toils');
+    expect(tracker.onPlan).toBe(false);
+  });
+});
+
+describe('what the real model sent on 2026-12-25', () => {
+  const blocks: TrackerBlock[] = [
+    { index: 0, label: 'Verse 1', text: 'Amazing grace how sweet the sound\nthat saved a wretch like me' },
+    { index: 1, label: 'Verse 1', text: 'I once was lost but now am found\nwas blind but now I see' },
+    {
+      index: 2,
+      label: 'Verse 2',
+      text: 'Twas grace that taught my heart to fear\nand grace my fears relieved',
+    },
+    { index: 3, label: 'Verse 2', text: 'How precious did that grace appear\nthe hour I first believed' },
+  ];
+  /** Word by word, as the engine runs the tracker when Seeker is changing slides. Returns each change made. */
+  const follow = (transcript: string): [number, string, string][] => {
+    const tracker = new PositionTracker(blocks, ['Verse 1', 'Verse 2']);
+    tracker.anchor(0);
+    const changes: [number, string, string][] = [];
+    for (const word of transcript.split(' ')) {
+      tracker.feed(` ${word}`);
+      const entered = tracker.propose();
+      const proposal =
+        entered && entered.confidence >= 0.9 && entered.margin >= 0.08 ? entered : tracker.atSlideEnd();
+      if (!proposal) continue;
+      changes.push([proposal.index + 1, proposal.reason, word]);
+      tracker.anchor(proposal.index);
+    }
+    return changes;
+  };
+
+  it('ends a slide although the transcript lost a word near its end', () => {
+    // A reading without pauses: "wretch" never arrived, and "am" came as "I'm".
+    const changes = follow(
+      "Amazing grace how sweet the sound that saved a like me I once was lost but now I'm found was blind " +
+        'but now I see Twas grace that taught my heart to fear and grace my fears relieved How precious did ' +
+        'that grace appear the hour I first believed',
+    );
+    // Each slide on the last word of the one before, the first included. Before this was allowed for, the
+    // first came four words into its own line instead.
+    expect(changes).toEqual([
+      [2, 'slide_end', 'me'],
+      [3, 'slide_end', 'see'],
+      [4, 'slide_end', 'relieved'],
+    ]);
+  });
+
+  it('follows a reading that leaves the plan and comes back, by its words', () => {
+    // The same four lines read in the order 1, 3, 2, 4, as the transcript gave them: it follows the voice.
+    const changes = follow(
+      'Amazing grace how sweet the sound that saved a wretch like me Twas grace that taught my heart to fear ' +
+        'and grace my fears relieved I once was lost but now am found was blind but now I see How precious ' +
+        'did that grace appear the hour I first believed',
+    );
+    expect(changes).toEqual([
+      // By the plan, slide 2 follows slide 1, and it is shown as slide 1 ends. This time the plan was wrong.
+      [2, 'slide_end', 'me'],
+      // Four words of slide 3 say so. Slide 2 was shown and never sung, so the plan is no longer believed.
+      [3, 'arrangement_next', 'taught'],
+      // Slide 4 is the rest of the section being read, and a section is sung through: shown as slide 3 ends.
+      // No song goes from the middle of one verse to the middle of another, but this reading does.
+      [4, 'slide_end', 'relieved'],
+      // Slide 2 is the middle of a section: nowhere a leader usually goes, but the words are its words. It
+      // takes a few more of them than a planned move.
+      [2, 'slide_jump', 'but'],
+      // What follows slide 2 is another section, and the plan is not believed: nothing is shown ahead. The
+      // words bring slide 4.
+      [4, 'slide_jump', 'grace'],
+    ]);
+  });
+
+  it('goes on showing the rest of a section ahead when the plan has failed, and nothing beyond it', () => {
+    const tracker = new PositionTracker(blocks, ['Verse 1', 'Verse 2']);
+    tracker.anchor(0);
+    expect(tracker.onPlan).toBe(true);
+    // A person goes to slide 3 from slide 1: the plan said slide 2.
+    tracker.anchor(2);
+    expect(tracker.onPlan).toBe(false);
+    for (const word of 'Twas grace that taught my heart to fear and grace my fears relieved'.split(' ')) {
+      tracker.feed(word);
+    }
+    // Slide 4 is the rest of the verse they went to.
+    expect(tracker.atSlideEnd()).toMatchObject({ index: 3, reason: 'slide_end' });
+    expect(tracker.onPlan).toBe(false);
+  });
+
+  it('does not take the slide it starts on for a departure from the plan', () => {
+    const tracker = new PositionTracker(blocks, ['Verse 1', 'Verse 2']);
+    // Seeker joins with slide 3 already on screen.
+    tracker.anchor(2);
+    expect(tracker.onPlan).toBe(true);
+    for (const word of 'Twas grace that taught my heart to fear and grace my fears relieved'.split(' ')) {
+      tracker.feed(word);
+    }
+    expect(tracker.atSlideEnd()).toMatchObject({ index: 3, reason: 'slide_end' });
+  });
+
+  it('keeps to the plan between twins: a slide in the middle of a section does not outbid the planned next', () => {
+    // Two slides open with the same words. The plan says which comes now; without it, nobody can.
+    const twins: TrackerBlock[] = [
+      { index: 0, label: 'Verse', text: 'When peace like a river attendeth my way' },
+      { index: 1, label: 'Refrain', text: 'It is well with my soul it is well it is well' },
+      { index: 2, label: 'Verse', text: 'Though Satan should buffet though trials should come' },
+      { index: 3, label: 'Refrain 2', text: 'It is well with my soul it is well with my soul' },
+    ];
+    const tracker = new PositionTracker(twins, null);
+    tracker.anchor(0);
+    for (const word of 'it is well with my soul'.split(' ')) tracker.feed(word);
+    expect(tracker.propose()).toMatchObject({ index: 1, reason: 'arrangement_next' });
+  });
+});
+
+describe('jumps to the middle of a section', () => {
+  it('asks for five of the opening words, where a planned move asks for four', () => {
+    // From the chorus, the second slide of verse 1 is nowhere the plan goes and no section's start.
+    const jump = song();
+    for (const index of [0, 1, 2]) jump.anchor(index);
+    jump.feed('I once was lost');
+    expect(jump.propose()).toBeNull();
+    jump.feed('but');
+    jump.feed('now');
+    expect(jump.propose()).toMatchObject({ index: 1, reason: 'slide_jump' });
+
+    // The same words reach it in four when it is where the plan goes next.
+    const planned = song();
+    planned.anchor(0);
+    planned.feed('I once was lost');
+    expect(planned.propose()).toMatchObject({ index: 1, reason: 'arrangement_next' });
+  });
+
+  it('leaves the screen alone when the slide on it explains the words as well', () => {
+    // A line of the slide on screen that also opens a slide in the middle of another section.
+    const blocks: TrackerBlock[] = [
+      { index: 0, label: 'Verse', text: 'Be thou my vision O Lord of my heart' },
+      { index: 1, label: 'Verse', text: 'Naught be all else to me save that thou art' },
+      {
+        index: 2,
+        label: 'Refrain',
+        text: 'High King of heaven my victory won\nNaught be all else to me save that thou art',
+      },
+    ];
+    const tracker = new PositionTracker(blocks, null);
+    tracker.anchor(2);
+    for (const word of 'High King of heaven my victory won Naught be all else to me save'.split(' ')) {
+      tracker.feed(word);
+      expect(tracker.propose()).toBeNull();
+    }
+  });
+});
+
+describe('words heard before the screen last changed', () => {
+  it('do not argue for going back to a slide a person moved on from early', () => {
+    const tracker = song();
+    tracker.anchor(0);
+    tracker.feed('Amazing grace how sweet the sound');
+    // A person at the desk goes to the next slide while the last line of this one is still to come.
+    tracker.anchor(1);
+    for (const word of 'that saved a wretch like me'.split(' ')) {
+      tracker.feed(word);
+      // The last twelve words heard are the whole of slide 1. That is the slide ending, not being entered.
+      expect(tracker.propose()).toBeNull();
+    }
+    // The plan is being followed, a step ahead: the slide they chose is sung next and the one after is shown.
+    for (const word of 'I once was lost but now am found was blind but now I see'.split(' '))
+      tracker.feed(word);
+    expect(tracker.onPlan).toBe(true);
+    expect(tracker.atSlideEnd()).toMatchObject({ index: 2 });
+  });
+
+  it('do not hide a slide that is sung again from its start', () => {
+    const tracker = song();
+    tracker.anchor(0);
+    tracker.feed('Amazing grace how sweet the sound that saved a wretch like me');
+    tracker.anchor(1);
+    tracker.feed('Amazing grace how sweet');
+    expect(tracker.propose()).toMatchObject({ index: 0, reason: 'repeat_section' });
+  });
+});
+
+describe('a slide shown ahead of its words', () => {
+  const sing = (tracker: PositionTracker, words: string) => {
+    for (const word of words.split(' ')) tracker.feed(word);
+  };
+
+  it('is not followed by another until it has been heard', () => {
+    const tracker = song();
+    tracker.anchor(0);
+    sing(tracker, 'Amazing grace how sweet the sound that saved a wretch like me');
+    expect(tracker.atSlideEnd()).toMatchObject({ index: 1, reason: 'slide_end' });
+    tracker.anchor(1);
+    // Something else is sung, which happens to close with the last words of the slide now on screen.
+    sing(tracker, 'oh how he loves us so yes he loves but now I see');
+    expect(tracker.atSlideEnd()).toBeNull();
+  });
+
+  it('is followed by the next once its own words are heard', () => {
+    const tracker = song();
+    tracker.anchor(0);
+    sing(tracker, 'Amazing grace how sweet the sound that saved a wretch like me');
+    tracker.anchor(1);
+    sing(tracker, 'I once was lost but now am found was blind but now I see');
+    expect(tracker.atSlideEnd()).toMatchObject({ index: 2, reason: 'slide_end' });
+    expect(tracker.onPlan).toBe(true);
+  });
+
+  it('counts against the plan when it is left without having been sung', () => {
+    const tracker = song();
+    tracker.anchor(0);
+    sing(tracker, 'Amazing grace how sweet the sound that saved a wretch like me');
+    tracker.anchor(1);
+    // The singing goes on to the chorus instead: the plan's next step from the slide that was never sung.
+    sing(tracker, 'Through many dangers toils and');
+    expect(tracker.propose()).toMatchObject({ index: 2 });
+    tracker.anchor(2);
+    expect(tracker.onPlan).toBe(false);
+    // The rest of the chorus is still shown ahead,
+    sing(tracker, 'snares I have already come');
+    expect(tracker.atSlideEnd()).toMatchObject({ index: 3 });
+    tracker.anchor(3);
+    // but not the verse the plan has after it.
+    sing(tracker, 'Tis grace has brought me safe thus far and grace will lead me home');
+    expect(tracker.atSlideEnd()).toBeNull();
+  });
+
+  it('does not count a slide with no words to recognise as never sung', () => {
+    const blocks: TrackerBlock[] = [
+      { index: 0, label: 'Verse', text: 'Amazing grace how sweet the sound that saved a wretch like me' },
+      { index: 1, label: 'Turn', text: '' },
+      { index: 2, label: 'Reading', text: 'A reading the speaker gives in their own words', verbatim: false },
+      { index: 3, label: 'Verse 2', text: 'I once was lost but now am found was blind but now I see' },
+      {
+        index: 4,
+        label: 'Verse 2',
+        text: 'Twas grace that taught my heart to fear and grace my fears relieved',
+      },
+    ];
+    const tracker = new PositionTracker(blocks, null);
+    for (const index of [0, 1, 2, 3]) tracker.anchor(index);
+    expect(tracker.onPlan).toBe(true);
+    sing(tracker, 'I once was lost but now am found was blind but now I see');
+    expect(tracker.atSlideEnd()).toMatchObject({ index: 4 });
   });
 });
 
