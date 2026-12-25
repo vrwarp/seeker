@@ -1,0 +1,38 @@
+[project]
+name = "seeker-golden"
+version = "0.1.0"
+description = "Songs, slides and timing out of videos of worship services, to measure Seeker and its operators."
+requires-python = ">=3.11"
+dependencies = [
+  "numpy>=2.0",
+  "onnxruntime>=1.20",
+  "opencv-python>=4.10",
+  "pyyaml>=6.0",
+  "rapidocr-onnxruntime==1.4.4",
+  "scipy>=1.14",
+  "sherpa-onnx==2.0.4",
+]
+
+[project.optional-dependencies]
+# The stand-in singer of `seeker-golden selftest`. pyworld still imports pkg_resources. Also needs espeak-ng.
+selftest = ["pyworld==0.3.5", "setuptools<81"]
+dev = ["pytest>=8", "ruff>=0.9"]
+
+[project.scripts]
+seeker-golden = "seeker_golden.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 140
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+# l, t, r, b are the sides of a box; zip is of lists made together.
+ignore = ["E501", "E741", "B905"]

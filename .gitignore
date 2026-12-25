@@ -41,3 +41,6 @@ Thumbs.db
 # Research scratch (reports are published under docs/research)
 research_notes/
 reports/
+
+# The golden and tuning sets: other people's recordings and lyrics. Never commit them.
+/golden-data/

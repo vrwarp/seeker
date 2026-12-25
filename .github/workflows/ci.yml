@@ -47,6 +47,32 @@ jobs:
       - name: Test
         run: pnpm test
 
+  golden:
+    name: golden set extraction (python 3.12)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: golden
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: golden/pyproject.toml
+
+      - name: Install
+        run: pip install -e ".[dev]"
+
+      - name: Lint and format
+        run: ruff check . && ruff format --check .
+
+      # The models are not fetched here: `seeker-golden selftest` runs the whole pipeline, by hand.
+      - name: Test
+        run: pytest -q
+
   legacy-python:
     name: legacy python tests (py${{ matrix.python-version }})
     runs-on: ubuntu-latest

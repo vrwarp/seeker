@@ -15,7 +15,7 @@ import { ScriptedBrain, type ScriptStep } from '../brain/scripted.ts';
 import type { AudioConfig, BrainConfig, PresenterConfig, SeekerConfig } from '../config/config.ts';
 import { ConfigError } from '../config/config.ts';
 import type { AudioSource, Brain, Deck, Item, Plan, Presenter } from '../core/types.ts';
-import { Engine, type EngineOptions } from '../engine/engine.ts';
+import { DEFAULT_ENGINE_POLICY, Engine, type EngineOptions, type EnginePolicy } from '../engine/engine.ts';
 import { recordAudio } from '../journal/journal.ts';
 import { deckMatches, itemFromDeck, loadPlanFile, type PlanDraft, resolvePending } from '../plan/index.ts';
 import { MemoryPresenter } from '../presenter/memory.ts';
@@ -110,6 +110,16 @@ export async function buildPieces(config: SeekerConfig): Promise<Pieces> {
   return { draft, presenter, createBrain };
 }
 
+/** The engine's settings as the engine takes them. Replays use it too, so that they run what a service would. */
+export function enginePolicy(config: SeekerConfig['engine']): EnginePolicy {
+  const { maxSessionMinutes, ...policy } = config;
+  return {
+    ...policy,
+    maxSessionMs: maxSessionMinutes * 60_000,
+    presenterTimeoutMs: DEFAULT_ENGINE_POLICY.presenterTimeoutMs,
+  };
+}
+
 /** An engine for one start (or restart) of the service. */
 export function buildEngine(
   config: SeekerConfig,
@@ -141,16 +151,8 @@ export function buildEngine(
         ? resolvePending(draft, item.id, deck)
         : item,
     policy: {
+      ...enginePolicy(config.engine),
       armed: resume.resuming ? resume.armed : config.engine.armed,
-      yieldMs: config.engine.yieldMs,
-      maxJump: config.engine.maxJump,
-      reconcileMs: config.engine.reconcileMs,
-      trackerAutofire: config.engine.trackerAutofire,
-      trackerConfidence: config.engine.trackerConfidence,
-      trackerMargin: config.engine.trackerMargin,
-      advanceAtSlideEnd: config.engine.advanceAtSlideEnd,
-      followPresenter: config.engine.followPresenter,
-      maxSessionMs: config.engine.maxSessionMinutes * 60_000,
     },
     resuming: resume.resuming,
     ...(resume.itemId ? { startItemId: resume.itemId } : {}),

@@ -115,6 +115,9 @@ Each row is one interface in [`src/core/types.ts`](src/core/types.ts) and one se
 If the machine or the program dies mid-service, run the same command again: Seeker resumes on the same item,
 armed as it was, and tells the model which slide is showing. `--fresh` starts over instead.
 
+To measure Seeker and your operators on videos of past services, see
+[golden and tuning sets](golden/README.md).
+
 Other commands: `seeker plan --prompt` shows the plan and exactly what the model will be told;
 `seeker devices` lists audio inputs; `seeker score JOURNAL` scores a past service.
 
@@ -260,6 +263,8 @@ the model does and not what its guide says.
 - [docs/research/gemini-live-duplex-1.md](docs/research/gemini-live-duplex-1.md): the model, its API, cost,
   limits, benchmarks, first-week reports and alternatives, from live sources.
 - [docs/design/duplex-1-rebuild.md](docs/design/duplex-1-rebuild.md): this rebuild's design and its reasons.
+- [golden/README.md](golden/README.md): songs, slides and timing out of service videos, and how screens are measured
+  against the singing.
 - [docs/design/ordo-integration.md](docs/design/ordo-integration.md): driving ordo from outside (built) and
   following from inside ordo's operator window (proposed).
 - [src/presenter/propresenter-api.md](src/presenter/propresenter-api.md) and
