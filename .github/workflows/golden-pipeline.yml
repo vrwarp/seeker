@@ -1,0 +1,87 @@
+name: Golden pipeline
+
+# The whole way with the real models: make a service whose truth is known, extract it, compare it with the truth,
+# then have `seeker golden` replay and score it. It takes minutes, so it only runs when a part of it changed.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'golden/**'
+      - 'src/golden/**'
+      - 'src/commands/golden.ts'
+      - 'src/core/**'
+      - 'src/engine/**'
+      - 'src/journal/**'
+      - 'test/golden.e2e.test.ts'
+      - '.github/workflows/golden-pipeline.yml'
+  pull_request:
+    branches: ['**']
+    paths:
+      - 'golden/**'
+      - 'src/golden/**'
+      - 'src/commands/golden.ts'
+      - 'src/core/**'
+      - 'src/engine/**'
+      - 'src/journal/**'
+      - 'test/golden.e2e.test.ts'
+      - '.github/workflows/golden-pipeline.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: golden-pipeline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  selftest:
+    name: extract and score a made-up service
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: golden/pyproject.toml
+
+      - uses: pnpm/action-setup@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      # Some 450 MB. The names and checksums are in models.py, so a change there fetches them anew.
+      - name: Keep the models
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/seeker-golden
+          key: golden-models-${{ hashFiles('golden/seeker_golden/models.py') }}
+
+      - name: Install ffmpeg and espeak-ng
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng
+
+      - name: Install the extractor
+        run: pip install -e "./golden[selftest]"
+
+      - name: Install Seeker
+        run: pnpm install --frozen-lockfile
+
+      - name: Extract a made-up service and compare it with the truth
+        run: seeker-golden selftest --keep "$RUNNER_TEMP/selftest"
+
+      - name: Replay and score it
+        run: pnpm vitest run test/golden.e2e.test.ts
+        env:
+          SEEKER_GOLDEN_SELFTEST: ${{ runner.temp }}/selftest
+
+      - name: Keep what was extracted, to look at
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selftest
+          path: ${{ runner.temp }}/selftest
+          retention-days: 7

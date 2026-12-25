@@ -7,6 +7,7 @@
  *   seeker doctor [--config FILE]    check that every piece is reachable
  *   seeker devices                   list audio inputs
  *   seeker score JOURNAL             compare Seeker's proposals with what the operator did
+ *   seeker golden ...                measure the operators and Seeker on songs taken from videos
  */
 
 import { parseArgs } from 'node:util';
@@ -23,6 +24,9 @@ Usage:
   seeker doctor [--config FILE]             Check the key, the presenter, the audio and ffmpeg.
   seeker devices                            List audio input devices.
   seeker score JOURNAL [--window MS]        Compare Seeker's proposals with what the operator did.
+  seeker golden list | mark | check | replay | score
+                                            Measure the operators and Seeker on songs taken from videos
+                                            of services; see golden/README.md.
   seeker version
 
 The configuration file defaults to ./seeker.config.yaml; see seeker.config.example.yaml.`;
@@ -63,6 +67,8 @@ export async function main(argv: readonly string[], io: Io = consoleIo): Promise
         return await (await import('./commands/devices.ts')).devicesCommand(rest, io);
       case 'score':
         return await (await import('./commands/score.ts')).scoreCommand(rest, io);
+      case 'golden':
+        return await (await import('./commands/golden.ts')).goldenCommand(rest, io);
       case 'version':
       case '--version':
         io.out((await import('./version.ts')).VERSION);

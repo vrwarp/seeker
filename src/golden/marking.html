@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Marking</title>
+<style>
+  :root { color-scheme: light dark; font: 16px/1.45 system-ui, sans-serif; }
+  body { margin: 0 auto; max-width: 68rem; padding: 1rem; }
+  header { position: sticky; top: 0; background: Canvas; padding: 0.5rem 0; border-bottom: 1px solid GrayText; }
+  h1 { font-size: 1.2rem; margin: 0 0 0.5rem; }
+  audio { width: 100%; }
+  main { display: grid; grid-template-columns: 3fr 2fr; gap: 1.5rem; margin-top: 1rem; }
+  @media (max-width: 44rem) { main { grid-template-columns: 1fr; } }
+  button { font: inherit; cursor: pointer; }
+  .slide { display: block; width: 100%; text-align: left; white-space: pre-line; margin: 0 0 0.5rem; padding: 0.5rem 0.75rem; border: 1px solid GrayText; border-radius: 0.4rem; background: none; color: inherit; }
+  .slide.next { outline: 3px solid Highlight; }
+  .slide b { margin-right: 0.5rem; }
+  ol { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; gap: 0.4rem; align-items: baseline; padding: 0.2rem 0; }
+  li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  time { font-variant-numeric: tabular-nums; }
+  kbd { border: 1px solid GrayText; border-radius: 0.2rem; padding: 0 0.3rem; }
+</style>
+<header>
+  <h1 id="title"></h1>
+  <audio id="audio" controls preload="auto" src="/audio.wav"></audio>
+  <p>
+    Press <kbd>Space</kbd> as the first word of the outlined slide is sung, or click whichever slide it is.
+    <kbd>N</kbd> marks words that are on no slide. <kbd>K</kbd> plays and pauses, <kbd>J</kbd> goes back three seconds.
+    Then check each mark with ▶ and move it. <strong id="state" role="status"></strong>
+  </p>
+</header>
+<main>
+  <section id="slides" aria-label="Slides"></section>
+  <section aria-label="Marks"><ol id="marks"></ol></section>
+</main>
+<script type="module">
+  const $ = (id) => document.getElementById(id);
+  const audio = $('audio');
+  const song = await (await fetch('/song')).json();
+  let marks = song.marks;
+  let next = 0;
+  let saving = Promise.resolve();
+  $('title').textContent = song.title;
+
+  const save = () => {
+    $('state').textContent = 'Saving…';
+    const body = JSON.stringify({ marks });
+    saving = saving
+      .then(() => fetch('/marks', { method: 'PUT', headers: { 'content-type': 'application/json' }, body }))
+      .then((reply) => { $('state').textContent = reply.ok ? 'Saved.' : 'NOT SAVED'; })
+      .catch(() => { $('state').textContent = 'NOT SAVED: is seeker golden mark still running?'; });
+  };
+  const clock = (ms) => `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(2).padStart(5, '0')}`;
+  const button = (text, label, act) => {
+    const made = document.createElement('button');
+    made.textContent = text;
+    made.title = made.ariaLabel = label;
+    // Keys are for marking: a button that kept the focus would take the next Space.
+    made.onclick = () => { act(); made.blur(); };
+    return made;
+  };
+  const add = (slide) => {
+    marks.push({ t: Math.round(audio.currentTime * 1000), slide });
+    if (slide !== null) next = (slide + 1) % song.slides.length;
+    changed();
+  };
+  const changed = () => { marks.sort((a, b) => a.t - b.t); save(); draw(); };
+  const draw = () => {
+    $('slides').replaceChildren(
+      ...song.slides.map((slide) => {
+        const made = button('', `Mark slide ${slide.index + 1}`, () => add(slide.index));
+        made.className = slide.index === next ? 'slide next' : 'slide';
+        const number = document.createElement('b');
+        number.textContent = slide.index + 1;
+        made.append(number, slide.text);
+        return made;
+      }),
+      (() => { const made = button('Words on no slide (N)', 'Mark words on no slide', () => add(null)); made.className = 'slide'; return made; })(),
+    );
+    $('marks').replaceChildren(
+      ...marks.map((mark) => {
+        const row = document.createElement('li');
+        const when = document.createElement('time');
+        when.textContent = clock(mark.t);
+        const what = document.createElement('span');
+        what.textContent = mark.slide === null ? 'on no slide' : `${mark.slide + 1}  ${song.slides[mark.slide].text}`;
+        const move = (ms) => () => { mark.t = Math.max(0, mark.t + ms); changed(); };
+        row.append(
+          // From the mark itself: if the start of the word is missing, the mark is late.
+          button('▶', 'Play from this mark', () => { audio.currentTime = mark.t / 1000; audio.play(); }),
+          when, what,
+          button('−50', '50 ms earlier', move(-50)),
+          button('+50', '50 ms later', move(50)),
+          button('✕', 'Remove this mark', () => { marks = marks.filter((other) => other !== mark); changed(); }),
+        );
+        return row;
+      }),
+    );
+  };
+  addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+    const act = {
+      ' ': () => add(next),
+      n: () => add(null),
+      k: () => (audio.paused ? audio.play() : audio.pause()),
+      j: () => { audio.currentTime = Math.max(0, audio.currentTime - 3); },
+    }[event.key.toLowerCase()];
+    if (!act) return;
+    event.preventDefault();
+    act();
+  }, true);
+  draw();
+</script>
+</html>

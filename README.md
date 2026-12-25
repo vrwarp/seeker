@@ -115,6 +115,9 @@ Each row is one interface in [`src/core/types.ts`](src/core/types.ts) and one se
 If the machine or the program dies mid-service, run the same command again: Seeker resumes on the same item,
 armed as it was, and tells the model which slide is showing. `--fresh` starts over instead.
 
+To measure Seeker and your operators on videos of past services, see
+[golden and tuning sets](golden/README.md).
+
 Other commands: `seeker plan --prompt` shows the plan and exactly what the model will be told;
 `seeker devices` lists audio inputs; `seeker score JOURNAL` scores a past service.
 
@@ -249,7 +252,8 @@ pnpm test
 ```
 
 Seeker runs its TypeScript directly with Node's type stripping; there is no build step. Tests sit beside the
-code (`src/**/*.test.ts`); whole-program tests are in [`test`](test). The stand-in for Google's API is
+code (`src/**/*.test.ts`); whole-program tests are in [`test`](test). Those named `e2e` that need a browser use Playwright if there is one on
+the machine and are skipped if not; `SEEKER_BROWSER_TESTS=1` makes that a failure, as in CI. The stand-in for Google's API is
 [`src/brain/live/mock-server.ts`](src/brain/live/mock-server.ts), and its test connects Google's own SDK to it.
 [`test/listen.test.ts`](test/listen.test.ts) plays the runs made against the real API to that stand-in, set to
 behave as the real model did, so the session, tracker, arbiter and presenter are tested together against what
@@ -260,6 +264,8 @@ the model does and not what its guide says.
 - [docs/research/gemini-live-duplex-1.md](docs/research/gemini-live-duplex-1.md): the model, its API, cost,
   limits, benchmarks, first-week reports and alternatives, from live sources.
 - [docs/design/duplex-1-rebuild.md](docs/design/duplex-1-rebuild.md): this rebuild's design and its reasons.
+- [golden/README.md](golden/README.md): songs, slides and timing out of service videos, and how screens are measured
+  against the singing.
 - [docs/design/ordo-integration.md](docs/design/ordo-integration.md): driving ordo from outside (built) and
   following from inside ordo's operator window (proposed).
 - [src/presenter/propresenter-api.md](src/presenter/propresenter-api.md) and

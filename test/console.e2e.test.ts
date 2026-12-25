@@ -6,76 +6,14 @@
  * demo runs in real time, so the steps are ordered around its script (the room starts to sing after 2 seconds,
  * the tracker makes its first change after about 9).
  *
- * Playwright is not a dependency of this project. Where it cannot be loaded the whole file is skipped.
+ * Where there is no Playwright the whole file is skipped; see playwright.ts.
  */
 
 import { readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDemo, DEMO_SONG, DEMO_TALK, type Demo } from '../src/console/demo.ts';
 import { ConsoleServer } from '../src/console/server.ts';
-
-// The few parts of Playwright used here, described by hand: its own types are not installed with the project.
-interface Locator {
-  click(): Promise<void>;
-  press(key: string): Promise<void>;
-  fill(value: string): Promise<void>;
-  check(): Promise<void>;
-  selectOption(value: string): Promise<unknown>;
-  textContent(): Promise<string | null>;
-  allTextContents(): Promise<string[]>;
-  getAttribute(name: string): Promise<string | null>;
-  count(): Promise<number>;
-  isVisible(): Promise<boolean>;
-  isDisabled(): Promise<boolean>;
-  first(): Locator;
-  nth(index: number): Locator;
-}
-interface Download {
-  suggestedFilename(): string;
-  path(): Promise<string>;
-}
-interface Page {
-  goto(url: string): Promise<unknown>;
-  locator(selector: string): Locator;
-  title(): Promise<string>;
-  on(event: 'console', listener: (message: { type(): string; text(): string }) => void): void;
-  on(event: 'pageerror', listener: (error: Error) => void): void;
-  on(event: 'request', listener: (request: { url(): string }) => void): void;
-  on(
-    event: 'requestfailed',
-    listener: (request: { url(): string; failure(): { errorText: string } | null }) => void,
-  ): void;
-  on(event: 'response', listener: (response: { url(): string; status(): number }) => void): void;
-  waitForEvent(event: 'download'): Promise<Download>;
-  keyboard: { press(key: string): Promise<void> };
-  close(): Promise<void>;
-}
-interface Browser {
-  newPage(options?: {
-    viewport?: { width: number; height: number };
-    deviceScaleFactor?: number;
-  }): Promise<Page>;
-  close(): Promise<void>;
-}
-interface Playwright {
-  chromium: { launch(): Promise<Browser> };
-}
-
-async function loadPlaywright(): Promise<Playwright | null> {
-  const name = 'playwright';
-  try {
-    const loaded = (await import(/* @vite-ignore */ name)) as Partial<Playwright> & { default?: Playwright };
-    return loaded.chromium ? (loaded as Playwright) : (loaded.default ?? null);
-  } catch {
-    // A copy installed for the whole machine is found through NODE_PATH, which only `require` follows.
-    try {
-      return createRequire(import.meta.url)(name) as Playwright;
-    } catch {
-      return null;
-    }
-  }
-}
+import { type Browser, loadPlaywright, type Page } from './playwright.ts';
 
 const playwright = await loadPlaywright();
 
