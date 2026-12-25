@@ -8,12 +8,17 @@
  * call, keeps a session open on Seeker's audio pacing, reports usage, and completes cleanly; and what Duplex 1
  * actually does with a one-way speaker and the `show_slide` tool.
  *
- * The listening test plays `fixtures/reader.wav`, four lines read by a synthetic voice, and prints for each
- * slide when Seeker's tracker would have shown it and when the model asked for it, by speech or by function
- * call. It reports rather than asserting on the model's judgment. `listen.ts` is the same run as a command, with
- * the variants worth trying:
+ * The listening test plays `fixtures/reader.wav`, four lines read by a synthetic voice, with all of Seeker
+ * listening and changing slides, and prints what the screen would have done and every request for a slide. It
+ * reports rather than asserting on the model's judgment. `listen.ts` is the same run as a command, and with
+ * `--matrix` the set of runs worth making next, which starts with `ask.ts`: a voice asking outright for what the
+ * declared functions do, to see whether a function call is to be had at all.
  *
  *   GEMINI_API_KEY=... node test/live/listen.ts --matrix
+ *   node test/live/listen.ts --matrix --dry --speed 10      the same against a stand-in, without a key
+ *
+ * A free key has five sessions a day. This file uses two or three of them and the set four, so run one or the
+ * other on a given day.
  *
  * These need a direct connection: a proxy that does not pass WebSockets fails the second test with a message
  * that says so (`seeker doctor` checks the same thing without opening a session).

@@ -183,6 +183,31 @@ describe('REST', () => {
     ).resolves.toMatch(/^v1_/);
   });
 
+  it('refuses tool_choice, which the real API does not take in a live session', async () => {
+    // The one documented setting that constrains a model to call a function. Tried on 2026-12-25.
+    const error = (await createInteraction(endpoint(), {
+      model: DUPLEX_1,
+      store: false,
+      generation_config: { tool_choice: 'any' } as never,
+    }).catch((e: unknown) => e)) as LiveApiError;
+    expect(error).toMatchObject({ status: 400, retryable: false });
+    expect(error.message).toContain('generation_config.tool_choice is not supported in live mode.');
+  });
+
+  it('tells a scripted model how much audio has arrived, chunk by chunk', async () => {
+    const id = await createInteraction(endpoint(), { model: DUPLEX_1, store: false });
+    const interaction = server.interactions.get(id)!;
+    const seen: number[] = [];
+    const off = interaction.onAudio((chunks) => seen.push(chunks));
+    const chunk = { event_type: 'input.audio.append', data: Buffer.alloc(3200).toString('base64') };
+    interaction.handle(chunk);
+    interaction.handle(chunk);
+    off();
+    interaction.handle(chunk);
+    expect(seen).toEqual([1, 2]);
+    expect(interaction.audioChunks).toBe(3);
+  });
+
   it('takes create-time input only as a silent seed', async () => {
     await expect(
       createInteraction(endpoint(), {

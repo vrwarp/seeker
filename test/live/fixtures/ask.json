@@ -1,0 +1,26 @@
+{
+  "voice": "flite slt (CMU)",
+  "sampleRate": 16000,
+  "lines": [
+    {
+      "text": "What is the weather in San Francisco right now?",
+      "startMs": 1000,
+      "endMs": 4235
+    },
+    {
+      "text": "And what is the weather in Boston?",
+      "startMs": 4735,
+      "endMs": 6715
+    },
+    {
+      "text": "Please show slide two.",
+      "startMs": 7215,
+      "endMs": 9065
+    },
+    {
+      "text": "Now show slide three.",
+      "startMs": 9565,
+      "endMs": 11415
+    }
+  ]
+}

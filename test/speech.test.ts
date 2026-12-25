@@ -60,14 +60,35 @@ describe('the reader without a speaking ffmpeg', () => {
   });
 });
 
-describe('the recording the live listening test plays', () => {
+describe.each([
+  {
+    name: 'reader',
+    opens: [
+      'Amazing grace',
+      'I once was lost',
+      'Twas grace that taught my heart to fear',
+      'How precious did that',
+    ],
+    pauseMs: 2000,
+  },
+  {
+    name: 'ask',
+    opens: [
+      'What is the weather in San Francisco',
+      'And what is the weather in Boston',
+      'Please show',
+      'Now show',
+    ],
+    pauseMs: 500,
+  },
+])('the recording $name.wav that the live runs play', ({ name, opens, pauseMs }) => {
   it('is 16 kHz mono speech with silence between the lines, at the times its timings say', async () => {
-    const wav = await readFile(new URL('./live/fixtures/reader.wav', import.meta.url));
+    const wav = await readFile(new URL(`./live/fixtures/${name}.wav`, import.meta.url));
     const { lines } = JSON.parse(
-      await readFile(new URL('./live/fixtures/reader.json', import.meta.url), 'utf8'),
+      await readFile(new URL(`./live/fixtures/${name}.json`, import.meta.url), 'utf8'),
     ) as { lines: { text: string; startMs: number; endMs: number }[] };
 
-    // The canonical header the live test skips: PCM, one channel, 16 kHz, 16 bits, then the samples.
+    // The canonical header the live runs skip: PCM, one channel, 16 kHz, 16 bits, then the samples.
     expect(wav.toString('latin1', 0, 4)).toBe('RIFF');
     expect(wav.toString('latin1', 8, 16)).toBe('WAVEfmt ');
     expect([wav.readUInt16LE(20), wav.readUInt16LE(22), wav.readUInt32LE(24), wav.readUInt16LE(34)]).toEqual([
@@ -77,12 +98,9 @@ describe('the recording the live listening test plays', () => {
     const pcm = wav.subarray(44);
     expect(wav.readUInt32LE(40)).toBe(pcm.length);
 
-    expect(lines.map((line) => line.text.split(',')[0])).toEqual([
-      'Amazing grace',
-      'I once was lost',
-      'Twas grace that taught my heart to fear',
-      'How precious did that grace appear',
-    ]);
+    expect(lines).toHaveLength(opens.length);
+    for (const [at, line] of lines.entries())
+      expect(line.text.startsWith(opens[at] ?? '?'), line.text).toBe(true);
     const loudest = (fromMs: number, toMs: number): number => {
       let peak = 0;
       for (let at = Math.round(fromMs * 16) * 2; at < Math.round(toMs * 16) * 2; at += 2) {
@@ -98,7 +116,7 @@ describe('the recording the live listening test plays', () => {
       previousEnd = line.endMs;
     }
     // It ends with the pause after the last line and nothing else.
-    expect(pcm.length / 32).toBeGreaterThanOrEqual(previousEnd + 2000);
+    expect(pcm.length / 32).toBeGreaterThanOrEqual(previousEnd + pauseMs);
     expect(loudest(previousEnd, pcm.length / 32)).toBe(0);
   });
 });

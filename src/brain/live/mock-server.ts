@@ -71,6 +71,7 @@ export class MockInteraction {
   tools: LiveTool[];
   #socket: WebSocket | null = null;
   #listeners = new Set<(event: Record<string, unknown>) => void>();
+  #audioListeners = new Set<(chunks: number) => void>();
   #connectedMs = 0;
   #connectedAt: number | null = null;
   #idleTimer: NodeJS.Timeout | null = null;
@@ -205,6 +206,15 @@ export class MockInteraction {
     }
   }
 
+  /**
+   * Called with the count of audio chunks as each one arrives. A scripted model that keeps time by the audio it
+   * has been sent, not by the clock, stays in step with a recording played faster or slower than life.
+   */
+  onAudio(listener: (chunks: number) => void): () => void {
+    this.#audioListeners.add(listener);
+    return () => this.#audioListeners.delete(listener);
+  }
+
   onClientEvent(listener: (event: Record<string, unknown>) => void): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
@@ -285,6 +295,7 @@ export class MockInteraction {
       this.audioBytes += Buffer.from(data, 'base64').length;
       this.audioChunks += 1;
       this.#armIdle();
+      for (const listener of [...this.#audioListeners]) listener(this.audioChunks);
       return;
     }
     this.received.push(event);
@@ -630,6 +641,12 @@ export class MockLiveServer {
         'invalid_request',
         'Thinking level THINKING_LEVEL_MINIMAL is not supported for this model. Please retry with other thinking level.',
       );
+      return;
+    }
+    if (config['tool_choice'] !== undefined) {
+      // Status and wording as the real API answered on 2026-12-25, whatever the value. The code is assumed to
+      // be the one the two refusals above carried.
+      fail(response, 400, 'invalid_request', 'generation_config.tool_choice is not supported in live mode.');
       return;
     }
     if (body['input'] !== undefined && body['input_mode'] !== 'silent') {
