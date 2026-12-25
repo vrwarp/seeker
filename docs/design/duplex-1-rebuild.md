@@ -1,6 +1,6 @@
 # Seeker on Gemini Live Duplex 1: design
 
-24 December 2026. Describes the rebuild in this repository. Sources for every claim about the model are in
+24 December 2026, with the real runs of 24 and 25 December. Describes the rebuild in this repository. Sources for every claim about the model are in
 [the research report](../research/gemini-live-duplex-1.md); this document says what was built from them, why,
 and what is still unproven.
 
@@ -8,11 +8,12 @@ and what is still unproven.
 
 Seeker was rebuilt in TypeScript around three decisions.
 
-1. **Duplex 1 listens and advises; it does not hold the trigger.** The model hears the room continuously,
-   which is what a service needs, but its function calls are documented as sometimes "delayed or skipped" and
-   Google has reproduced cases where it claimed an action and called nothing. So a slide change can come from
-   the model's function call, from the model saying "slide 4", or from a deterministic tracker fed by the
-   model's transcript of the room, and every one of them passes the same guards.
+1. **Duplex 1 listens; it does not hold the trigger.** The model hears the room continuously, which is what
+   a service needs, and its transcript of the room is accurate and about half a second behind the voice. Its
+   requests are another matter. Its function calls are documented as sometimes "delayed or skipped", and in
+   six real sessions there were none; what it did was say the number of a slide once that slide had been sung.
+   So lyric slides are changed by a deterministic tracker fed by the model's transcript. A function call or a
+   spoken number from the model is a request like any other, and every request passes the same guards.
 2. **The application owns time, state and authority.** What is on screen is read from the presenter, never
    remembered by the model. A person at the desk overrides everything. The service's state is durable (Pi
    Durable), so a crash resumes mid-service.
@@ -21,10 +22,10 @@ Seeker was rebuilt in TypeScript around three decisions.
    microphone or ProPresenter.
 
 The client is verified against Google's documentation, Google's SDK source, Google's SDK itself (connected to
-this repository's stand-in server), and the real API: a first session ran on 24 December 2026, playing a
-28-second reading of four lines to the model ([what it showed](#the-first-real-run)). The protocol worked as
-built. The model never called the function. What is still unproven, above all singing and long sessions, is
-listed under [Not verified](#not-verified), with the procedure to settle it.
+this repository's stand-in server), and the real API: six sessions on 24 and 25 December 2026 played a
+28-second reading of four lines to the model, in different ways ([what they showed](#the-real-runs)). The
+protocol worked as built. The model never called the function. What is still unproven, above all singing and
+long sessions, is listed under [Not verified](#not-verified), with the procedure to settle it.
 
 ## Why a rebuild
 
@@ -129,30 +130,53 @@ carries the slide now on screen.
 
 ### Three paths to a slide
 
-1. **Function call.** `function_call` → proposal → arbiter → `function_result`.
+1. **Function call.** `function_call` → proposal → arbiter → `function_result`. Built, tested against the
+   stand-in, and never yet seen from the real model.
 2. **Spoken cue.** With the default `callout` profile the model is asked to say "slide 4" as it calls the
    tool. Its speech comes back as a transcript (`source: "model"`), and
    [`src/brain/spoken.ts`](../../src/brain/spoken.ts) reads the number: digits or words, across streamed
-   fragments. This exists because of the reproduced bug in which the voice model says it acted and the
-   reasoning model never calls. The voice is never played, so in the room this costs nothing. The `quiet`
-   profile asks for silence and relies on the call alone.
+   fragments, and the call itself when the model says that instead ("show_slide(2)"). This exists because of
+   the reproduced bug in which the voice model says it acted and the reasoning model never calls. The voice is
+   never played, so in the room this costs nothing.
 
    This is a deliberate departure from Google's guide, which says to "verify state changes against actual
    `function_call` events rather than spoken confirmation" and warns of "premature claims of results". Seeker
    does not take the speech as confirmation of anything; it takes it as a second request, subject to the same
    guards as the first, and records which path each slide came by so that the trade can be measured. Words
    are only ever read as the model's when their transcript was announced as the model's.
+
+   The real runs showed what the request is worth for lyrics. The model says the number in the first pause
+   after a slide's words, so it names the slide that has just been sung; where there is no pause it gets as
+   far as "slide" and gives way to the voice. The number is therefore late by a whole slide or missing, and it
+   is kept as what it is: a sign of where the voice has been, which brings the screen back when everything
+   else has lost its place, and is refused when the screen has simply moved on already (`already_sung`,
+   below).
 3. **Tracker.** The transcript of the room (`source: "user"`) feeds
    [`src/core/tracker.ts`](../../src/core/tracker.ts), which scores hypotheses for verbatim text: still on this
-   slide, the next in the arrangement, the section repeating, a jump to another section. When the evidence and
-   its lead over every rival pass thresholds, it proposes the slide itself. It never proposes a slide whose
-   text is paraphrased (sermon points); those are the model's.
+   slide, the next in the arrangement, the section repeating, a jump to another section, a jump to any other
+   slide. When the evidence and its lead over every rival pass thresholds, it proposes the slide itself. It
+   never proposes a slide whose text is paraphrased (sermon points); those are the model's. For lyrics, this
+   is the path that changes the slides.
 
-   It also proposes the planned next slide as the last words of the slide on screen are heard
-   (`engine.advanceAtSlideEnd`, on by default), which is when a person at the desk changes it. Waiting for the
-   opening words of the next slide put it up 1.7 to 1.9 seconds into the line in the first real run; going by
-   the end of the slide before put it up more than two seconds ahead of the line, on the same transcript.
-   Where the singing then goes somewhere else, the words say so and the tracker follows them, as before.
+   - **It leads.** It proposes the planned next slide as the last words of the slide on screen are heard
+     (`engine.advanceAtSlideEnd`, on by default), which is when a person at the desk changes it. Waiting for
+     the opening words of the next slide put it up 1.7 to 1.9 seconds into the line in the first real run;
+     going by the end of the slide before put it up more than two seconds ahead of the line, on the same
+     transcript. A word the transcript loses or adds near the end of a slide is allowed for, when the last
+     two words are exact.
+   - **It follows the words anywhere.** Any slide of the song is somewhere the words can take the screen.
+     The plan's next slide needs four of its opening words; the middle of a section, where nobody plans to
+     go, needs five and a wider lead.
+   - **It believes the plan only while the plan holds.** A slide shown ahead of its words has to be heard
+     before the next one is shown the same way. If it is never sung, or the words go somewhere the plan did
+     not say, the plan has failed. The rest of a section is still shown ahead, because a section is sung
+     through; which section comes next is the plan's word alone, and that waits until a step of the plan into
+     another section has been borne out by the words. A chorus sung again is taken as a repeat of the one just
+     sung, so the plan goes on from where it was: an unplanned repeat costs two late slides, the repeat itself
+     and the section after it.
+   - **It does not argue with what the screen has already acted on.** Only words heard since the screen last
+     changed count as a case for moving. Without that, a person who goes on to the next slide early would be
+     pulled back: the rest of the slide they left, as it is sung, reads as that slide being entered.
 
 A slide requested by two paths changes once: the second request finds the slide already showing.
 
@@ -166,7 +190,8 @@ Everything that wants a slide, including the operator's click in the console and
 | `stale_item`           | the proposal is for an item that has ended                                     |
 | `out_of_range`         | no such slide in this deck                                                     |
 | `noop_already_current` | it is already showing                                                          |
-| `operator_override`    | a person moved a slide within the last `yieldMs`; automatic sources wait       |
+| `operator_override`    | a person moved a slide within the last `yieldMs`, at the desk or through Seeker; automatic sources wait |
+| `already_sung`         | the model named the slide the screen has just left, whose closing words are the last ones heard |
 | `jump_too_large`       | beyond `maxJump`, for items configured as strictly sequential                  |
 | `disarmed`             | Seeker is watching only; recorded as "would have fired"                        |
 | `desk_in_charge`       | the presenter held the slide back because people are driving the screens (ordo) |
@@ -298,7 +323,7 @@ Each piece is tested on its own, then the program as a whole.
 | Piece           | How it is validated                                                                                                         |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Similarity      | against values generated by CPython's `difflib`                                                                              |
-| Guards, tracker | ported test cases from the Python version, plus repeats, jumps, overrides and settle windows                                 |
+| Guards, tracker | ported test cases from the Python version, plus repeats, jumps, overrides and settle windows; the real transcripts; five whole hymns sung through, with and without lost words |
 | Live client     | a stand-in server ([`mock-server.ts`](../../src/brain/live/mock-server.ts)) speaking the documented protocol: pacing, keepalive, reconnect, loss, errors, usage |
 | Stand-in server | **Google's own SDK** (`@google/genai` 3.12.0) creates, connects, streams, receives function calls, reconnects and completes against it; error shapes copied from the real endpoint |
 | Duplex 1 brain  | function calls, spoken cues, results, recreation after loss, usage across interactions                                       |
@@ -311,9 +336,11 @@ Each piece is tested on its own, then the program as a whole.
 | Harness         | the record, a crash and resume from the SQLite store, a fresh start, the copilot with a stand-in model                       |
 | Console         | every route, the security checks, the event stream; the page itself in a real browser when Playwright is present             |
 | Whole program   | `seeker run` with the Duplex 1 brain against the stand-in API: tracker, function call and spoken cue each change a slide     |
+| Live runs       | the runs made against the real API, played on a fast clock to a stand-in that does what the real model did ([`test/listen.test.ts`](../../test/listen.test.ts)): the session, tracker, arbiter and presenter end to end |
 
 `pnpm test:live` runs the same client against the real API. It needs `GEMINI_API_KEY`, is skipped without it,
-and bills a few seconds.
+and bills a few seconds. `node test/live/listen.ts` is one listening run as a command, and with `--dry` the
+same run against the stand-in, without a key.
 
 ### An audit against the sources
 
@@ -336,9 +363,11 @@ stand-in server.
 - **Corrected in the stand-in:** its error bodies now follow the documented shape, except for the two key
   errors, which keep the shape observed on the real endpoint.
 
-### The first real run
+### The real runs
 
-24 December 2026, on the owner's machine, with `pnpm test:live`: one session of silence, then one in which a
+#### 24 December: the first sessions
+
+On the owner's machine, with `pnpm test:live`: one session of silence, then one in which a
 synthetic voice read four lines of Amazing Grace, one line to a slide, with 2.5 seconds between lines.
 
 **The protocol works as built.** The create call, the attachment (`interaction.connected` came first), the
@@ -395,12 +424,6 @@ counterpart here (the SDK says that field "is currently only supported by the Bi
 The listening run now counts every kind of event the server sends, so that a call arriving in some other
 form would show.
 
-Still to run, in the order `--matrix` takes them: the same reading without pauses, which is what singing is
-like; `generation_config.tool_choice: "any"`, which the Interactions API documents for ordinary requests as
-constraining the model to call a function and the Live guide does not mention; the reading with two lines
-swapped, which answers the question above; and the reading without pauses with Google's block for
-interrupting.
-
 **The free tier is five sessions a day.** The sixth create call was refused: "Rate limit exceeded for model
 gemini-live-duplex-1 (limit: 5 requests per day on Free Tier). Please retry in 1h51m45s". Seeker opens one
 session for each item of a service, and one more whenever a session is lost, so a service does not fit in a
@@ -411,19 +434,92 @@ of silence), so its size says nothing about speech, and a session downloads abou
 discards. And no usage report arrived in the first eight seconds; the continuous audio is what keeps the
 stall check quiet.
 
+#### 25 December: four more ways
+
+`node test/live/listen.ts --matrix`: three sessions, and one refused at the door.
+
+| Run                                                              | What the model did                                                                                         | Seeker's tracker, as it was then                                                              |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| The reading without pauses: a quarter of a second between lines  | Said "slide" three times, two or three tenths of a second into each next line, and never reached a number. No call.    | Slide 2 came 1.9 s into its line; slides 3 and 4 as their lines began                         |
+| The same, with Google's block for a model that interrupts        | The same three cut-off "slide"s, then "slide 4" once the reading was over. No call.                        | All three as their lines began                                                                |
+| `generation_config.tool_choice: "any"`                           | Refused at the create call: `400 generation_config.tool_choice is not supported in live mode.`             |                                                                                               |
+| The reading with lines two and three swapped                     | Said "slide 1", "slide 3", "slide 2", "slide 4", each after its line, as on the day before. No call.       | Slide 2 by the plan; slide 3 two seconds into its line; slide 4 by the plan, and no way back  |
+
+What that settles:
+
+- **No function call in six sessions, and no setting left that the API will take.** `tool_choice` is the one
+  documented setting that constrains a model to call a function, and it is refused for live sessions. Every
+  kind of event the server sent was counted this time: `interaction.connected`, `interaction.status_update`,
+  `output.audio.start`, `.append` and `.stop`, `output.transcript.start`, `.delta` and `.stop`,
+  `interaction.completed`. Nothing arrived that Seeker does not read. The usage showed no thinking tokens in
+  any session.
+- **The spoken number needs a pause, and names what has been sung.** Without a pause the model starts and
+  gives way to the voice; Google's block for interrupting changed nothing. With pauses the number comes after
+  the line. As a way to change lyric slides it is late by a slide or absent.
+- **The transcript follows the voice.** The swapped reading came back in the order it was read, word for
+  word. That was the open question of the day before, and it is what the tracker stands on.
+- **In running speech the transcript slips.** "that saved a wretch like me" came back once as "that saved a
+  like me", and "now am found" both times as "now I'm found".
+
+And what it showed wrong in Seeker. Each is fixed, with tests on those transcripts
+([tracker](../../src/core/tracker.test.ts), [engine](../../src/engine/engine.test.ts),
+[the whole run](../../test/listen.test.ts)):
+
+- **A word lost near the end of a slide delayed the change.** With "wretch" missing the end of slide 1 was
+  not recognised, and slide 2 waited for its own opening words: 1.9 seconds late. One word lost or added is
+  now allowed for when the last two are exact. On that transcript slide 2 comes up on "me".
+- **Leaving the plan left the wrong slide up.** Having shown slide 4 by the plan while slide 2 was being
+  read, the tracker could not reach slide 2 at all: the only places it would go were the plan's next slide
+  and the first slide of a section. The whole of that line was read under slide 4. Any slide is now somewhere
+  the words can lead, and once the plan has been wrong the tracker shows ahead only the rest of the section
+  being sung. On that transcript every line now gets its slide, four to six words in, which at the reader's
+  pace is about two seconds. Off the plan, the words are all there is to go by.
+- **The two paths would have fought.** Those runs measured the tracker and the model side by side, not
+  through the arbiter. Through it, the model's number for a slide that has just ended arrives half a second
+  after the tracker has moved on, and would have sent the screen back to the finished slide: once for every
+  slide of every song. The arbiter now refuses it (`already_sung`). The live run has been rebuilt as the whole
+  of Seeker, arbiter and presenter included, so that its report is of the screen and not of two columns.
+- **Found on the way, with a person in mind.** Someone who goes on to the next slide early, while the last
+  line of the old one is still being sung, would have been pulled back by the tracker. And a slide asked for
+  through Seeker's own console did not hold the automatic sources back, as one moved at the desk always did.
+  Both are fixed.
+- **Found by singing whole hymns through the tracker**, which is now a test
+  ([`tracker.songs.test.ts`](../../src/core/tracker.songs.test.ts)). A slide that had just come up lost to any
+  other slide with the same opening line, because most of the last words heard still belonged to the slide
+  before: in "Holy, Holy, Holy", whose first and last verses open alike, the screen went to the wrong verse.
+  The slide on screen is now also judged by the words heard since it came up. And a short slide that came up
+  late, by its own opening words, could not be heard out, so every short slide after it came up late too; the
+  words that brought a slide up now count towards it. Five hymns of different shapes are followed with every
+  slide up before its first word, and in order with up to 8% of the words lost.
+
+What the reports could not show is whether a function call is to be had at all. In all six sessions the
+model overheard lyrics; nobody asked it for anything. [`test/live/ask.ts`](../../test/live/ask.ts) settles
+that: a session set up as in Google's example of function calling on this API (its weather function, its
+one-sentence instruction, `thinking_level: "low"`), with `show_slide` declared beside it, and a voice that
+asks four times outright. Either calls come, and the gap is between overhearing and being asked; or none
+come, and there is nothing in Seeker to fix.
+
+Still to run, as `--matrix` now takes them, which is four of a free key's five sessions: that question; then
+the same with the reasoning model at `high` if no call came, or the swapped reading if one did; then the
+reading as recorded and the reading without pauses, each with all of Seeker changing slides.
+
 ### Not verified
 
 1. **Reconnection and long sessions against the real API.** The drain every connection gets within an hour,
    a dropped network, an interaction the server lets go of: tested against the stand-in only.
-2. **Whether Duplex 1 ever calls the tool** in this role. It did not in the first run. Untried: the `quiet`
-   profile, continuous audio, the interrupting block.
+2. **Whether Duplex 1 ever calls a tool.** It has not, in six sessions of overheard reading: with either
+   profile, with and without pauses, with the interrupting block. `tool_choice` is refused. Untried: asking it
+   outright in the form of Google's own example, and `thinking_level` above `low`. Both are the next run.
 3. **Sung lyrics**: the quality of the room transcript over a band, which the tracker depends on. The first
    run was clear synthetic speech.
 4. **Forty minutes of one-way speech** and the mandatory reconnect inside an hour.
 5. **The silent seed** after a lost interaction: the API accepts it; what the model does with it is unseen.
 6. **ProPresenter's index** with arrangements and disabled slides.
 7. **The cost estimate**, which uses the published prices and the usage the API reports.
-8. **Places where Google's pages disagree with each other or say nothing**, found by the audit:
+8. **The arbiter and the changed tracker against the real API.** The guard against the model's late
+   numbers and the tracker's changes of 25 December have run on the real transcripts, and end to end against
+   a stand-in that does what the real model did. They have not yet run against the model.
+9. **Places where Google's pages disagree with each other or say nothing**, found by the audit:
    `speech_config` against the reference's `structured_speech_config` (Seeker sends neither by default);
    what a bad key answers (documented 401, observed 400 and 403); how the end of an idle session is
    signalled; whether a burst of audio after a reconnect is welcome. `brain.generationConfig` adds or
@@ -437,9 +533,9 @@ With a paid key, in this order; each step is cheap and each can end the experime
 1. Done: `seeker doctor`, then `pnpm test:live`, on a machine with a direct connection. Doctor checks the key
    and, separately, that a WebSocket reaches the live endpoint: a proxy that inspects traffic can pass the
    first and drop the second, which is what stopped this step where Seeker was built.
-2. `node test/live/listen.ts --matrix`: the same reading four ways (as configured; told not to speak; without
-   pauses; without pauses and with the interrupting block), each with the table above. About 25 cents. It
-   says whether the model's own requests are worth having at all.
+2. Done twice: `node test/live/listen.ts --matrix`. The set changes with what the last one found, and is
+   described in the file. Each run is one session: about six cents on a paid key, or one of a free key's five
+   a day. `--dry` plays the same set to a stand-in, to see what a report looks like without spending one.
 3. Record one service: `journal.recordAudio: true`, `presenter.kind: propresenter`, disarmed, beside the
    normal operator. This costs about $10 and produces the only dataset that matters.
 4. `seeker score` that journal: how often and how late each path would have fired against the operator.
@@ -453,8 +549,11 @@ With a paid key, in this order; each step is cheap and each can end the experime
 
 The seam for this is the `Brain` interface. In order of how much is reused:
 
-- **Tracker-led, Duplex 1 as ears.** Already possible: `profile.style: quiet` and rely on the tracker for
-  songs and readings; the operator handles sermon slides.
+- **Tracker-led, Duplex 1 as ears.** This is what the real runs made of the default, for lyrics: the model's
+  requests added nothing and its transcript did the work. For that part of the job any streaming transcriber
+  that returns words within half a second could stand behind the same interface; none has been tried or
+  priced here. What a transcriber cannot do is the sermon, where slides follow meaning and not words, and
+  where Duplex 1 has not been tried at all.
 - **A transcript judge.** A text model reads the room transcript every few seconds and proposes sermon
   slides. The Pi side already has the model plumbing; this is a new `Brain` wrapper around Duplex 1's
   transcript stream.

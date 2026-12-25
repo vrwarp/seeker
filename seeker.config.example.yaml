@@ -57,12 +57,14 @@ engine:
   armed: false
   # After a person moves a slide, Seeker keeps its hands off this long.
   yieldMs: 5000
-  # Let the lyric tracker change slides itself when the words leave no doubt, and how sure that is.
+  # Let the lyric tracker change slides itself when the words leave no doubt. The two numbers say how sure it
+  # must be that the opening words of another slide are being sung.
   trackerAutofire: true
   trackerConfidence: 0.9
   trackerMargin: 0.08
   # Show the planned next slide as the last words of the one on screen are heard, the way a person at the desk
-  # does, rather than a couple of seconds into the next line. Words that go elsewhere still correct it.
+  # does, rather than a couple of seconds into the next line. Words that go elsewhere still correct it, and
+  # after that only the rest of a section is shown early until the plan is seen to hold again.
   advanceAtSlideEnd: true
   # Follow the presenter from deck to deck.
   followPresenter: true

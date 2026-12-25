@@ -8,14 +8,16 @@ Google's full-duplex model, which hears a continuous feed without waiting for si
 [Pi Durable](https://pi.dev/durable), which keeps a service's state on disk so that a crash mid-service
 resumes where it stopped. Every piece is swappable from one configuration file.
 
-> **Status, 24 December 2026.** This is a ground-up rebuild (the earlier Python version is kept in
+> **Status, 25 December 2026.** This is a ground-up rebuild (the earlier Python version is kept in
 > [`legacy/python`](legacy/python)). Every piece has tests, the Duplex 1 client is checked against Google's
 > own SDK and against the real endpoint's error behaviour, and the whole path runs end to end against a
-> stand-in for Google's API. A first session against the real model ran on 24 December 2026: the protocol
-> worked as built, the transcript of the room was accurate and prompt, and the model never called the
-> function ([details](docs/design/duplex-1-rebuild.md#the-first-real-run)). **It has not heard singing, run
-> for longer than a minute, or driven a real ProPresenter**: see
-> [What still needs a real room](#what-still-needs-a-real-room) before trusting it with a service.
+> stand-in for Google's API. Six sessions against the real model, on 24 and 25 December 2026, each a
+> half-minute reading of four lines: the protocol worked as built, the transcript of the room was accurate,
+> prompt and true to the voice, and the model never once called the function
+> ([details](docs/design/duplex-1-rebuild.md#the-real-runs)). For lyrics, then, the model listens and Seeker's
+> own tracker changes the slides. **It has not heard singing, run for longer than a minute, or driven a real
+> ProPresenter**: see [What still needs a real room](#what-still-needs-a-real-room) before trusting it with a
+> service.
 
 ## See it in one minute
 
@@ -48,13 +50,18 @@ console do the rest.
 - **Three ways to a slide change, one gate.** The model can call `show_slide`; it can say "slide 4", which
   Seeker reads from the model's own transcript; and a deterministic tracker follows the words the room is
   heard to sing or read. Duplex 1's function calls are documented as sometimes "delayed or skipped", and in
-  the first real run there were none, so no single path is trusted. All three, and every button, go through
+  six real sessions there were none, so no single path is trusted. All three, and every button, go through
   the same arbiter.
 - **Lyrics change as a person would change them.** The tracker puts up the next slide as the last words of
-  the one on screen are sung, not once the next line is under way, and goes back if the singing does not go
-  where the plan said.
+  the one on screen are sung, not once the next line is under way. It allows for a word the transcript drops
+  and follows the singing to any slide of the song when it leaves the plan. Once the plan has been wrong it
+  shows ahead only the rest of the section being sung, until the plan holds again; a chorus nobody planned
+  costs two late slides.
+- **The model's number is a late one.** Duplex 1 says a slide's number once the slide has been sung. Seeker
+  has usually moved on by then, so a number for the slide just left is not allowed to send the screen back.
 - **The person wins.** Seeker keeps reading the slide that is really on screen. A change it did not ask for
-  is the operator: Seeker re-anchors there and keeps its hands off for a few seconds.
+  is the operator: Seeker re-anchors there and keeps its hands off for a few seconds. A slide asked for from
+  Seeker's own console counts the same, and someone who goes on to the next slide early is not pulled back.
 - **Watching only, until armed.** Disarmed, Seeker changes nothing and records what it would have done.
   Afterwards `seeker score` compares that with what the operator did.
 - **Words, not only numbers.** Slides are asked for by number, so each time a slide comes up Seeker compares
@@ -187,11 +194,12 @@ From Google's documentation on 2026-12-24; details and sources in the
 
 These could not be established without a key and a sanctuary, and decide whether Duplex 1 is fit for this:
 
-1. **Does it call the tool unprompted, and how late?** In three real sessions it never did. It said the
-   slide numbers, about five seconds after each line began; told not to speak, it said "show_slide(2)"
-   instead of calling it. Seeker reads both, and its tracker, on the model's transcript of the same audio,
-   had each slide up before its line. Whether the model does better without pauses to speak in is one
-   command: `node test/live/listen.ts --matrix`.
+1. **Can it be made to call the tool at all?** In six real sessions it never did. It said the slide
+   numbers, each one after its slide had been read; told not to speak, it said "show_slide(2)" instead of
+   calling it; read to without pauses, it got as far as "slide" and stopped. The one setting that forces a
+   call is refused for live sessions. Seeker's tracker, on the model's transcript of the same audio, had each
+   slide up before or as its line began. What is left to try is asking the model outright, as Google's own
+   example does, and that is the first of the next runs: `node test/live/listen.ts --matrix`.
 2. **Does it follow sung lyrics** over a band? No public report covers music at all, and the first run was
    clear speech.
 3. **Does it stay useful for 40 minutes** of one-way speech, and across the reconnect every connection needs
@@ -205,10 +213,26 @@ The way to find out is built in: run a service disarmed beside your operator wit
 then `seeker score` the journal, change the prompt profile or the brain, and replay the recording.
 
 `GEMINI_API_KEY=... pnpm test:live` checks the protocol against the real API and plays the model a
-28-second reading of four lines. `GEMINI_API_KEY=... node test/live/listen.ts` is the listening part alone,
-as a table: for each slide, when the tracker would have shown it, when the model said its number and when it
-called the function. A run is about six cents on a paid key, or one of a free key's five sessions a day;
-`--matrix` does four.
+28-second reading of four lines. The two commands below are that listening run by itself, and the set of runs
+the last ones called for. The report says, for each line, when its slide came up and what brought it up, then
+lists every request for a slide with what was done about it, what the model said, and every kind of event the
+server sent.
+
+```bash
+GEMINI_API_KEY=your-key node test/live/listen.ts
+```
+
+```bash
+GEMINI_API_KEY=your-key node test/live/listen.ts --matrix
+```
+
+A run is about six cents on a paid key, or one of a free key's five sessions a day; `--matrix` is four.
+Without a key, `--dry` plays the same runs to a stand-in that does what the real model did, to see a report
+before spending a session on one:
+
+```bash
+node test/live/listen.ts --matrix --dry --speed 10
+```
 
 ## Development
 
@@ -227,6 +251,9 @@ pnpm test
 Seeker runs its TypeScript directly with Node's type stripping; there is no build step. Tests sit beside the
 code (`src/**/*.test.ts`); whole-program tests are in [`test`](test). The stand-in for Google's API is
 [`src/brain/live/mock-server.ts`](src/brain/live/mock-server.ts), and its test connects Google's own SDK to it.
+[`test/listen.test.ts`](test/listen.test.ts) plays the runs made against the real API to that stand-in, set to
+behave as the real model did, so the session, tracker, arbiter and presenter are tested together against what
+the model does and not what its guide says.
 
 ## Documents
 
