@@ -92,3 +92,13 @@ def test_a_slide_first_read_while_fading_in_is_still_the_same_slide():
     shown[1].lines, shown[1].reads = faded, [faded, good, good]
     [song] = songs_in(clean(shown))
     assert [s.slide for s in song.operator] == [0, 1, 2, 1, None]
+
+
+def test_a_shape_in_the_picture_read_as_one_letter_is_not_a_slide():
+    # A box behind the words of the selftest was read as "口" on GitHub's machines, and became the first slide.
+    parts = service((3, "口"), (12, ""), (9, VERSE), (9, CHORUS), (9, f"{BRIDGE}\nD"))
+    [song] = songs_in(clean(parts))
+    assert song.slides == [VERSE, CHORUS, BRIDGE]
+    assert (song.start_ms, song.operator[0]) == (15_000, Show(15_000, 0))
+    [chinese] = songs_in(clean(service((9, "奇异恩典"), (9, "何等甘甜"), (9, "我罪已得赦免"))))
+    assert len(chinese.slides) == 3

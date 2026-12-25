@@ -37,6 +37,7 @@ class Song:
 
 def clean(readings: list[Reading]) -> list[Reading]:
     """Without credits, without what never changes (a logo, a web address), and with lost spaces put back."""
+    readings = [Reading(r.start_ms, r.end_ms, _legible(r.lines), [_legible(lines) for lines in r.reads]) for r in readings]
     placed: Counter[tuple[str, int]] = Counter()
     for reading in readings:
         for key in {_spot(line) for line in reading.lines}:
@@ -74,6 +75,11 @@ def clean(readings: list[Reading]) -> list[Reading]:
         if reading.lines:
             reading.lines = _vote(reading.reads)
     return out
+
+
+def _legible(lines: list[Line]) -> list[Line]:
+    """Without lines of a single letter: those are shapes in the picture, such as a box read as 口."""
+    return [line for line in lines if len(re.findall(r"\w", line.text)) > 1]
 
 
 def _vote(reads: list[list[Line]]) -> list[Line]:
