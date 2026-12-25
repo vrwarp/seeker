@@ -252,7 +252,8 @@ pnpm test
 ```
 
 Seeker runs its TypeScript directly with Node's type stripping; there is no build step. Tests sit beside the
-code (`src/**/*.test.ts`); whole-program tests are in [`test`](test). The stand-in for Google's API is
+code (`src/**/*.test.ts`); whole-program tests are in [`test`](test). Those named `e2e` that need a browser use Playwright if there is one on
+the machine and are skipped if not; `SEEKER_BROWSER_TESTS=1` makes that a failure, as in CI. The stand-in for Google's API is
 [`src/brain/live/mock-server.ts`](src/brain/live/mock-server.ts), and its test connects Google's own SDK to it.
 [`test/listen.test.ts`](test/listen.test.ts) plays the runs made against the real API to that stand-in, set to
 behave as the real model did, so the session, tracker, arbiter and presenter are tested together against what

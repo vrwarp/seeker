@@ -174,3 +174,15 @@ cd golden && uv pip install -e '.[dev,selftest]' && .venv/bin/ruff check . && .v
 
 `.venv/bin/seeker-golden selftest` makes a four-minute service with every kind of operator mistake in it, takes it
 through all of the above and compares the result with the truth. It needs `espeak-ng` and takes about five minutes.
+
+The tests need `ffmpeg`. They take a half-minute video through all of `ingest`, reading its words for real, with
+stand-ins for the models that hear (`tests/service.py`).
+
+On GitHub, `ci.yml` runs them for every push. `golden-pipeline.yml` runs the selftest with the real models when a
+part of the pipeline changes, then replays and scores the result with `seeker golden` and checks that the
+operator's planted mistakes are what the measures say. To do the same here:
+
+```bash
+golden/.venv/bin/seeker-golden selftest --keep /tmp/selftest
+SEEKER_GOLDEN_SELFTEST=/tmp/selftest pnpm vitest run test/golden.e2e.test.ts
+```

@@ -42,10 +42,20 @@ jobs:
       - name: Type check
         run: pnpm typecheck
 
+      # Not a dependency of the project: only the browser tests (test/*.e2e.test.ts) use it.
+      - name: Install a browser
+        run: |
+          npm install --global playwright@1.63.0
+          playwright install --with-deps chromium
+          echo "NODE_PATH=$(npm root --global)" >> "$GITHUB_ENV"
+
       # Tests that talk to the real Gemini API (test/live) are not part of this: they need a key and bill
       # session time. Run them by hand with `pnpm test:live`.
       - name: Test
         run: pnpm test
+        env:
+          # Without this, tests that find no browser skip themselves.
+          SEEKER_BROWSER_TESTS: '1'
 
   golden:
     name: golden set extraction (python 3.12)
@@ -63,13 +73,17 @@ jobs:
           cache: pip
           cache-dependency-path: golden/pyproject.toml
 
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
       - name: Install
         run: pip install -e ".[dev]"
 
       - name: Lint and format
         run: ruff check . && ruff format --check .
 
-      # The models are not fetched here: `seeker-golden selftest` runs the whole pipeline, by hand.
+      # One short video goes through `ingest` with stand-ins for the models that hear. golden-pipeline.yml has
+      # the real ones.
       - name: Test
         run: pytest -q
 
