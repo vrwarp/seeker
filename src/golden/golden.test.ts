@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -200,6 +200,130 @@ describe('a replay', () => {
     const [song] = await loadSongs(root);
     expect(itemOf(song!).arrangement).toBeUndefined();
     expect(itemOf(song!, { arrangement: true }).arrangement).toEqual(['Part 1', 'Part 1', 'Part 2']);
+  });
+});
+
+describe('a comparison', () => {
+  const rows = () => lines.join('\n').split('\n');
+
+  it('puts every combination asked for in one table, and saves nothing', async () => {
+    await addSong('one', 'tuning');
+    await run('replay', '--ears', 'perfect', '--name', 'first');
+    const runs = await readdir(join(root, 'runs'));
+    lines.length = 0;
+    expect(await run('compare', '--ears', 'perfect,first')).toBe(0);
+    expect(rows().filter((row) => /tracker +at-slide-end/.test(row))).toHaveLength(2);
+    expect(rows().find((row) => row.includes('operator'))).toContain('33% of 3');
+    expect(await readdir(join(root, 'runs'))).toEqual(runs);
+  });
+
+  it('gives what replay and score give for the same ears', async () => {
+    await addSong('one', 'tuning');
+    await run('replay', '--ears', 'perfect');
+    lines.length = 0;
+    await run('score', 'perfect', '--json');
+    const { totals } = JSON.parse(lines.join('\n'));
+    lines.length = 0;
+    await run('compare', '--json');
+    const compared = JSON.parse(lines.join('\n'));
+    expect(compared.rows.map((row: { ears: string }) => row.ears)).toEqual(['operator', 'perfect']);
+    expect(compared.rows.map((row: { totals: unknown }) => row.totals)).toEqual(
+      totals.map((column: { totals: unknown }) => column.totals),
+    );
+    expect(compared.rows[1]).toMatchObject({
+      follower: 'tracker',
+      timekeeper: 'at-slide-end',
+      shortPauses: { changes: 1, late: 0, never: 0 },
+    });
+  });
+
+  it('keeps to the tuning set unless the golden one is named', async () => {
+    await addSong('one', 'golden');
+    expect(await run('compare')).toBe(2);
+    expect(errors.join()).toContain('no usable songs');
+    expect(await run('compare', '--set', 'golden')).toBe(0);
+  });
+
+  it('never listens to a model: live is only ever the name of a run', async () => {
+    await addSong('one', 'tuning');
+    expect(await run('compare', '--ears', 'live')).toBe(2);
+    expect(errors.join()).toContain('never listens');
+    await run('replay', '--ears', 'perfect', '--name', 'live');
+    expect(await run('compare', '--ears', 'live')).toBe(0);
+  });
+
+  it('measures only songs that every run has heard', async () => {
+    await addSong('one', 'tuning');
+    await run('replay', '--ears', 'perfect', '--name', 'first');
+    await addSong('two', 'tuning');
+    lines.length = 0;
+    expect(await run('compare', '--ears', 'perfect,first', '--json')).toBe(0);
+    const { rows: compared } = JSON.parse(lines.join('\n'));
+    expect(compared.map((row: { totals: { songs: number } }) => row.totals.songs)).toEqual([1, 1, 1]);
+    expect(errors.join()).toContain('two/grace');
+  });
+
+  it('names what there is when asked for what there is not', async () => {
+    await addSong('one', 'tuning');
+    expect(await run('compare', '--follower', 'crystal-ball')).toBe(2);
+    expect(errors.join()).toContain('there is no follower "crystal-ball"; there is tracker');
+    expect(await run('compare', '--timekeeper', 'metronome')).toBe(2);
+    expect(errors.join()).toContain('there is no timekeeper "metronome"; there is at-slide-end');
+    expect(await run('compare', '--ears', 'nobody')).toBe(2);
+    expect(errors.join()).toContain('there is no run "nobody"');
+  });
+
+  it('can damage what is heard, the same way every time, and says so', async () => {
+    await addSong('one', 'tuning');
+    const twice = [];
+    for (let time = 0; time < 2; time += 1) {
+      lines.length = 0;
+      expect(await run('compare', '--drop', '30', '--garble', '30', '--jitter', '200', '--seeds', '3')).toBe(
+        0,
+      );
+      twice.push(lines.join('\n'));
+    }
+    expect(twice[0]).toBe(twice[1]);
+    expect(twice[0]).toContain('30% of words dropped, 30% of words garbled');
+    expect(twice[0]).toContain('3 times');
+    lines.length = 0;
+    await run('compare', '--drop', '100', '--json');
+    // Nothing heard: the first slide stays up, and both changes are missed each of the four times.
+    expect(JSON.parse(lines.join('\n')).rows[1].totals).toMatchObject({ songs: 4, changes: 8, never: 8 });
+  });
+
+  it('has a name for each thing that goes wrong in services', async () => {
+    await addSong('one', 'tuning');
+    const all = ['--case', 'clean,lyrics,order,missing', '--seeds', '2'];
+    expect(await run('compare', ...all)).toBe(2); // an order has to be given before it can be wrong
+    expect(await run('compare', ...all, '--arrangement')).toBe(0);
+    const first = rows().map((row) => row.split(/ {2,}/)[0]);
+    expect(first.slice(0, 6)).toEqual(['case', 'as it was', 'clean', 'lyrics', 'order', 'missing']);
+    expect(first).toContain('words on no slide');
+    expect(await run('compare', '--case', 'flood')).toBe(2);
+    expect(errors.join()).toContain('there is clean, lyrics, order, missing');
+  });
+
+  it('takes a stanza off the slides and not out of the singing, and does not call it late', async () => {
+    await addSong('one', 'tuning', { sung: [sing(0, 0), sing(1, 7000), sing(2, 14_000), sing(0, 21_000)] });
+    expect(await run('compare', '--case', 'missing', '--arrangement', '--seeds', '1', '--json')).toBe(0);
+    const row = JSON.parse(lines.join('\n')).rows[1];
+    // Part 2 is the only one that can be missing. Slide 1 and slide 0 again are what is left to change to.
+    expect(row.totals).toMatchObject({ changes: 2, offSlide: { count: 1 } });
+    expect(row.missingWords).toEqual([
+      expect.objectContaining({ startMs: 14_000, returns: true, backMs: expect.any(Number) }),
+    ]);
+  });
+
+  it('refuses damage that makes no sense', async () => {
+    await addSong('one', 'tuning');
+    expect(await run('compare', '--drop', '130')).toBe(2);
+    expect(await run('compare', '--jitter', 'much')).toBe(2);
+    expect(await run('compare', '--seeds', '0', '--drop', '1')).toBe(2);
+    errors.length = 0;
+    expect(await run('compare', '--plan-mistakes', '1')).toBe(2);
+    expect(errors.join()).toContain('--arrangement');
+    expect(await run('compare', '--plan-mistakes', '1', '--arrangement')).toBe(0);
   });
 });
 

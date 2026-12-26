@@ -1,6 +1,7 @@
 /** The measures as text: one column for each screen measured, so that Seeker stands beside the operator. */
 
-import type { Totals } from './measure.ts';
+import type { ComparedRow } from './compare.ts';
+import { percentile, type Totals } from './measure.ts';
 
 export function formatTotals(columns: readonly { name: string; totals: Totals }[]): string {
   const of = (part: number, whole: number) =>
@@ -32,10 +33,76 @@ export function formatTotals(columns: readonly { name: string; totals: Totals }[
     ['', ...columns.map((column) => column.name)],
     ...rows.map(([label, value]) => [label, ...columns.map((column) => value(column.totals))]),
   ];
+  return aligned(cells, 1);
+}
+
+/** One line for each combination, for telling at a glance which works best. */
+export function formatComparison(rows: readonly ComparedRow[]): string {
+  const missed = ({ late, never, changes }: { late: number; never: number; changes: number }) =>
+    changes === 0 ? 'n/a' : `${Math.round((100 * (late + never)) / changes)}% of ${changes}`;
+  const columns: [string, (row: ComparedRow) => string][] = [
+    ['case', (row) => row.case],
+    ['ears', (row) => row.ears],
+    ['follower', (row) => row.follower ?? ''],
+    ['timekeeper', (row) => row.timekeeper ?? ''],
+    ['late or never', ({ totals }) => missed(totals)],
+    ['after short pauses', (row) => missed(row.shortPauses)],
+    ['median lead', ({ totals }) => signed(totals.medianLeadMs)],
+    ['wrong a song', ({ totals }) => (totals.wrongSlides / Math.max(1, totals.songs)).toFixed(1)],
+    ['wrong time', ({ totals }) => share(totals.time.wrongMs, totals)],
+    ['recovery', ({ totals }) => seconds(totals.medianRecoveryMs)],
+    ['worst tenth', ({ totals }) => seconds(totals.worstTenthRecoveryMs)],
+    ['never recovered', ({ totals }) => `${totals.neverRecovered} of ${totals.losses}`],
+  ];
+  return aligned([columns.map(([name]) => name), ...rows.map((row) => columns.map(([, of]) => of(row)))], 4);
+}
+
+/** What the screen did while words were sung that are on no slide. Empty when there were none anywhere. */
+export function formatMissingWords(rows: readonly ComparedRow[]): string {
+  const some = rows.filter((row) => row.missingWords.length > 0);
+  if (some.length === 0) return '';
+  const back = (row: ComparedRow, q: number) =>
+    seconds(
+      percentile(
+        row.missingWords.flatMap(({ backMs }) => (backMs === null ? [] : [backMs])),
+        q,
+      ),
+    );
+  const columns: [string, (row: ComparedRow) => string][] = [
+    ['words on no slide', (row) => row.case],
+    ['ears', (row) => row.ears],
+    ['follower', (row) => row.follower ?? ''],
+    ['timekeeper', (row) => row.timekeeper ?? ''],
+    ['stretches', (row) => String(row.missingWords.length)],
+    [
+      'slide changes in each',
+      ({ missingWords }) =>
+        (missingWords.reduce((sum, { changes }) => sum + changes, 0) / missingWords.length).toFixed(1),
+    ],
+    [
+      'kept still',
+      ({ missingWords }) =>
+        `${missingWords.filter(({ changes }) => changes === 0).length} of ${missingWords.length}`,
+    ],
+    ['right slide after', (row) => back(row, 0.5)],
+    ['worst tenth', (row) => back(row, 0.9)],
+    [
+      'never',
+      ({ missingWords }) => {
+        const returns = missingWords.filter((stretch) => stretch.returns);
+        return `${returns.filter(({ backMs }) => backMs === null).length} of ${returns.length}`;
+      },
+    ],
+  ];
+  return aligned([columns.map(([name]) => name), ...some.map((row) => columns.map(([, of]) => of(row)))], 4);
+}
+
+/** Columns lined up: the first `names` of them on the left, figures on the right. */
+function aligned(cells: readonly string[][], names: number): string {
   const widths = cells[0]!.map((_, at) => Math.max(...cells.map((row) => row[at]!.length)));
   return cells
     .map((row) =>
-      row.map((cell, at) => (at === 0 ? cell.padEnd(widths[at]!) : cell.padStart(widths[at]!))).join('   '),
+      row.map((cell, at) => (at < names ? cell.padEnd(widths[at]!) : cell.padStart(widths[at]!))).join('   '),
     )
     .map((line) => line.trimEnd())
     .join('\n');
