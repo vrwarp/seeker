@@ -42,9 +42,12 @@ class NotingFollower implements Follower {
   readonly heard: HeardWords[] = [];
   readonly moves: { index: number; by: ProposalSource | null; at: number }[] = [];
   shown: number | null = null;
+  /** Which of the times words are heard are off script, from 0. */
+  offScript: number[] = [];
   hear(words: HeardWords): FollowerReport {
     this.heard.push(words);
     return {
+      state: this.offScript.includes(this.heard.length - 1) ? 'off_script' : 'in_item',
       at: words.heardAt,
       shown: this.shown,
       places: [],
@@ -257,6 +260,24 @@ describe('a switch planned ahead', () => {
     };
     await r.play(1000);
     expect(r.fired()).toEqual([[700, 1, 'tracker']]);
+  });
+});
+
+describe('while the room is off script', () => {
+  it('drops the switch that was planned, and makes none whatever the timekeeper says', async () => {
+    const r = await rig({ heardAt: [0, 200, 300], answers: [show(1, 700), show(1, 700), show(2, 0)] });
+    r.follower.offScript = [1, 2];
+    await r.play(1500);
+    expect(r.decided()).toEqual([]);
+    expect(r.timekeeper.asked).toBe(3); // it still hears about it, to keep its own books
+    expect(eventsOf(r.events, 'tracker').map((event) => event.offScript)).toEqual([undefined, true, true]);
+  });
+
+  it('goes on as before once the song does', async () => {
+    const r = await rig({ heardAt: [0, 200, 400], answers: [show(1, 700), null, show(1, 900)] });
+    r.follower.offScript = [1];
+    await r.play(1500);
+    expect(r.fired()).toEqual([[900, 1, 'tracker']]);
   });
 });
 

@@ -339,15 +339,28 @@ export interface Place {
   next: NextSlide[];
 }
 
+/**
+ * Whether the words heard belong to the item at all.
+ *
+ * `off_script`: they do not, and the follower knows it: a prayer before the first line, a word of encouragement
+ * between two. That is not the same as being unsure which slide is sung, which is `in_item` with places of
+ * little weight. While it lasts nothing is switched, and what was planned is dropped.
+ */
+export type ItemState = 'in_item' | 'off_script';
+
 /** What a follower makes of everything heard so far. */
 export interface FollowerReport {
+  state: ItemState;
   /** When the words that led to it were heard. */
   at: number;
   /** When the last of them was sung, if known. */
   sungAt?: number;
   /** The slide on screen, as the follower was last told, or its first one when it was not told yet. */
   shown: number | null;
-  /** Where the singing seems to be, likeliest first. More than one when it could be either; may be empty. */
+  /**
+   * Where the singing seems to be, likeliest first. More than one when it could be either; may be empty. Off script,
+   * where it was left.
+   */
   places: Place[];
   /** The follower's reasoning, for the `tracker` line of the journal and the console. */
   journal: { hypotheses: HypothesisView[]; nearBoundary: boolean };
@@ -429,6 +442,8 @@ export interface Timekeeper {
    *
    * What is planned is only a wish. When its time comes it goes through the arbiter like every other request, and
    * the engine drops it when the slide changes in any other way first.
+   *
+   * A report that is `off_script` must be answered with null. The engine holds to that whatever the answer.
    */
   decide(report: FollowerReport, now: number): PlannedSwitch | null;
   /** The slide on screen changed. What was planned is already dropped; this is for whatever else it keeps. */
@@ -469,7 +484,8 @@ export type SeekerEventBody =
       streamId: string;
       sung?: SoundSpan;
     }
-  | { type: 'tracker'; hypotheses: HypothesisView[]; nearBoundary: boolean }
+  /** `offScript` is only there when the follower says the words are not the item's. */
+  | { type: 'tracker'; hypotheses: HypothesisView[]; nearBoundary: boolean; offScript?: true }
   | { type: 'proposal'; proposal: Proposal }
   | { type: 'decision'; decision: Decision }
   | { type: 'presenter.observed'; index: number | null; deck?: DeckRef }

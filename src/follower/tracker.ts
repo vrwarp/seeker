@@ -8,7 +8,7 @@
  * What it cannot say is left out rather than guessed. It knows which slide is being sung, not which word, so
  * `word` is only given at the end of a slide, and only when the tracker holds that the end counts (it has rules
  * for when it does not: see `atSlideEnd`). A timekeeper that needs the word at every moment needs another
- * follower.
+ * follower. Nor does it know when the room is off script: a prayer is to it a song it hears badly.
  */
 
 import { tokens } from '../core/similarity.ts';
@@ -91,6 +91,7 @@ export class TrackerFollower implements Follower {
     }
 
     return {
+      state: 'in_item',
       at: heard.heardAt,
       ...(heard.sung ? { sungAt: heard.sung.endAt } : {}),
       shown,

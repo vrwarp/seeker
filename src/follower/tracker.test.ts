@@ -98,6 +98,11 @@ describe('at the end of a slide', () => {
     expect(timekeeper().decide(guess, 0)).toBeNull();
   });
 
+  it('does nothing while the room is off script, however sure the place', () => {
+    expect(timekeeper().decide({ ...over(), state: 'off_script' }, 0)).toBeNull();
+    expect(timekeeper().decide({ ...elsewhere(), state: 'off_script' }, 0)).toBeNull();
+  });
+
   it('goes where the words are only when they are sure enough and clear of the rest', () => {
     expect(timekeeper().decide(elsewhere(), 50)).toMatchObject({ index: 2, at: 50 });
     expect(timekeeper({ margin: 0.99 }).decide(elsewhere(), 0)).toBeNull();

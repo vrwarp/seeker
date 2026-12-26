@@ -26,6 +26,7 @@ export class AtSlideEndTimekeeper implements Timekeeper {
   }
 
   decide(report: FollowerReport, now: number): PlannedSwitch | null {
+    if (report.state === 'off_script') return null;
     const { confidence, margin, showAhead } = this.#settings;
     // Words of another slide are the stronger sign. Without them, the last words of this slide call for the
     // planned next one.

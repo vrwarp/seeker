@@ -618,11 +618,12 @@ export class Engine {
         score: round(hypothesis.score),
       })),
       nearBoundary: report.journal.nearBoundary,
+      ...(report.state === 'off_script' ? { offScript: true } : {}),
     });
     if (!this.#policy.trackerAutofire) return;
     const wanted = following.timekeeper.decide(report, now);
     this.#cancelPlanned(following); // the answer takes the place of whatever was planned before
-    if (!wanted) return;
+    if (!wanted || report.state === 'off_script') return;
     if (wanted.at > now) void this.#keepTime(following, wanted);
     else this.#switchNow(following, wanted);
   }
