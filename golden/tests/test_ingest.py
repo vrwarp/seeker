@@ -131,3 +131,16 @@ def test_the_command_carries_on_after_a_bad_file(video, home, tools, tmp_path, m
     assert code == 1
     assert "broken.mp4" in said.err and "cannot be read" in said.err
     assert "1 songs" in said.out and "done in" in said.out
+
+
+def test_voices_taken_out_another_way_are_not_kept(video, home, tools, monkeypatch):
+    separated = tools.separated
+    monkeypatch.setattr(service.Tools, "separator", "a better one")
+    again(video, home, tools)
+    assert tools.separated == separated + 1
+
+
+def test_what_was_heard_is_kept_to_look_at(extracted):
+    heard = load(only_song(extracted) / "heard.json")
+    assert "Amazing grace" in " ".join(h["text"] for h in heard)
+    assert all(h["startMs"] < h["endMs"] for h in heard)

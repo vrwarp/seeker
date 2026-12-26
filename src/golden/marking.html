@@ -27,7 +27,7 @@
   <p>
     Press <kbd>Space</kbd> as the first word of the outlined slide is sung, or click whichever slide it is.
     <kbd>N</kbd> marks words that are on no slide. <kbd>K</kbd> plays and pauses, <kbd>J</kbd> goes back three seconds.
-    Then check each mark with ▶ and move it. <strong id="state" role="status"></strong>
+    Then check each mark with ▶ and move it: it plays again from where it is now. <strong id="state" role="status"></strong>
   </p>
 </header>
 <main>
@@ -60,6 +60,7 @@
     made.onclick = () => { act(); made.blur(); };
     return made;
   };
+  const playFrom = (ms) => { audio.currentTime = ms / 1000; audio.play(); };
   const add = (slide) => {
     marks.push({ t: Math.round(audio.currentTime * 1000), slide });
     if (slide !== null) next = (slide + 1) % song.slides.length;
@@ -85,10 +86,10 @@
         when.textContent = clock(mark.t);
         const what = document.createElement('span');
         what.textContent = mark.slide === null ? 'on no slide' : `${mark.slide + 1}  ${song.slides[mark.slide].text}`;
-        const move = (ms) => () => { mark.t = Math.max(0, mark.t + ms); changed(); };
+        const move = (ms) => () => { mark.t = Math.max(0, mark.t + ms); changed(); playFrom(mark.t); };
         row.append(
           // From the mark itself: if the start of the word is missing, the mark is late.
-          button('▶', 'Play from this mark', () => { audio.currentTime = mark.t / 1000; audio.play(); }),
+          button('▶', 'Play from this mark', () => playFrom(mark.t)),
           when, what,
           button('−50', '50 ms earlier', move(-50)),
           button('+50', '50 ms later', move(50)),

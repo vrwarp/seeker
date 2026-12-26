@@ -55,7 +55,9 @@ class TextReader:
     def __init__(self, threads: int, min_score: float = 0.6):
         from rapidocr_onnxruntime import RapidOCR
 
-        self._ocr = RapidOCR(intra_op_num_threads=threads)
+        # By itself it enlarges every picture until the short side is 736. A strip would become many times larger than
+        # its letters need, which takes five times as long and reads no better.
+        self._ocr = RapidOCR(intra_op_num_threads=threads, det_limit_side_len=64, det_limit_type="min")
         self._min_score = min_score
         self.count = 0
 
@@ -254,8 +256,11 @@ def find_region(pictures: Iterable[np.ndarray], read: Reader) -> tuple[tuple[flo
     boxes = []
     for image in pictures:
         height, width = image.shape[:2]
-        for line in read(image[height // 2 :]):
-            l, t, r, b = line.box
+        # The letters of a small picture are too small to find surely.
+        times = max(1, round(720 / height))
+        half = image[height // 2 :]
+        for line in read(cv2.resize(half, None, fx=times, fy=times, interpolation=cv2.INTER_CUBIC) if times > 1 else half):
+            l, t, r, b = (v / times for v in line.box)
             boxes.append((l / width, 0.5 + t / height, r / width, 0.5 + b / height, b - t))
     if len(boxes) < 4:
         return None

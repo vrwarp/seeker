@@ -5,10 +5,12 @@ their words were sung. `seeker golden` then measures the operators and Seeker by
 
 Only songs for now. Sermons are recognised and left out.
 
-> **What has and has not been checked.** The whole path has been run on a made-up service, with a synthetic
-> singer and a generated band, where the truth is known (`seeker-golden selftest`). It has **not** been run on a real
-> service or on real singing. How well real singing is timed is for the [first service](#the-first-service) to
-> show, before anything is run in bulk.
+> **What has and has not been checked.** The whole path has been run on a made-up service, with a synthetic singer and
+> a generated band, where the truth is known (`seeker-golden selftest`), and on **one real service**, a 69-minute video in
+> 360p. There it found the five songs by itself, and in 161 of the 167 times a slide was up for a second or more, it
+> heard the start of that slide's words from 4 seconds before it came up to a second after it went. That says the right
+> words are found in about the right place. It does **not** say how exact the timing is, which only marks made by ear
+> can: see [the first service](#the-first-service). The settings were made on that same service, so expect other services to do less well.
 
 ## Install
 
@@ -18,8 +20,11 @@ Needs Python 3.11 or newer, ffmpeg, and Seeker's own `pnpm install`.
 cd golden && uv venv && uv pip install -e . && cd ..
 ```
 
-The models (about 390 MB) are fetched on first use into `~/.cache/seeker-golden` and checked against known checksums.
-Nothing else leaves the computer: there is no service to pay and no key.
+The models are fetched on first use into `~/.cache/seeker-golden` and checked against known checksums: about 6.3 GB on
+a Mac with Apple silicon, 5.4 GB elsewhere. Extraction is done on this computer: there is no service to pay and no key.
+
+It is made for a Mac with Apple silicon and 16 GB of memory or more. Elsewhere it runs on the processor, much slower,
+and the voices are taken out of the mix by an older and less good model.
 
 ## The first service
 
@@ -33,7 +38,8 @@ Do one service and mark a few songs by hand before doing many.
 
 2. Look at `golden-data/2026-11-02/songs.yaml`: the stretches with words on screen, which were taken for songs, and
    where each begins and ends. Correct it and run the same command again; steps already done are kept. Two songs
-   with no gap between them come out as one, and need splitting here.
+   with less than 12 seconds without words between them come out as one, and need splitting here; a song whose
+   instrumental is longer, with none of its earlier slides after it, comes out as two.
 
 3. See what can be trusted, and mark three or four songs, different in tempo and band:
 
@@ -65,11 +71,10 @@ Do one service and mark a few songs by hand before doing many.
 golden/.venv/bin/seeker-golden ingest videos/tuning/*.mp4 --set tuning
 ```
 
-One bad file does not stop the others. The only cost is computer time. On 4 ordinary processor cores
-and no graphics card, taking out the voices took 0.4 of a song's length and timing the words 0.15; reading the lower third
-depends on how busy the picture is. For a 75-minute service with half an hour of songs, expect something like half an
-hour to 40 minutes, a few GB of memory and 120 MB on disk. That is an estimate from a four-minute video; `service.json` records where the
-time really went.
+One bad file does not stop the others. The only cost is computer time; `service.json` records where it went. A
+69-minute service with 26 minutes of songs took 17 minutes on a Mac with an M4: 10 to take out the voices, 4 to read the
+lower third, 3 to hear and time the words. It is a few GB of memory there; the selftest needed 14 GB on the processor alone.
+
 
 Give a video in 720p if there is a choice: larger pictures take longer to decode and read no better.
 
@@ -127,11 +132,16 @@ Seeker starts each replay on the first slide, as when somebody opens the song, a
    they change, plus now and then to be sure. When the words turn out different, the change is dated by going back
    through the pictures.
 2. **Songs** ([`deck.py`](seeker_golden/deck.py)). Readings of the same slide are put together, logos and credits
-   dropped, and the service cut where nothing was up for 25 seconds, unless earlier slides come back.
-3. **The singing** ([`align.py`](seeker_golden/align.py)). The voices are taken out of the mix, a model hears letters
-   every 20 ms, and a search finds the walk over the song's slides that explains them best. Any slide may follow
-   any other, and there is a way to be on none. It is never told what the operator showed when. The operator's
-   mistakes therefore stay mistakes and do not become the truth.
+   dropped, and the service cut where nothing was up for 12 seconds, unless earlier slides come back.
+3. **The singing** ([`sound.py`](seeker_golden/sound.py), [`hear.py`](seeker_golden/hear.py)). The voices are taken out
+   of the mix (Mel-Band RoFormer). One model writes down the words it hears (Qwen3-ASR 1.7B), another says how
+   likely each letter is every 20 ms (wav2vec 2.0).
+4. **Slides misread** ([`mend.py`](seeker_golden/mend.py)). Lost spaces and words that are no words are put right from
+   what was heard. Real words stay as they were shown, whatever was sung.
+5. **Which slide, and when** ([`align.py`](seeker_golden/align.py)). A search finds the walk over the song's slides that
+   explains the words heard best; the letters then give each word its time. Any slide may follow any other, and
+   there is a way to be on none. A few words that are also on some slide are not taken for it. It is never told
+   what the operator showed when. The operator's mistakes therefore stay mistakes and do not become the truth.
 
 ### What is on disk
 
@@ -141,6 +151,7 @@ golden-data/<service>/songs.yaml          yours to correct
 golden-data/<service>/lower-third.json    everything read, with times
 golden-data/<service>/<song>/song.json    slides, `operator` and `sung`, on the clip's clock in milliseconds
 golden-data/<service>/<song>/audio.wav    the song as Seeker hears it, 16 kHz mono; vocals.wav, the voices alone
+golden-data/<service>/<song>/heard.json   what the words model wrote down, piece by piece
 golden-data/<service>/<song>/marks.json   made by `seeker golden mark`
 golden-data/<service>/<song>/review.json  yours: accepted or rejected
 golden-data/runs/<name>/...               a journal for every song Seeker followed
@@ -161,10 +172,13 @@ golden-data/runs/<name>/...               a journal for every song Seeker follow
   any plan. A real service lies between the two.
 - **The sound is the stream's mix**, which is cleaner than a microphone in the room may be.
 - **Letters are read by machine.** Now and then a lone "I" is dropped or a letter added.
-- **Languages.** The acoustic model covers many languages, and Chinese and English lower thirds can be read, but
-  only English has been tried. When two languages are on screen at once, both are taken as words to be sung.
-- **Model licences.** The letters model (Omnilingual ASR) is Apache 2.0. The separation model comes from the
-  Ultimate Vocal Remover project. Check their terms before using them for anything but this.
+- **English only.** The letters model knows no other language, and the words model is told to expect English. Chinese
+  lower thirds can be read, but singing in Chinese is not timed.
+- **Two slides with the same words are one here**, also when a word is repeated more often on one of them.
+- **Lyrics quoted in a prayer** can be taken for singing.
+- **Model licences.** Qwen3-ASR and wav2vec 2.0 are Apache 2.0, Mel-Band RoFormer is MIT. The separation model used where
+  there is no Apple silicon comes from the Ultimate Vocal Remover project. Check their terms before using them for
+  anything but this.
 
 ## Development
 

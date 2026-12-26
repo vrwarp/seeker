@@ -215,6 +215,7 @@ describe.skipIf(playwright === null)('marking a song in a browser', () => {
     expect((await marks())[0]!.t).toBe(2050);
     await page.locator('#marks li').nth(3).locator('button[title="Remove this mark"]').click();
     await saved(3);
+    await page.evaluate(`document.getElementById('audio').pause()`);
   });
 
   it('plays, pauses and goes back', async () => {
@@ -228,6 +229,27 @@ describe.skipIf(playwright === null)('marking a song in a browser', () => {
     const before = await at();
     await page.keyboard.press('j');
     expect(await at()).toBeCloseTo(before - 3, 1);
+  });
+
+  it('plays from a mark again when it is moved, to hear whether it is right now', async () => {
+    const sound = <T>(what: string) => page.evaluate<T>(`document.getElementById('audio').${what}`);
+    const before = await marks();
+    await page.evaluate(`document.getElementById('audio').pause()`);
+    await jump(25);
+    const row = page.locator('#marks li').first();
+    const t = before[0]!.t;
+
+    await row.locator('button[title="50 ms later"]').click();
+    await expect.poll(() => sound<boolean>('paused')).toBe(false);
+    await expect.poll(async () => (await marks())[0]!.t).toBe(t + 50);
+    expect(await sound<number>('currentTime')).toBeGreaterThanOrEqual((t + 50) / 1000);
+    expect(await sound<number>('currentTime')).toBeLessThan((t + 50) / 1000 + 3);
+
+    await jump(25);
+    await page.locator('#marks li').first().locator('button[title="50 ms earlier"]').click();
+    await expect.poll(() => sound<number>('currentTime')).toBeLessThan(t / 1000 + 3);
+    await expect.poll(async () => await marks()).toEqual(before);
+    await page.evaluate(`document.getElementById('audio').pause()`);
   });
 
   it('stops with Ctrl+C, and the marks are then the truth', async () => {

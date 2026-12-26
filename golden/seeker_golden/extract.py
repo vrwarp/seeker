@@ -14,11 +14,13 @@ import numpy as np
 import yaml
 
 from . import media
-from .align import Letters, Passage, follow, off_slide
-from .deck import Song, clean, in_sung_order, songs_in
+from .align import Passage, follow
+from .deck import GAP_MS, Song, clean, in_sung_order, merge_alike, songs_in
+from .hear import Letters, Words
 from .lowerthird import GOOD_LINE_HEIGHT, Line, Reading, TextReader, find_region, watch
+from .mend import mend
 from .models import model
-from .sound import MUSIC_RATE, SPEECH_RATE, Sounds, Vocals
+from .sound import MUSIC_RATE, SPEECH_RATE, MdxVocals, RoformerVocals, Sounds
 
 FORMAT = 1
 #: Sound kept before the first slide and after the last, for singing the operator was late for or left early.
@@ -34,7 +36,7 @@ class Options:
     region: media.Region | None = None
     fps: float = 10.0
     threads: int = 4
-    gap_ms: int = 25_000
+    gap_ms: int = GAP_MS
     redo: bool = False
 
 
@@ -67,20 +69,30 @@ class Tools:
         return self._once("text", lambda: TextReader(self._threads))  # type: ignore[return-value]
 
     @property
-    def vocals(self) -> Vocals:
-        return self._once("vocals", lambda: Vocals(str(model("vocals")), self._threads))  # type: ignore[return-value]
+    def separator(self) -> str:
+        """Which way the voices are taken out here."""
+        return "mel-band-roformer" if RoformerVocals.here() else "mdx-net"
+
+    @property
+    def vocals(self) -> RoformerVocals | MdxVocals:
+        def make() -> RoformerVocals | MdxVocals:
+            if RoformerVocals.here():
+                return RoformerVocals(model("voices") / "MelBandRoformer.ckpt")
+            return MdxVocals(str(model("vocals")), self._threads)
+
+        return self._once("vocals", make)  # type: ignore[return-value]
 
     @property
     def sounds(self) -> Sounds:
         return self._once("sounds", lambda: Sounds(model("sounds"), self._threads))  # type: ignore[return-value]
 
     @property
-    def letters(self) -> Letters:
-        def make() -> Letters:
-            home = model("letters")
-            return Letters(str(home / "model.int8.onnx"), str(home / "tokens.txt"), self._threads)
+    def words(self) -> Words:
+        return self._once("words", lambda: Words(model("words"), self._threads))  # type: ignore[return-value]
 
-        return self._once("letters", make)  # type: ignore[return-value]
+    @property
+    def letters(self) -> Letters:
+        return self._once("letters", lambda: Letters(model("letters"), self._threads))  # type: ignore[return-value]
 
 
 def slug(text: str) -> str:
@@ -152,6 +164,15 @@ _SONGS_HEAD = """\
 """
 
 
+def enlargement(letters: float, width: float) -> float:
+    """How much to enlarge the lower third, `width` pixels wide with `letters` pixels high, before it is read.
+
+    Small text is read larger; large text smaller, which is quicker. Not so far that the picture gets huge. Letters 15
+    pixels high (a 360p video) keep three spaces in four at 3 times their size, and half of them at 2.
+    """
+    return min(float(np.clip(GOOD_LINE_HEIGHT / max(1.0, letters), 0.4, 3.0)), 1920 / width)
+
+
 def _lower_third(video, home, info, options, tools, say) -> tuple[list[Reading], media.Region, int]:
     kept = _load(home / "lower-third.json")
     if kept and not options.redo and (options.region is None or kept["region"] == str(options.region)):
@@ -169,9 +190,7 @@ def _lower_third(video, home, info, options, tools, say) -> tuple[list[Reading],
             raise RuntimeError(f"No words were found in the lower half of {video.name}. Say where they are with --region x,y,width,height.")
         region = media.Region(*found[0])
     height = found[1] if found else GOOD_LINE_HEIGHT
-    # Small text is read larger; large text smaller, which is quicker. Not so far that the picture gets huge.
-    scale = float(np.clip(GOOD_LINE_HEIGHT / max(1.0, height), 0.4, 2.0))
-    scale = min(scale, 1920 / (region.w * info.width))
+    scale = enlargement(height, region.w * info.width)
     tools.text.count = 0
     say(f"  lower third: {region}, letters about {height:.0f} pixels high")
     readings = watch(media.frames(video, info, region, options.fps, scale), tools.text)
@@ -218,7 +237,7 @@ def _song(video, home, song: Song, title, clip, options, tools, clock, say) -> s
     name = f"{_clock_time(song.start_ms).split('.')[0].replace(':', '-')}-{slug(title)}"
     folder = home / name
     folder.mkdir(exist_ok=True)
-    stamp = {"clip": list(clip)}
+    stamp = {"clip": list(clip), "separator": tools.separator}
     if options.redo or _load(folder / "clip.json") != stamp or not (folder / "vocals.wav").exists():
         mix = media.sound(video, start, end, MUSIC_RATE, 2)
         write_wav(folder / "audio.wav", media.sound(video, start, end, SPEECH_RATE, 1)[:, 0])
@@ -227,16 +246,20 @@ def _song(video, home, song: Song, title, clip, options, tools, clock, say) -> s
     vocals = read_wav(folder / "vocals.wav")
     now = clock("vocals", now)
 
-    rows = tools.letters(vocals)
-    passages = follow(rows, song.slides, tools.letters.ids)
+    heard = tools.words(vocals)
+    _save(folder / "heard.json", [{"startMs": h.start_ms, "endMs": h.end_ms, "text": h.text} for h in heard])
+    now = clock("words", now)
+
+    song.slides = mend(song.slides, " ".join(h.text for h in heard))
+    song = merge_alike(song)
+    passages = follow(tools.letters(vocals), heard, song.slides, tools.letters.ids)
     song, number = in_sung_order(song, [p.slide for p in passages if p.slide is not None])
     for p in passages:
-        p.slide = number[p.slide]
+        p.slide = None if p.slide is None else number[p.slide]
     # Words on no slide only count when they are sung: a welcome or a prayer over the pads is not a lost slide.
-    extra = [p for p in off_slide(rows, passages, tools.letters.read) if _sung(vocals, p, tools.sounds)]
+    sung = [p for p in passages if p.slide is not None or _sung(vocals, p, tools.sounds)]
     now = clock("align", now)
 
-    sung = sorted(passages + extra, key=lambda p: p.start_ms)
     operator = [{"t": max(0, s.t - start), "slide": s.slide} for s in song.operator]
     trouble = doubts(song, sung)
     _save(

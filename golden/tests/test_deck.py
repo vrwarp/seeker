@@ -40,6 +40,20 @@ def test_a_long_gap_ends_a_song_unless_its_slides_come_back():
     assert len(songs_in(service(*parts, (9, CHORUS), (9, "One more verse here")))) == 1
 
 
+def test_a_short_gap_is_enough_between_two_songs():
+    one = [(9, VERSE), (9, CHORUS), (9, BRIDGE)]
+    two = [(9, "Holy holy holy"), (9, "Lord God almighty"), (9, "Early in the morning")]
+    assert [s.title for s in songs_in(service(*one, (14, ""), *two))] == ["I once was lost", "Holy holy holy"]
+    assert len(songs_in(service(*one, (8, ""), *two))) == 1
+
+
+def test_a_bridge_between_two_instrumentals_stays_in_its_song():
+    # The bridge has nothing in common with what came before it; the chorus after it does.
+    parts = [(9, VERSE), (9, CHORUS), (20, ""), (9, BRIDGE), (20, ""), (9, CHORUS)]
+    [song] = songs_in(service(*parts))
+    assert [s.slide for s in song.operator] == [0, 1, None, 2, None, 1, None]
+
+
 def test_the_reading_made_most_often_speaks_for_a_slide():
     slip = [Line("I once was lst", 0.99, (100, 0, 900, 30)), Line("but now am found", 0.99, (100, 40, 900, 70))]
     good = up(0, 9, *VERSE.split("\n"))

@@ -10,6 +10,10 @@ from .lowerthird import Line, Reading, edits, same_words
 
 #: Nobody reads a slide that was up for less than this.
 BLEND_MS = 400
+#: With nothing on screen for this long, a song may be over. Songs that run into one another leave some 14 seconds.
+GAP_MS = 12_000
+#: A slide that comes back after longer than this is the song sung again, not the same song going on.
+_COMES_BACK_MS = 200_000
 _CREDITS = re.compile(r"ccli|\u00a9|\(c\)|copyright|words (and|&) music|all rights reserved|license\s*#?\s*\d", re.I)
 
 
@@ -152,12 +156,12 @@ def _same_slide(a: Reading, b: Reading, vocabulary: Counter[str]) -> bool:
 
 
 def songs_in(
-    readings: list[Reading], *, gap_ms: int = 25_000, min_slides: int = 3, spans: list[tuple[int, int]] | None = None
+    readings: list[Reading], *, gap_ms: int = GAP_MS, min_slides: int = 3, spans: list[tuple[int, int]] | None = None
 ) -> list[Song]:
     """Cut the service into runs of slides. `spans` gives the cuts instead, when a person has made them.
 
     A run ends where nothing was on screen for `gap_ms`, unless a slide from before the gap comes back after it:
-    then it was an instrumental and the song goes on.
+    then it was an instrumental and the song goes on, with whatever was in between.
     """
     vocabulary = Counter(w for r in readings for l in r.lines for w in _words(l.text))
     if spans is None:
@@ -169,11 +173,19 @@ def songs_in(
                 runs.append([reading])
         merged: list[list[Reading]] = []
         for run in runs:
-            near = merged and run[0].start_ms - merged[-1][-1].end_ms < 8 * gap_ms
-            if near and any(_same_slide(a, b, vocabulary) for a in merged[-1] for b in run):
-                merged[-1] += run
-            else:
+            back = next(
+                (
+                    n
+                    for n, before in enumerate(merged)
+                    if run[0].start_ms - before[-1].end_ms < _COMES_BACK_MS
+                    and any(_same_slide(a, b, vocabulary) for a in before for b in run)
+                ),
+                None,
+            )
+            if back is None:
                 merged.append(run)
+            else:
+                merged[back:] = [[reading for part in [*merged[back:], run] for reading in part]]
         spans = [(run[0].start_ms, run[-1].end_ms) for run in merged]
     songs = []
     for start, end in spans:
@@ -202,6 +214,24 @@ def _song(readings: list[Reading], start: int, end: int, vocabulary: Counter[str
     texts = ["\n".join(line.text for line in _vote([lines for r in same for lines in r.reads])) for same in slides]
     changes = [s for i, s in enumerate(operator) if i == 0 or s.slide != operator[i - 1].slide]
     return Song(start, end, texts, changes)
+
+
+def merge_alike(song: Song) -> Song:
+    """The song with slides that have the same words made one: the screen is as right with either.
+
+    A word sung twice on one slide and once on the other ("holy, holy" and "holy") does not make them two.
+    """
+    number: dict[tuple[str, ...], int] = {}
+    slides, new = [], []
+    for text in song.slides:
+        words = _words(text)
+        key = tuple(w for i, w in enumerate(words) if i == 0 or w != words[i - 1])
+        if key not in number:
+            number[key] = len(slides)
+            slides.append(text)
+        new.append(number[key])
+    shows = [Show(s.t, None if s.slide is None else new[s.slide]) for s in song.operator]
+    return Song(song.start_ms, song.end_ms, slides, [s for i, s in enumerate(shows) if i == 0 or s.slide != shows[i - 1].slide])
 
 
 def in_sung_order(song: Song, sung: list[int]) -> tuple[Song, list[int]]:

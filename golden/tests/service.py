@@ -10,10 +10,10 @@ import os
 import numpy as np
 
 from seeker_golden import selftest
-from seeker_golden.align import FRAME_MS
+from seeker_golden.align import FRAME_MS, Heard
 from seeker_golden.lowerthird import TextReader
 from seeker_golden.selftest import Sung, TrueSong
-from seeker_golden.sound import SPEECH_RATE, to_speech_rate
+from seeker_golden.sound import SPEECH_RATE, cuts, to_speech_rate
 
 SLIDES = selftest.GRACE[:3]
 #: Hertz: what is sung.
@@ -23,8 +23,7 @@ SUNG = [(0, 15.0, 18.0), (1, 18.5, 21.5), (None, 22.5, 26.5), (2, 27.0, 30.0)]
 OPERATOR = [(14.5, 0), (20.0, 1), (26.5, 2), (31.0, None)]
 LENGTH_S = 33
 
-IDS = {"<s>": 0, "<pad>": 1, "</s>": 2, "<unk>": 3, " ": 4, **{c: i + 5 for i, c in enumerate("abcdefghijklmnopqrstuvwxyz'")}}
-SYMBOLS = {i: c for c, i in IDS.items()}
+IDS = {"<pad>": 0, "<s>": 1, "</s>": 2, "<unk>": 3, " ": 4, **{c: i + 5 for i, c in enumerate("abcdefghijklmnopqrstuvwxyz'")}}
 
 
 def film(path):
@@ -78,8 +77,15 @@ class Letters:
         rows[np.arange(len(heard)), symbols] = np.log(0.98)
         return rows
 
-    def read(self, rows):
-        return " ".join("".join(SYMBOLS[int(b)] for b in rows.argmax(axis=1) if b > 3).split())
+
+class Words:
+    def __call__(self, mono):
+        out = []
+        for start, end in cuts(mono):
+            heard = tones(mono[start * SPEECH_RATE // 1000 : end * SPEECH_RATE // 1000])
+            runs = np.split(heard, np.flatnonzero(np.diff(heard)) + 1)
+            out.append(Heard(start, end, " ".join(TONES[r[0]] for r in runs if len(r) >= 25 and r[0] in TONES)))
+        return out
 
 
 class Sounds:
@@ -91,9 +97,12 @@ class Sounds:
 class Tools:
     """In place of `extract.Tools`."""
 
+    separator = "stand-in"
+
     def __init__(self):
         self.text = TextReader(os.cpu_count() or 4)
         self.letters = Letters()
+        self.words = Words()
         self.sounds = Sounds()
         self.separated = 0
 
