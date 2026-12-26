@@ -39,7 +39,7 @@ import {
   replayScripted,
   screenOf,
 } from '../golden/replay.ts';
-import { formatComparison, formatMissingWords, formatTotals } from '../golden/report.ts';
+import { formatComparison, formatMissingWords, formatSpeech, formatTotals } from '../golden/report.ts';
 import { JournalWriter, readJournal } from '../journal/journal.ts';
 
 /** What Duplex 1 costs while it is connected (docs/research/gemini-live-duplex-1.md). */
@@ -68,6 +68,9 @@ const OPTIONS = {
   'plan-mistakes': { type: 'string' },
   'lyric-mistakes': { type: 'string' },
   'missing-sections': { type: 'string' },
+  'opening-prayer': { type: 'string' },
+  'closing-prayer': { type: 'string' },
+  encouragement: { type: 'string' },
   seeds: { type: 'string' },
 } as const;
 
@@ -188,6 +191,9 @@ type Values = {
   'plan-mistakes'?: string | undefined;
   'lyric-mistakes'?: string | undefined;
   'missing-sections'?: string | undefined;
+  'opening-prayer'?: string | undefined;
+  'closing-prayer'?: string | undefined;
+  encouragement?: string | undefined;
   seeds?: string | undefined;
 };
 
@@ -388,8 +394,7 @@ async function comparison(
     return 0;
   }
   io.out(formatComparison(rows));
-  const missing = formatMissingWords(rows);
-  if (missing) io.out(`\n${missing}`);
+  for (const table of [formatMissingWords(rows), formatSpeech(rows)]) if (table) io.out(`\n${table}`);
   io.out('');
   io.out(
     `${songs.length} songs, ${arrangement ? 'given the order they were sung in' : 'without a planned order'}. ` +
@@ -433,7 +438,7 @@ function partsOf(values: Values, config: SeekerConfig | null) {
 
 /** The cases named, each with whatever other mistakes were asked for on top of it. */
 function casesOf(values: Values): Case[] {
-  const percent = (option: 'drop' | 'garble' | 'extra' | 'lyric-mistakes') =>
+  const percent = (option: 'drop' | 'garble' | 'extra' | 'lyric-mistakes' | 'encouragement') =>
     amount(option, values[option], { most: 100 }) / 100;
   const asked: Damage = {
     drop: percent('drop'),
@@ -444,6 +449,9 @@ function casesOf(values: Values): Case[] {
     planMistakes: amount('plan-mistakes', values['plan-mistakes'], { whole: true }),
     lyrics: percent('lyric-mistakes'),
     missingSections: amount('missing-sections', values['missing-sections'], { whole: true }),
+    openingPrayerMs: 1000 * amount('opening-prayer', values['opening-prayer']),
+    closingPrayerMs: 1000 * amount('closing-prayer', values['closing-prayer']),
+    encouragement: percent('encouragement'),
   };
   const more = Object.fromEntries(Object.entries(asked).filter(([, much]) => much > 0));
   // One singing says little about mistakes made at random; without any, every singing is the same.
@@ -474,6 +482,7 @@ const damaged = (damage: Damage) => Object.values(damage).some((much) => much > 
 
 function describeDamage(damage: Damage): string {
   const { drop, garble, extra, delayMs, jitterMs, planMistakes, lyrics, missingSections } = damage;
+  const { openingPrayerMs, closingPrayerMs, encouragement } = damage;
   const percent = (share: number) => `${Number((100 * share).toFixed(1))}%`;
   const parts = [
     ...(drop ? [`${percent(drop)} of words dropped`] : []),
@@ -484,6 +493,9 @@ function describeDamage(damage: Damage): string {
     ...(planMistakes ? [`mistakes in the planned order: ${planMistakes}`] : []),
     ...(lyrics ? [`${percent(lyrics)} of the words on the slides not quite what is sung`] : []),
     ...(missingSections ? [`sections sung that are on no slide: ${missingSections}`] : []),
+    ...(openingPrayerMs ? [`${openingPrayerMs / 1000} s of prayer before the first line`] : []),
+    ...(closingPrayerMs ? [`${closingPrayerMs / 1000} s of prayer after the last line`] : []),
+    ...(encouragement ? [`words called out at ${percent(encouragement)} of the slides`] : []),
   ];
   return parts.join(', ');
 }

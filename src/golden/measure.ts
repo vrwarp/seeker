@@ -279,50 +279,99 @@ function rightAgain(
   return null;
 }
 
-/** What the screen did about a stretch of words that are on no slide. */
-export interface MissingWords {
+/** What the screen did during a stretch of words that are not on the slides, sung or spoken. */
+export interface Unscripted {
   startMs: number;
   endMs: number;
-  /** How many times the slide changed during it. There is no right one, so staying put is best. */
+  /** How many times the slide changed during it, for whatever reason. */
   changes: number;
-  /** Whether words that are on a slide came after it. */
+  /**
+   * How many of those were to a slide that had no business there: not the one being sung, nor, once that is over,
+   * the one that is sung next. This is what the words led the screen into.
+   */
+  astray: number;
+  /** Whether there was singing that is on a slide after it. */
   returns: boolean;
   /**
-   * From the first word that is on a slide again to the moment the right slide is up: 0 when it already was. Null
-   * when that never came, or there was nothing to come back to.
+   * From when such singing goes on to the moment the right slide is up: 0 when it already was. Null when that
+   * never came, or there was nothing to come back to.
    */
   backMs: number | null;
 }
 
+/** The last words of a stretch are heard a while after it is over, and may still move the screen. */
+const HEARD_LATE_MS = 1000;
+
 /**
- * Every stretch of words that are on no slide, such as a stanza nobody put in. `measureSong` does not judge
+ * Every stretch of singing that is on no slide, such as a stanza nobody put in. `measureSong` does not judge
  * these. What can be asked is whether the screen kept still, and how soon it was right once it could be.
  */
 export function missingWords(
   sung: readonly Passage[],
   screen: readonly ScreenChange[],
   { aheadMs } = DEFAULT_RULES,
-): MissingWords[] {
+): Unscripted[] {
   const passages = [...sung].sort((a, b) => a.startMs - b.startMs);
-  const shows = showsOf(screen);
-  const stretches: MissingWords[] = [];
+  const stretches: { startMs: number; endMs: number; untilMs: number }[] = [];
   passages.forEach((passage, at) => {
     if (passage.slide !== null || passages[at - 1]?.slide === null) return;
     const after = passages.findIndex((other, place) => place > at && other.slide !== null);
-    const next = passages[after];
-    const endMs = passages.at(after < 0 ? -1 : after - 1)!.endMs;
+    const { endMs } = passages.at(after < 0 ? -1 : after - 1)!;
     // The slide for what comes next may come up as early as it always may.
-    const until = next ? next.startMs - aheadMs : endMs;
-    const right = next ? rightAgain(passages, shows, next.startMs, after, aheadMs) : null;
-    stretches.push({
-      startMs: passage.startMs,
-      endMs,
-      changes: shows.filter((show) => show.from > passage.startMs && show.from < until).length,
-      returns: next !== undefined,
-      backMs: next && right !== null ? right - next.startMs : null,
-    });
+    const untilMs = after < 0 ? endMs : passages[after]!.startMs - aheadMs;
+    stretches.push({ startMs: passage.startMs, endMs, untilMs });
   });
-  return stretches;
+  return unscripted(passages, screen, stretches, aheadMs);
+}
+
+/** The same for speech, which may come before, between, over and after the singing. */
+export function duringSpeech<T extends { startMs: number; endMs: number }>(
+  sung: readonly Passage[],
+  screen: readonly ScreenChange[],
+  speech: readonly T[],
+  { aheadMs } = DEFAULT_RULES,
+): (T & Unscripted)[] {
+  const passages = [...sung].sort((a, b) => a.startMs - b.startMs);
+  const stretches = speech.map(({ startMs, endMs }) => ({ startMs, endMs, untilMs: endMs + HEARD_LATE_MS }));
+  return unscripted(passages, screen, stretches, aheadMs).map((result, at) => ({
+    ...speech[at]!,
+    ...result,
+  }));
+}
+
+function unscripted(
+  passages: readonly Passage[],
+  screen: readonly ScreenChange[],
+  stretches: readonly { startMs: number; endMs: number; untilMs: number }[],
+  aheadMs: number,
+): Unscripted[] {
+  const shows = showsOf(screen);
+  const known = passages.filter((passage) => passage.slide !== null);
+  const strayed = ({ from, slide }: Show) => {
+    const now = known.findLast((passage) => passage.startMs <= from);
+    const next = known.find((passage) => passage.startMs > from);
+    const nextFrom = Math.min(
+      now?.lastWordMs ?? Number.NEGATIVE_INFINITY,
+      next ? next.startMs - aheadMs : Number.POSITIVE_INFINITY,
+    );
+    if (now?.slide === slide && from < now.lastWordMs) return false;
+    return !(next?.slide === slide && from >= nextFrom);
+  };
+  return stretches.map(({ startMs, endMs, untilMs }) => {
+    const changed = shows.filter((show) => show.from > startMs && show.from < untilMs);
+    // Where the singing goes on: in the middle of a line that was spoken over, or with the next one.
+    const on = passages.findIndex((passage) => passage.slide !== null && passage.lastWordMs > endMs);
+    const onMs = Math.max(endMs, passages[on]?.startMs ?? 0);
+    const right = on < 0 ? null : rightAgain(passages, shows, onMs, on, aheadMs);
+    return {
+      startMs,
+      endMs,
+      changes: changed.length,
+      astray: changed.filter(strayed).length,
+      returns: on >= 0,
+      backMs: right === null ? null : right - onMs,
+    };
+  });
 }
 
 /** The measures over any number of songs. */

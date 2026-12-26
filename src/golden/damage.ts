@@ -1,6 +1,6 @@
 /**
  * Mistakes, made on purpose: what a follower has to live with when the hearing, the planned order or the lyrics
- * are not right.
+ * are not right. What is said around the singing is put in by `speech.ts`.
  *
  * Everything is decided by the seed, so a result can be had again. Each kind of mistake draws its own chances,
  * one for each word: asking for later words as well does not change which ones are lost, and the words lost at
@@ -32,6 +32,12 @@ export interface Damage {
   lyrics?: number;
   /** Sections that are sung and that nobody put in: on no slide, and not in the planned order. */
   missingSections?: number;
+  /** Speech, which `speech.ts` puts in: a prayer about this long before the first line. */
+  openingPrayerMs?: number;
+  /** And after the last. */
+  closingPrayerMs?: number;
+  /** After this share of the slides, a few words called out: between two lines, over one, or the coming line's. */
+  encouragement?: number;
 }
 
 /**
@@ -46,6 +52,10 @@ export const CASES = {
   order: { planMistakes: 1 },
   /** About one in fifty, and the worst: a whole stanza is sung that is on no slide. */
   missing: { missingSections: 1 },
+  /** Not rare at all: what is said around the singing. */
+  'opening-prayer': { openingPrayerMs: 30_000 },
+  'closing-prayer': { closingPrayerMs: 30_000 },
+  encouragement: { encouragement: 0.3 },
 } as const satisfies Record<string, Damage>;
 export type CaseName = keyof typeof CASES;
 
@@ -172,7 +182,7 @@ function madeUpWord(chance: () => number): string {
 }
 
 /** Even chances from 0 to 1, the same ones for the same seed and purpose (mulberry32 from an FNV-1a hash). */
-function chances(seed: Seed, purpose: string): () => number {
+export function chances(seed: Seed, purpose: string): () => number {
   let state = 2166136261;
   for (const character of `${seed}/${purpose}`)
     state = Math.imul(state ^ character.codePointAt(0)!, 16777619);

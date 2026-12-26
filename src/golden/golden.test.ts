@@ -301,7 +301,7 @@ describe('a comparison', () => {
     expect(first.slice(0, 6)).toEqual(['case', 'as it was', 'clean', 'lyrics', 'order', 'missing']);
     expect(first).toContain('words on no slide');
     expect(await run('compare', '--case', 'flood')).toBe(2);
-    expect(errors.join()).toContain('there is clean, lyrics, order, missing');
+    expect(errors.join()).toContain('there is clean, lyrics, order, missing, opening-prayer');
   });
 
   it('takes a stanza off the slides and not out of the singing, and does not call it late', async () => {
@@ -313,6 +313,25 @@ describe('a comparison', () => {
     expect(row.missingWords).toEqual([
       expect.objectContaining({ startMs: 14_000, returns: true, backMs: expect.any(Number) }),
     ]);
+  });
+
+  it('counts what speech did to the screen apart from what was late', async () => {
+    await addSong('one', 'tuning');
+    const speech = 'opening-prayer,closing-prayer,encouragement';
+    expect(await run('compare', '--case', speech, '--seeds', '2')).toBe(0);
+    const text = lines.join('\n');
+    expect(text).toContain('during speech');
+    expect(text).toContain('opening-prayer: 30 s of prayer before the first line');
+    lines.length = 0;
+    await run('compare', '--case', speech, '--seeds', '2', '--json');
+    const [operator, opening, closing] = JSON.parse(lines.join('\n')).rows;
+    expect(operator.speech).toEqual([]);
+    expect(opening.speech).toHaveLength(2);
+    expect(opening.speech[0]).toMatchObject({ kind: 'opening-prayer', returns: true });
+    expect(closing.speech[0]).toMatchObject({ kind: 'closing-prayer', returns: false });
+    lines.length = 0;
+    await run('compare', '--encouragement', '100', '--seeds', '1', '--json');
+    expect(JSON.parse(lines.join('\n')).rows[1].speech).toHaveLength(2); // one for each slide after the first
   });
 
   it('refuses damage that makes no sense', async () => {

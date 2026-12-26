@@ -11,14 +11,16 @@ import { type Damage, damageHearing, damagePlan, type HeardStep, sungWithout } f
 import { type GoldenSong, itemOf, operatorScreen, truthOf } from './dataset.ts';
 import {
   measureSong,
-  type MissingWords,
+  duringSpeech,
   missingWords,
   shortPauses,
   type SongMeasure,
   total,
   type Totals,
+  type Unscripted,
 } from './measure.ts';
 import { type FollowingParts, replayScripted, screenOf } from './replay.ts';
+import { addSpeech, type Speech } from './speech.ts';
 
 export interface Combination {
   ears: string;
@@ -48,7 +50,9 @@ export interface ComparedRow {
   totals: Totals;
   shortPauses: ReturnType<typeof shortPauses>;
   /** One entry for each stretch of words that are on no slide. */
-  missingWords: MissingWords[];
+  missingWords: Unscripted[];
+  /** One entry for each prayer and each word of encouragement put in. */
+  speech: (Speech & Unscripted)[];
 }
 
 export async function compare(
@@ -60,12 +64,14 @@ export async function compare(
   const row = (
     names: Pick<ComparedRow, 'case' | 'ears' | 'follower' | 'timekeeper'>,
     measures: readonly SongMeasure[],
-    missing: MissingWords[],
+    missing: Unscripted[],
+    speech: (Speech & Unscripted)[] = [],
   ): ComparedRow => ({
     ...names,
     totals: total(measures),
     shortPauses: shortPauses(measures),
     missingWords: missing,
+    speech,
   });
 
   const rows = [
@@ -78,31 +84,35 @@ export async function compare(
   for (const { name, damage, times } of cases) {
     for (const { ears, follower, timekeeper, parts, heard, delayMs } of combinations) {
       const measures: SongMeasure[] = [];
-      const missing: MissingWords[] = [];
+      const missing: Unscripted[] = [];
+      const spoken: (Speech & Unscripted)[] = [];
       for (let time = 1; time <= times; time += 1) {
         for (const song of songs) {
           // By the song's name and not its place in the list, so that it is the same with fewer songs.
           const seed = `${time}/${song.service}/${song.id}`;
-          const order = itemOf(song, { arrangement: true }).arrangement;
-          const item = damagePlan(itemOf(song, options), damage, seed, order);
-          const events: SeekerEvent[] = [];
-          await replayScripted(
-            damageHearing(heard(song), damage, seed),
-            song.clip.endMs - song.clip.startMs,
-            {
-              item,
-              policy: options.policy,
-              onEvent: (event) => events.push(event),
-              ...parts,
-              ...(delayMs === undefined ? {} : { delayMs: delayMs + (damage.delayMs ?? 0) }),
-            },
+          const right = itemOf(song, { arrangement: true });
+          const item = damagePlan(itemOf(song, options), damage, seed, right.arrangement);
+          const singing = addSpeech(
+            { steps: heard(song), sung: truthOf(song), lengthMs: song.clip.endMs - song.clip.startMs },
+            right,
+            damage,
+            seed,
           );
-          const sung = sungWithout(truthOf(song), item);
+          const events: SeekerEvent[] = [];
+          await replayScripted(damageHearing(singing.steps, damage, seed), singing.lengthMs, {
+            item,
+            policy: options.policy,
+            onEvent: (event) => events.push(event),
+            ...parts,
+            ...(delayMs === undefined ? {} : { delayMs: delayMs + (damage.delayMs ?? 0) }),
+          });
+          const sung = sungWithout(singing.sung, item);
           measures.push(measureSong(sung, screenOf(events), { given: true }));
           missing.push(...missingWords(sung, screenOf(events)));
+          spoken.push(...duringSpeech(sung, screenOf(events), singing.speech));
         }
       }
-      rows.push(row({ case: name, ears, follower, timekeeper }, measures, missing));
+      rows.push(row({ case: name, ears, follower, timekeeper }, measures, missing, spoken));
     }
   }
   return rows;

@@ -40,11 +40,12 @@ console do the rest.
 ## How it works
 
 ```
- room audio ──▶ brain (Duplex 1) ──▶ "show slide 4" ──┐
- 16 kHz PCM      │   function call or spoken number   ├──▶ arbiter ──▶ presenter
-                 └─▶ words heard ──▶ lyric tracker ───┤    (guards)    (ProPresenter)
-                                     person at the desk ┘        ▲
-                                  what is really on screen ──────┘
+ room audio ──▶ brain (Duplex 1) ──▶ "show slide 4" ──────────────┐
+ 16 kHz PCM      │   function call or spoken number               ├──▶ arbiter ──▶ presenter
+                 └─▶ words heard ──▶ follower ──▶ timekeeper ─────┤    (guards)    (ProPresenter)
+                                 (where are we) (when to switch)  │                     │
+                                              person at the desk ─┘                     │
+                          reconcile loop ◀── what is really on screen ◀─────────────────┘
 ```
 
 - **Three ways to a slide change, one gate.** The model can call `show_slide`; it can say "slide 4", which
@@ -57,6 +58,10 @@ console do the rest.
   and follows the singing to any slide of the song when it leaves the plan. Once the plan has been wrong it
   shows ahead only the rest of the section being sung, until the plan holds again; a chorus nobody planned
   costs two late slides.
+- **Following and timing are two parts.** The follower says where in the song the room is; the timekeeper says
+  when to switch, now or at a time to come. Each can be swapped by its own line in the configuration, and
+  [`seeker golden compare`](golden/README.md#comparing) measures combinations of them. Together they are what the
+  journal calls `tracker`. A switch planned for later is dropped when a person changes the slide first.
 - **The model's number is a late one.** Duplex 1 says a slide's number once the slide has been sung. Seeker
   has usually moved on by then, so a number for the slide just left is not allowed to send the screen back.
 - **The person wins.** Seeker keeps reading the slide that is really on screen. A change it did not ask for
@@ -78,14 +83,16 @@ The design, the evidence behind it and the open risks are in
 
 Each row is one interface in [`src/core/types.ts`](src/core/types.ts) and one section of the configuration.
 
-| Piece     | What ships                                                                                     | Configure with |
-| --------- | ---------------------------------------------------------------------------------------------- | -------------- |
-| Audio     | a sound device or any file or stream (through ffmpeg), WAV and raw PCM, stdin, generated audio | `audio:`       |
-| Brain     | Gemini Live Duplex 1; a scripted brain for rehearsals and tests                                | `brain:`       |
-| Inputs    | slides from the presenter, lyric sheets, sermon notes, arrangements, one plan file             | `plan:`        |
-| Presenter | ProPresenter 7; [ordo](https://github.com/vrwarp/ordo); an in-memory one drawn by the console  | `presenter:`   |
-| Record    | Pi Durable store (state, record, copilot); JSON-lines journal; optional audio recording        | `data:`        |
-| Interface | web console, command line, a copilot you can ask in plain words                                | `console:`     |
+| Piece      | What ships                                                                                     | Configure with |
+| ---------- | ---------------------------------------------------------------------------------------------- | -------------- |
+| Audio      | a sound device or any file or stream (through ffmpeg), WAV and raw PCM, stdin, generated audio | `audio:`       |
+| Brain      | Gemini Live Duplex 1; a scripted brain for rehearsals and tests                                | `brain:`       |
+| Follower   | the lyric tracker: compares the last words heard with every slide's                            | `follower:`    |
+| Timekeeper | switches as a slide's last words are heard, or once the words are on another slide             | `timekeeper:`  |
+| Inputs     | slides from the presenter, lyric sheets, sermon notes, arrangements, one plan file             | `plan:`        |
+| Presenter  | ProPresenter 7; [ordo](https://github.com/vrwarp/ordo); an in-memory one drawn by the console  | `presenter:`   |
+| Record     | Pi Durable store (state, record, copilot); JSON-lines journal; optional audio recording        | `data:`        |
+| Interface  | web console, command line, a copilot you can ask in plain words                                | `console:`     |
 
 ## Following a real service
 

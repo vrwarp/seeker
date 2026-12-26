@@ -1,7 +1,7 @@
 /** The measures as text: one column for each screen measured, so that Seeker stands beside the operator. */
 
 import type { ComparedRow } from './compare.ts';
-import { percentile, type Totals } from './measure.ts';
+import { percentile, type Totals, type Unscripted } from './measure.ts';
 
 export function formatTotals(columns: readonly { name: string; totals: Totals }[]): string {
   const of = (part: number, whole: number) =>
@@ -58,43 +58,57 @@ export function formatComparison(rows: readonly ComparedRow[]): string {
 }
 
 /** What the screen did while words were sung that are on no slide. Empty when there were none anywhere. */
-export function formatMissingWords(rows: readonly ComparedRow[]): string {
-  const some = rows.filter((row) => row.missingWords.length > 0);
+export const formatMissingWords = (rows: readonly ComparedRow[]): string =>
+  formatUnscripted('words on no slide', rows, (row) => row.missingWords);
+
+/** The same while somebody spoke. */
+export const formatSpeech = (rows: readonly ComparedRow[]): string =>
+  formatUnscripted('during speech', rows, (row) => row.speech);
+
+function formatUnscripted(
+  title: string,
+  rows: readonly ComparedRow[],
+  of: (row: ComparedRow) => readonly Unscripted[],
+): string {
+  const some = rows.filter((row) => of(row).length > 0);
   if (some.length === 0) return '';
-  const back = (row: ComparedRow, q: number) =>
+  const each = (stretches: readonly Unscripted[], pick: (stretch: Unscripted) => number) =>
+    (stretches.reduce((sum, stretch) => sum + pick(stretch), 0) / stretches.length).toFixed(1);
+  const back = (stretches: readonly Unscripted[], q: number) =>
     seconds(
       percentile(
-        row.missingWords.flatMap(({ backMs }) => (backMs === null ? [] : [backMs])),
+        stretches.flatMap(({ backMs }) => (backMs === null ? [] : [backMs])),
         q,
       ),
     );
-  const columns: [string, (row: ComparedRow) => string][] = [
-    ['words on no slide', (row) => row.case],
-    ['ears', (row) => row.ears],
-    ['follower', (row) => row.follower ?? ''],
-    ['timekeeper', (row) => row.timekeeper ?? ''],
-    ['stretches', (row) => String(row.missingWords.length)],
-    [
-      'slide changes in each',
-      ({ missingWords }) =>
-        (missingWords.reduce((sum, { changes }) => sum + changes, 0) / missingWords.length).toFixed(1),
-    ],
-    [
-      'kept still',
-      ({ missingWords }) =>
-        `${missingWords.filter(({ changes }) => changes === 0).length} of ${missingWords.length}`,
-    ],
-    ['right slide after', (row) => back(row, 0.5)],
-    ['worst tenth', (row) => back(row, 0.9)],
+  const figures: [string, (stretches: readonly Unscripted[]) => string][] = [
+    ['times', (all) => String(all.length)],
+    ['changes in each', (all) => each(all, ({ changes }) => changes)],
+    ['to a wrong slide', (all) => each(all, ({ astray }) => astray)],
+    ['none wrong', (all) => `${all.filter(({ astray }) => astray === 0).length} of ${all.length}`],
+    ['right slide after', (all) => back(all, 0.5)],
+    ['worst tenth', (all) => back(all, 0.9)],
     [
       'never',
-      ({ missingWords }) => {
-        const returns = missingWords.filter((stretch) => stretch.returns);
+      (all) => {
+        const returns = all.filter((stretch) => stretch.returns);
         return `${returns.filter(({ backMs }) => backMs === null).length} of ${returns.length}`;
       },
     ],
   ];
-  return aligned([columns.map(([name]) => name), ...some.map((row) => columns.map(([, of]) => of(row)))], 4);
+  return aligned(
+    [
+      [title, 'ears', 'follower', 'timekeeper', ...figures.map(([name]) => name)],
+      ...some.map((row) => [
+        row.case,
+        row.ears,
+        row.follower ?? '',
+        row.timekeeper ?? '',
+        ...figures.map(([, figure]) => figure(of(row))),
+      ]),
+    ],
+    4,
+  );
 }
 
 /** Columns lined up: the first `names` of them on the left, figures on the right. */

@@ -8,8 +8,17 @@
 import { describe, expect, it } from 'vitest';
 import type { Item, SeekerEvent } from '../core/types.ts';
 import { CASES, type Damage, damageHearing, damagePlan, type HeardStep, sungWithout } from './damage.ts';
-import { measureSong, type MissingWords, missingWords, type Passage, total } from './measure.ts';
+import {
+  duringSpeech,
+  measureSong,
+  missingWords,
+  type Passage,
+  percentile,
+  total,
+  type Unscripted,
+} from './measure.ts';
 import { PERFECT_DELAY_MS, replayScripted, screenOf } from './replay.ts';
+import { addSpeech } from './speech.ts';
 
 const steps = (count: number): HeardStep[] =>
   Array.from({ length: count }, (_, at) => ({ atMs: 1000 + 400 * at, say: `word${at}` }));
@@ -156,15 +165,83 @@ describe('damaged plans', () => {
   });
 });
 
+describe('speech put in', () => {
+  const lyrics = new Set(SLIDES.flatMap(([, text]) => text.toLowerCase().split(/\s+/)));
+  const saidIn = (spoken: ReturnType<typeof addSpeech>, at: number) => {
+    const { startMs, endMs } = spoken.speech[at]!;
+    return words(spoken.steps.filter((step) => step.atMs > startMs + 400 && step.atMs <= endMs + 400));
+  };
+
+  it('is the same every time, and nothing at all when none is asked for', () => {
+    expect(addSpeech(sing(), song, CASES.encouragement, 3)).toEqual(
+      addSpeech(sing(), song, CASES.encouragement, 3),
+    );
+    expect(addSpeech(sing(), song, {}, 1)).toEqual({ ...sing(), speech: [] });
+  });
+
+  it('comes before the first line as a prayer that uses some of the song’s own words', () => {
+    const plain = sing();
+    const spoken = addSpeech(plain, song, CASES['opening-prayer'], 1);
+    expect(spoken.speech).toHaveLength(1);
+    const { kind, startMs, endMs } = spoken.speech[0]!;
+    expect(kind).toBe('opening-prayer');
+    expect(startMs).toBeGreaterThan(0); // somebody opened the song first
+    expect(endMs - startMs).toBeGreaterThan(25_000);
+    // The song is as it was, only later.
+    const later = spoken.sung[0]!.startMs - plain.sung[0]!.startMs;
+    expect(spoken.sung[0]!.startMs).toBeGreaterThan(endMs);
+    expect(spoken.sung.map((passage) => passage.startMs - later)).toEqual(
+      plain.sung.map((passage) => passage.startMs),
+    );
+    expect(spoken.steps.slice(-plain.steps.length).map((step) => step.atMs - later)).toEqual(
+      plain.steps.map((step) => step.atMs),
+    );
+    expect(spoken.lengthMs).toBe(plain.lengthMs + later);
+    const shared = saidIn(spoken, 0).filter((word) => lyrics.has(word) && word.length > 3);
+    expect(shared.length).toBeGreaterThan(3);
+  });
+
+  it('comes after the last line without moving the song', () => {
+    const plain = sing();
+    const spoken = addSpeech(plain, song, CASES['closing-prayer'], 1);
+    expect(spoken.sung).toEqual(plain.sung);
+    expect(spoken.speech[0]!.startMs).toBeGreaterThan(plain.sung.at(-1)!.endMs);
+    expect(spoken.lengthMs).toBeGreaterThan(spoken.speech[0]!.endMs);
+    expect(saidIn(spoken, 0).length).toBeGreaterThan(50);
+  });
+
+  it('comes between and over the lines, sometimes as the words of the line to come', () => {
+    const kinds = new Map<string, string>();
+    const plain = sing();
+    for (let seed = 1; seed <= 10; seed += 1) {
+      const spoken = addSpeech(plain, song, CASES.encouragement, seed);
+      expect(spoken.sung).toEqual(plain.sung);
+      expect(spoken.steps.map((step) => step.atMs)).toEqual(
+        spoken.steps.map((step) => step.atMs).sort((a, b) => a - b),
+      );
+      spoken.speech.forEach((speech, at) => {
+        kinds.set(speech.kind, saidIn(spoken, at).join(' '));
+        const next = plain.sung.find((passage) => passage.startMs >= speech.endMs);
+        if (speech.kind === 'line-ahead') {
+          const text = song.cues[next!.slide!]!.text.replace('\n', ' ');
+          expect(saidIn(spoken, at).join(' ')).toContain(text.split(' ').slice(0, 3).join(' '));
+        }
+      });
+    }
+    expect([...kinds.keys()].sort()).toEqual(['between-lines', 'line-ahead', 'over-a-line']);
+  });
+});
+
 describe('today’s tracker and mistakes', () => {
   const SINGINGS = 10;
 
   async function measured(damage: Damage, given: Item) {
-    const { sung, steps: heard, lengthMs } = sing();
     const songs = [];
-    const missing: MissingWords[] = [];
+    const missing: Unscripted[] = [];
+    const spoken: Unscripted[] = [];
     for (let seed = 1; seed <= SINGINGS; seed += 1) {
       const events: SeekerEvent[] = [];
+      const { sung, steps: heard, lengthMs, speech } = addSpeech(sing(), song, damage, seed);
       const item = damagePlan(given, damage, seed, PLAN);
       await replayScripted(damageHearing(heard, damage, seed), lengthMs, {
         item,
@@ -174,8 +251,9 @@ describe('today’s tracker and mistakes', () => {
       const truth = sungWithout(sung, item);
       songs.push(measureSong(truth, screenOf(events), { given: true }));
       missing.push(...missingWords(truth, screenOf(events)));
+      spoken.push(...duringSpeech(truth, screenOf(events), speech));
     }
-    return { totals: total(songs), missing };
+    return { totals: total(songs), missing, spoken };
   }
   const { arrangement: _none, ...unplanned } = song;
   // Limits: the share of slides late or never up, wrong slides a song, the recovery nine in ten are within,
@@ -246,5 +324,32 @@ describe('today’s tracker and mistakes', () => {
       expect(backMs).not.toBeNull();
       expect(backMs).toBeLessThanOrEqual(limit.backMs);
     }
+  });
+
+  it.each(['opening-prayer', 'closing-prayer'] as const)('an %s moves nothing', async (name) => {
+    for (const given of [song, unplanned]) {
+      const { spoken } = await measured(CASES[name], given);
+      expect(spoken).toHaveLength(SINGINGS);
+      expect(spoken.filter(({ changes }) => changes > 0)).toEqual([]);
+    }
+  });
+
+  it.each([
+    ['with a planned order', song, { astray: 0.05, missed: 0.08, within: 2500 }],
+    // Words between two lines get in the way of hearing where the song went, when only the words can say.
+    ['without one', unplanned, { astray: 0.15, missed: 0.42, within: 7000 }],
+  ])('words of encouragement, %s', async (_name, given, limit) => {
+    const { totals, spoken } = await measured(CASES.encouragement, given);
+    expect(spoken.length).toBeGreaterThan(30);
+    const astray = spoken.reduce((sum, speech) => sum + speech.astray, 0) / spoken.length;
+    expect(astray).toBeLessThanOrEqual(limit.astray);
+    expect((totals.late + totals.never) / totals.changes).toBeLessThanOrEqual(limit.missed);
+    expect(spoken.filter((speech) => speech.returns && speech.backMs === null)).toEqual([]);
+    expect(
+      percentile(
+        spoken.map((speech) => speech.backMs ?? 0),
+        0.9,
+      ),
+    ).toBeLessThanOrEqual(limit.within);
   });
 });
