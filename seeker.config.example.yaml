@@ -42,6 +42,14 @@ brain:
   # about every 15). 0 turns the check off.
   stallSeconds: 45
 
+# What keeps the place in the song, from the words heard. tracker: compares the last words with every slide's.
+follower: tracker
+
+# What decides when to switch. at-slide-end: as the last words of a slide are heard, or once the words are on
+# another slide. `seeker golden compare` measures one against another; the engine's tracker settings below apply to
+# whichever is chosen.
+timekeeper: at-slide-end
+
 # What shows the slides.
 #
 #   kind: propresenter   `host` and `port` as shown in ProPresenter > Settings > Network (Enable Network)

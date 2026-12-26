@@ -144,7 +144,6 @@ export function measureSong(
   const rules: Rules = { ...DEFAULT_RULES, ...options };
   const passages = [...sung].sort((a, b) => a.startMs - b.startMs);
   const shows = showsOf(screen);
-  const songEnd = passages.reduce((max, passage) => Math.max(max, passage.lastWordMs), 0);
   /** The passage is the one being sung from its first word to the next passage's. */
   const until = (at: number) => passages[at + 1]?.startMs ?? Number.POSITIVE_INFINITY;
   const nextOnSlide = (at: number) => passages.slice(at + 1).find((passage) => passage.slide !== null);
@@ -195,7 +194,7 @@ export function measureSong(
 
     // A missed mark, unless it is part of a loss already being followed.
     if (!onTime && passage.startMs >= lostUntil) {
-      const found = recovery(mark, at);
+      const found = rightAgain(passages, shows, mark, at, rules.aheadMs);
       const recoveredAt = found ?? Number.POSITIVE_INFINITY;
       const offSlide =
         passages[at - 1]?.slide === null ||
@@ -238,24 +237,6 @@ export function measureSong(
     }
   });
 
-  /** The first moment from `mark` on at which the screen shows what is being sung, before the last word. */
-  function recovery(mark: number, from: number): number | null {
-    for (let at = from; at < passages.length; at += 1) {
-      const passage = passages[at]!;
-      if (passage.slide === null) continue;
-      const opens = Math.max(mark, at === from ? mark : passage.startMs - rules.aheadMs);
-      const closes = Math.min(until(at), songEnd);
-      const show = shows.find(
-        (candidate) =>
-          candidate.slide === passage.slide &&
-          candidate.to > opens &&
-          Math.max(candidate.from, opens) < closes,
-      );
-      if (show) return Math.max(show.from, opens);
-    }
-    return null;
-  }
-
   const off = passages.filter((passage) => passage.slide === null);
   return {
     passages: results,
@@ -270,6 +251,127 @@ export function measureSong(
     },
     time,
   };
+}
+
+/**
+ * The first moment from `mark` on, in passage `from` or later, at which the screen shows what is being sung, before
+ * the last word of the song. Null when there is none.
+ */
+function rightAgain(
+  passages: readonly Passage[],
+  shows: readonly Show[],
+  mark: number,
+  from: number,
+  aheadMs: number,
+): number | null {
+  const songEnd = passages.reduce((max, passage) => Math.max(max, passage.lastWordMs), 0);
+  for (let at = from; at < passages.length; at += 1) {
+    const passage = passages[at]!;
+    if (passage.slide === null) continue;
+    const opens = Math.max(mark, at === from ? mark : passage.startMs - aheadMs);
+    const closes = Math.min(passages[at + 1]?.startMs ?? Number.POSITIVE_INFINITY, songEnd);
+    const show = shows.find(
+      (candidate) =>
+        candidate.slide === passage.slide && candidate.to > opens && Math.max(candidate.from, opens) < closes,
+    );
+    if (show) return Math.max(show.from, opens);
+  }
+  return null;
+}
+
+/** What the screen did during a stretch of words that are not on the slides, sung or spoken. */
+export interface Unscripted {
+  startMs: number;
+  endMs: number;
+  /** How many times the slide changed during it, for whatever reason. */
+  changes: number;
+  /**
+   * How many of those were to a slide that had no business there: not the one being sung, nor, once that is over,
+   * the one that is sung next. This is what the words led the screen into.
+   */
+  astray: number;
+  /** Whether there was singing that is on a slide after it. */
+  returns: boolean;
+  /**
+   * From when such singing goes on to the moment the right slide is up: 0 when it already was. Null when that
+   * never came, or there was nothing to come back to.
+   */
+  backMs: number | null;
+}
+
+/** The last words of a stretch are heard a while after it is over, and may still move the screen. */
+const HEARD_LATE_MS = 1000;
+
+/**
+ * Every stretch of singing that is on no slide, such as a stanza nobody put in. `measureSong` does not judge
+ * these. What can be asked is whether the screen kept still, and how soon it was right once it could be.
+ */
+export function missingWords(
+  sung: readonly Passage[],
+  screen: readonly ScreenChange[],
+  { aheadMs } = DEFAULT_RULES,
+): Unscripted[] {
+  const passages = [...sung].sort((a, b) => a.startMs - b.startMs);
+  const stretches: { startMs: number; endMs: number; untilMs: number }[] = [];
+  passages.forEach((passage, at) => {
+    if (passage.slide !== null || passages[at - 1]?.slide === null) return;
+    const after = passages.findIndex((other, place) => place > at && other.slide !== null);
+    const { endMs } = passages.at(after < 0 ? -1 : after - 1)!;
+    // The slide for what comes next may come up as early as it always may.
+    const untilMs = after < 0 ? endMs : passages[after]!.startMs - aheadMs;
+    stretches.push({ startMs: passage.startMs, endMs, untilMs });
+  });
+  return unscripted(passages, screen, stretches, aheadMs);
+}
+
+/** The same for speech, which may come before, between, over and after the singing. */
+export function duringSpeech<T extends { startMs: number; endMs: number }>(
+  sung: readonly Passage[],
+  screen: readonly ScreenChange[],
+  speech: readonly T[],
+  { aheadMs } = DEFAULT_RULES,
+): (T & Unscripted)[] {
+  const passages = [...sung].sort((a, b) => a.startMs - b.startMs);
+  const stretches = speech.map(({ startMs, endMs }) => ({ startMs, endMs, untilMs: endMs + HEARD_LATE_MS }));
+  return unscripted(passages, screen, stretches, aheadMs).map((result, at) => ({
+    ...speech[at]!,
+    ...result,
+  }));
+}
+
+function unscripted(
+  passages: readonly Passage[],
+  screen: readonly ScreenChange[],
+  stretches: readonly { startMs: number; endMs: number; untilMs: number }[],
+  aheadMs: number,
+): Unscripted[] {
+  const shows = showsOf(screen);
+  const known = passages.filter((passage) => passage.slide !== null);
+  const strayed = ({ from, slide }: Show) => {
+    const now = known.findLast((passage) => passage.startMs <= from);
+    const next = known.find((passage) => passage.startMs > from);
+    const nextFrom = Math.min(
+      now?.lastWordMs ?? Number.NEGATIVE_INFINITY,
+      next ? next.startMs - aheadMs : Number.POSITIVE_INFINITY,
+    );
+    if (now?.slide === slide && from < now.lastWordMs) return false;
+    return !(next?.slide === slide && from >= nextFrom);
+  };
+  return stretches.map(({ startMs, endMs, untilMs }) => {
+    const changed = shows.filter((show) => show.from > startMs && show.from < untilMs);
+    // Where the singing goes on: in the middle of a line that was spoken over, or with the next one.
+    const on = passages.findIndex((passage) => passage.slide !== null && passage.lastWordMs > endMs);
+    const onMs = Math.max(endMs, passages[on]?.startMs ?? 0);
+    const right = on < 0 ? null : rightAgain(passages, shows, onMs, on, aheadMs);
+    return {
+      startMs,
+      endMs,
+      changes: changed.length,
+      astray: changed.filter(strayed).length,
+      returns: on >= 0,
+      backMs: right === null ? null : right - onMs,
+    };
+  });
 }
 
 /** The measures over any number of songs. */
@@ -338,6 +440,33 @@ export function total(songs: readonly SongMeasure[]): Totals {
       blankMs: sum((song) => song.time.blankMs),
     },
     notJudged: count('not_judged') - sum((song) => song.offSlide.count),
+  };
+}
+
+/** A pause this short leaves no time to hear that a slide is over and still be on time with the next. */
+export const SHORT_PAUSE_MS = 800;
+
+/**
+ * The arrivals after a short pause: less than `underMs` between the end of the slide before's last word and the
+ * first word of this one. Only where both are slides and the timing of both can be trusted.
+ */
+export function shortPauses(
+  songs: readonly SongMeasure[],
+  underMs = SHORT_PAUSE_MS,
+): { changes: number; late: number; never: number } {
+  const after = songs.flatMap((song) =>
+    song.passages.filter((result, at) => {
+      const before = song.passages[at - 1]?.passage;
+      if (!before || before.slide === null || before.sure === false) return false;
+      return result.passage.startMs - before.endMs < underMs;
+    }),
+  );
+  const count = (...arrivals: Arrival[]) =>
+    after.filter((result) => arrivals.includes(result.arrival)).length;
+  return {
+    changes: count('ahead', 'in_time', 'late', 'never'),
+    late: count('late'),
+    never: count('never'),
   };
 }
 

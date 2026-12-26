@@ -1,9 +1,9 @@
 /**
  * The composition root: where a configuration file becomes running pieces.
  *
- * Every piece of Seeker is chosen here and nowhere else. Adding a brain, an audio source or a presenter means one
- * more case in one of these functions and one more variant in `config.ts`; nothing else in the program knows
- * which one is plugged in.
+ * Every piece of Seeker is chosen here and nowhere else. Adding a brain, a follower, a timekeeper, an audio source
+ * or a presenter means one more case in one of these functions and one more variant in `config.ts`; nothing else in
+ * the program knows which one is plugged in.
  */
 
 import { readFile } from 'node:fs/promises';
@@ -12,15 +12,24 @@ import { parse } from 'yaml';
 import { createAudioSource, withKeepalive } from '../audio/index.ts';
 import { Duplex1Brain } from '../brain/duplex1.ts';
 import { ScriptedBrain, type ScriptStep } from '../brain/scripted.ts';
-import type { AudioConfig, BrainConfig, PresenterConfig, SeekerConfig } from '../config/config.ts';
+import type {
+  AudioConfig,
+  BrainConfig,
+  FollowerName,
+  PresenterConfig,
+  SeekerConfig,
+  TimekeeperName,
+} from '../config/config.ts';
 import { ConfigError } from '../config/config.ts';
 import type { AudioSource, Brain, Deck, Item, Plan, Presenter } from '../core/types.ts';
 import { DEFAULT_ENGINE_POLICY, Engine, type EngineOptions, type EnginePolicy } from '../engine/engine.ts';
+import { TrackerFollower } from '../follower/tracker.ts';
 import { recordAudio } from '../journal/journal.ts';
 import { deckMatches, itemFromDeck, loadPlanFile, type PlanDraft, resolvePending } from '../plan/index.ts';
 import { MemoryPresenter } from '../presenter/memory.ts';
 import { OrdoPresenter } from '../presenter/ordo.ts';
 import { ProPresenterPresenter } from '../presenter/propresenter.ts';
+import { AtSlideEndTimekeeper } from '../timekeeper/at-slide-end.ts';
 
 /**
  * The room's sound. Live inputs are wrapped so that a stalled device sends silence instead of nothing; `onGap`
@@ -63,6 +72,27 @@ export async function buildBrainFactory(
       ...(config.generationConfig ? { generationConfig: config.generationConfig } : {}),
       wire: options.wire,
     });
+}
+
+/** What keeps the place in an item and what decides when to switch, each by its name. */
+export function buildFollowing(names: {
+  follower: FollowerName;
+  timekeeper: TimekeeperName;
+}): Required<Pick<EngineOptions, 'createFollower' | 'createTimekeeper'>> {
+  return {
+    createFollower: (context) => {
+      switch (names.follower) {
+        case 'tracker':
+          return new TrackerFollower(context);
+      }
+    },
+    createTimekeeper: (context) => {
+      switch (names.timekeeper) {
+        case 'at-slide-end':
+          return new AtSlideEndTimekeeper(context);
+      }
+    },
+  };
 }
 
 /** The thing that shows slides. The in-memory one is built from the plan, so it needs a plan with slides. */
@@ -139,6 +169,7 @@ export function buildEngine(
       (missingMs) => reportGap(missingMs),
     ),
     createBrain: pieces.createBrain,
+    ...buildFollowing(config),
     // A deck the plan does not mention is still followed: its own slides become the item.
     adoptDeck: (deck: Deck) =>
       deck.slides.some((slide) => slide.enabled && slide.text.trim() !== '') ? itemFromDeck(deck) : null,

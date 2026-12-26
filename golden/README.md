@@ -106,8 +106,43 @@ node bin/seeker.mjs golden replay --set tuning --ears perfect
 node bin/seeker.mjs golden score --set tuning perfect
 ```
 
-`--config FILE` takes the `engine:` settings (and, for `live`, the brain) from a Seeker configuration.
+`--config FILE` takes the `engine:` settings, the follower and the timekeeper (and, for `live`, the brain) from a
+Seeker configuration.
 `--json` gives every passage, loss and wrong slide of every song.
+
+### Comparing
+
+```bash
+node bin/seeker.mjs golden compare --ears perfect --follower tracker --timekeeper at-slide-end --arrangement
+```
+
+runs every combination of the ears, followers and timekeepers named (several with commas between them) over the same
+songs and prints one line for each. It saves nothing and never listens to a model: ears are `perfect` or the name of
+an earlier run. It takes the tuning set; the golden one has to be named with `--set golden`.
+
+Things go wrong in real services, and `--case` puts them in, by name:
+
+| Case             | What happens                                                                      | How often, roughly |
+| ---------------- | --------------------------------------------------------------------------------- | ------------------ |
+| `clean`          | Nothing. What counts most, and the default.                                       | 9 songs in 10      |
+| `lyrics`         | 3% of the words on the slides are not quite what is sung.                         | most of the rest   |
+| `order`          | A section of the planned order is skipped, repeated or swapped (`--arrangement`). | 1 in 30            |
+| `missing`        | A whole stanza is sung that is on no slide and in no order.                       | 1 in 50            |
+| `opening-prayer` | Half a minute of speech before the first line, with some of the song's words.     | common             |
+| `closing-prayer` | The same after the last line.                                                     | common             |
+| `encouragement`  | Words called out between and over lines, or the coming line said ahead.           | common             |
+
+There is no right slide during a missing stanza or during speech, so those are not counted as late. A table of their own
+says how often the slide changed, how often to a wrong one, and how soon the right one was up when the singing went on.
+
+The hearing can be damaged too, alone or on top of a case: `--drop`, `--garble` and `--extra` in percent of the words,
+`--delay` and `--jitter` in milliseconds. So can what the cases do: `--lyric-mistakes` and `--encouragement` in percent,
+`--plan-mistakes` and `--missing-sections` in number, `--opening-prayer` and `--closing-prayer` in seconds. Mistakes
+fall the same way every time; `--seeds N` (default 4) says how many different ways each song is tried.
+
+```bash
+node bin/seeker.mjs golden compare --case clean,encouragement --drop 10 --garble 10 --arrangement
+```
 
 ### The rules
 

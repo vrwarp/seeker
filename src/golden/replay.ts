@@ -1,7 +1,7 @@
 /**
  * Seeker follows a song of the set, with nobody at the desk, and leaves a journal to be measured.
  *
- * Three kinds of ears:
+ * It runs with whichever follower and timekeeper it is given, and with today's pair otherwise. Three kinds of ears:
  *
  * - `perfect`: the words that were sung, each heard shortly after it. Free and instant. It asks how well the
  *   tracker does when the hearing is not the problem, which no model can beat.
@@ -23,8 +23,9 @@ import {
   type SeekerEvent,
 } from '../core/types.ts';
 import type { Clock } from '../core/clock.ts';
-import { Engine, type EnginePolicy } from '../engine/engine.ts';
+import { Engine, type EngineOptions, type EnginePolicy } from '../engine/engine.ts';
 import { MemoryPresenter } from '../presenter/memory.ts';
+import type { HeardStep } from './damage.ts';
 import type { GoldenSong } from './dataset.ts';
 import type { ScreenChange } from './measure.ts';
 
@@ -32,8 +33,8 @@ import type { ScreenChange } from './measure.ts';
 export const PERFECT_DELAY_MS = 400;
 
 /** What a listener who makes no mistakes would write down. */
-export function perfectSteps(song: GoldenSong, delayMs = PERFECT_DELAY_MS): ScriptStep[] {
-  return song.sung.flatMap((passage): ScriptStep[] => {
+export function perfectSteps(song: GoldenSong, delayMs = PERFECT_DELAY_MS): HeardStep[] {
+  return song.sung.flatMap((passage): HeardStep[] => {
     if (passage.slide !== null)
       return (passage.words ?? []).map((word) => ({ atMs: word.end + delayMs, say: word.text }));
     const heard = (passage.heard ?? '').split(/\s+/).filter(Boolean);
@@ -43,11 +44,11 @@ export function perfectSteps(song: GoldenSong, delayMs = PERFECT_DELAY_MS): Scri
 }
 
 /** What the room was heard to say in an earlier run, against the start of its sound. */
-export function heardSteps(events: readonly SeekerEvent[]): ScriptStep[] {
+export function heardSteps(events: readonly SeekerEvent[]): HeardStep[] {
   const origin = soundStart(events);
   return events.flatMap((event) =>
     event.type === 'transcript' && event.source === 'room' && event.final
-      ? [{ atMs: event.t - origin, say: event.text }]
+      ? [{ atMs: event.t - origin, say: event.text, ...(event.sung ? { sung: event.sung } : {}) }]
       : [],
   );
 }
@@ -71,7 +72,10 @@ function soundStart(events: readonly SeekerEvent[]): number {
   return start.t;
 }
 
-export interface ReplayOptions {
+/** The follower and timekeeper to replay with. */
+export type FollowingParts = Pick<EngineOptions, 'createFollower' | 'createTimekeeper'>;
+
+export interface ReplayOptions extends FollowingParts {
   item: Item;
   policy: Partial<EnginePolicy>;
   onEvent: (event: SeekerEvent) => void;
@@ -81,14 +85,15 @@ export interface ReplayOptions {
 export async function replayScripted(
   steps: readonly ScriptStep[],
   lengthMs: number,
-  options: ReplayOptions,
+  /** `delayMs`: how long after the singing the words come, for a follower or timekeeper that looks ahead. */
+  options: ReplayOptions & { delayMs?: number },
 ): Promise<void> {
   const clock = new ManualClock();
   const { engine, finished } = await begin(
     options,
     silence(clock, lengthMs),
     clock,
-    () => new ScriptedBrain(steps),
+    () => new ScriptedBrain(steps, { typicalDelayMs: options.delayMs }),
   );
   // Each step lets the engine do what fell due; the end of the sound stops it.
   while (engine.state !== 'stopped' && engine.state !== 'failed') await clock.advance(AUDIO_FRAME_MS);
@@ -119,7 +124,7 @@ export async function replayLive(
 }
 
 async function begin(
-  { item, policy, onEvent }: ReplayOptions,
+  { item, policy, onEvent, createFollower, createTimekeeper }: ReplayOptions,
   audio: AudioSource,
   clock: Clock,
   createBrain: (item: Item) => Brain,
@@ -134,6 +139,8 @@ async function begin(
     createBrain,
     clock,
     policy: { ...policy, armed: true },
+    createFollower,
+    createTimekeeper,
   });
   engine.on(onEvent);
   const finished = new Promise<void>((resolve) => {

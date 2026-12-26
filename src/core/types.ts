@@ -3,7 +3,7 @@
  *
  * Seeker is a pipeline of swappable parts:
  *
- *   AudioSource → Brain (+ Tracker) → Arbiter (guards) → Presenter
+ *   AudioSource → Brain → Follower → Timekeeper → Arbiter (guards) → Presenter
  *
  * fed by a Plan (what the service contains) and watched through an event stream. Nothing in this file does I/O;
  * each part lives in its own folder and depends only on these types.
@@ -247,10 +247,26 @@ export interface BrainUsage {
   estimatedCostUsd: number;
 }
 
+/** From the start of the first word to the end of the last, on the sound's own clock (`AudioFrame.offsetMs`). */
+export interface SoundSpan {
+  startMs: number;
+  endMs: number;
+}
+
 export type BrainEvent =
   | { type: 'status'; status: BrainStatus; detail?: string }
-  /** Words heard in the room (`room`) or said by the model (`model`). `final` false for interim guesses. */
-  | { type: 'transcript'; source: 'room' | 'model'; text: string; final: boolean; streamId: string }
+  /**
+   * Words heard in the room (`room`) or said by the model (`model`). `final` false for interim guesses. `sung`:
+   * when they were sung, for a brain that knows; without it only the moment they arrive is known.
+   */
+  | {
+      type: 'transcript';
+      source: 'room' | 'model';
+      text: string;
+      final: boolean;
+      streamId: string;
+      sung?: SoundSpan;
+    }
   /** The model wants a cue on screen. Answer with `Brain.resolve()`. */
   | { type: 'proposal'; index: number; callId: string; reason?: string; label?: string }
   | { type: 'usage'; usage: BrainUsage }
@@ -266,6 +282,11 @@ export type BrainEvent =
  */
 export interface Brain {
   readonly id: string;
+  /**
+   * How long after a word is over this brain usually has it, milliseconds, when that is known. A follower or
+   * timekeeper that looks ahead needs it to tell how far the singing is beyond the last word heard.
+   */
+  readonly typicalDelayMs?: number;
   /** Open the session for one item. Resolves once audio may be pushed. */
   start(context: BrainContext): Promise<void>;
   /** One 100 ms frame. Never blocks; a brain that cannot keep up drops the oldest audio. */
@@ -277,6 +298,156 @@ export interface Brain {
   /** Close the session. Resolves with the final usage. */
   stop(): Promise<BrainUsage>;
   on(listener: (event: BrainEvent) => void): () => void;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Follower: where are we in the song?
+// ---------------------------------------------------------------------------------------------------------
+
+/** Words heard in the room. All times are on the engine's clock. */
+export interface HeardWords {
+  text: string;
+  /** When the words reached Seeker, which is some time after they were sung. */
+  heardAt: number;
+  /** When they were sung, from the first word's start to the last one's end, if the brain says so. */
+  sung?: { startAt: number; endAt: number };
+}
+
+/** A slide that may follow another. */
+export interface NextSlide {
+  index: number;
+  label: string;
+  /** How likely it is to be the one that follows, 0 to 1. */
+  sure: number;
+}
+
+/** One explanation of the words heard: a slide they may be on, and how far into it. */
+export interface Place {
+  index: number;
+  label: string;
+  /** The word of the slide heard last, from 0, or null when the follower cannot say. */
+  word: number | null;
+  /** How many words the slide has. */
+  words: number;
+  /** How sure the follower is, 0 to 1. */
+  sure: number;
+  /** Lead over the best other explanation. */
+  margin: number;
+  /** Why, in a word or two for the journal. */
+  reason: string;
+  /** What probably comes after this slide, likeliest first. Empty at the end, or when the follower cannot say. */
+  next: NextSlide[];
+}
+
+/**
+ * Whether the words heard belong to the item at all.
+ *
+ * `off_script`: they do not, and the follower knows it: a prayer before the first line, a word of encouragement
+ * between two. That is not the same as being unsure which slide is sung, which is `in_item` with places of
+ * little weight. While it lasts nothing is switched, and what was planned is dropped.
+ */
+export type ItemState = 'in_item' | 'off_script';
+
+/** What a follower makes of everything heard so far. */
+export interface FollowerReport {
+  state: ItemState;
+  /** When the words that led to it were heard. */
+  at: number;
+  /** When the last of them was sung, if known. */
+  sungAt?: number;
+  /** The slide on screen, as the follower was last told, or its first one when it was not told yet. */
+  shown: number | null;
+  /**
+   * Where the singing seems to be, likeliest first. More than one when it could be either; may be empty. Off script,
+   * where it was left.
+   */
+  places: Place[];
+  /** The follower's reasoning, for the `tracker` line of the journal and the console. */
+  journal: { hypotheses: HypothesisView[]; nearBoundary: boolean };
+}
+
+/** What a follower is given when an item begins. */
+export interface FollowerContext {
+  item: Item;
+  /** The brain's `typicalDelayMs`. */
+  recognizerDelayMs?: number;
+}
+
+/**
+ * Keeps track of where in an item the room is, from the words heard. One is made for each item followed.
+ *
+ * It only says where the singing is. Whether and when a slide changes is the timekeeper's business.
+ */
+export interface Follower {
+  readonly id: string;
+  /** The slide on screen as the follower has it: see `FollowerReport.shown`. */
+  readonly shown: number | null;
+  /** Take in words just heard and say where that puts the singing. */
+  hear(words: HeardWords): FollowerReport;
+  /**
+   * The slide on screen changed, whoever changed it, or is known for the first time (`by` null). Called for the
+   * changes this follower led to as well.
+   */
+  moved(index: number, by: ProposalSource | null, at: number): void;
+  /**
+   * Whether the closing words of a slide are the last ones heard, or were a moment ago. This is how the arbiter
+   * tells a number the model says for a slide that is over from a request to go back to it.
+   */
+  justSung(index: number): boolean;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Timekeeper: when to switch?
+// ---------------------------------------------------------------------------------------------------------
+
+/** The settings a person has over the timekeeper, whichever one it is. From the engine's policy. */
+export interface TimekeeperSettings {
+  /** How sure the words must be to go to a slide they are already on (`trackerConfidence`). */
+  confidence: number;
+  /** And how far ahead of any other explanation (`trackerMargin`). */
+  margin: number;
+  /** Whether a slide may be shown before any of its words are heard (`advanceAtSlideEnd`). */
+  showAhead: boolean;
+}
+
+export interface TimekeeperContext {
+  item: Item;
+  /** The brain's `typicalDelayMs`. */
+  recognizerDelayMs?: number;
+  settings: TimekeeperSettings;
+}
+
+/** "Show slide `index` at time `at`." */
+export interface PlannedSwitch {
+  index: number;
+  /** On the engine's clock. Now, or a time already gone, means at once. */
+  at: number;
+  /** These four are written in the journal with the proposal. */
+  confidence: number;
+  margin: number;
+  reason: string;
+  label: string;
+}
+
+/**
+ * Decides when to switch, from the follower's reports and the clock. One is made for each item followed.
+ *
+ * It never sets a timer: it says what is wanted and when, and the engine keeps the time, on its own clock.
+ */
+export interface Timekeeper {
+  readonly id: string;
+  /**
+   * Asked after every report. The answer is the whole plan from here on and takes the place of the one before:
+   * the same switch again keeps it, another one replaces it, and null cancels it.
+   *
+   * What is planned is only a wish. When its time comes it goes through the arbiter like every other request, and
+   * the engine drops it when the slide changes in any other way first.
+   *
+   * A report that is `off_script` must be answered with null. The engine holds to that whatever the answer.
+   */
+  decide(report: FollowerReport, now: number): PlannedSwitch | null;
+  /** The slide on screen changed. What was planned is already dropped; this is for whatever else it keeps. */
+  moved?(index: number, by: ProposalSource, at: number): void;
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -305,8 +476,16 @@ export type SeekerEventBody =
   | { type: 'brain.status'; status: BrainStatus; detail?: string }
   | { type: 'brain.wire'; direction: 'in' | 'out'; event: Record<string, unknown> }
   | { type: 'brain.error'; message: string; code?: string; fatal: boolean }
-  | { type: 'transcript'; source: 'room' | 'model'; text: string; final: boolean; streamId: string }
-  | { type: 'tracker'; hypotheses: HypothesisView[]; nearBoundary: boolean }
+  | {
+      type: 'transcript';
+      source: 'room' | 'model';
+      text: string;
+      final: boolean;
+      streamId: string;
+      sung?: SoundSpan;
+    }
+  /** `offScript` is only there when the follower says the words are not the item's. */
+  | { type: 'tracker'; hypotheses: HypothesisView[]; nearBoundary: boolean; offScript?: true }
   | { type: 'proposal'; proposal: Proposal }
   | { type: 'decision'; decision: Decision }
   | { type: 'presenter.observed'; index: number | null; deck?: DeckRef }

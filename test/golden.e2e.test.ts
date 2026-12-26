@@ -119,7 +119,7 @@ describe('the golden command', () => {
   it('exits with an error for what it cannot do', async () => {
     expect((await golden('score', 'nothing', '--data', root)).code).toBe(2);
     expect((await golden('list', '--set', 'training', '--data', root)).code).toBe(2);
-    expect((await golden()).err).toContain('say list, mark, check, replay or score');
+    expect((await golden()).err).toContain('say list, mark, check, replay, score or compare');
   });
 });
 
