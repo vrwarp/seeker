@@ -3,16 +3,20 @@
  *
  *   AudioSource ──▶ Brain ──▶ proposals ─┐
  *                     │                  ├──▶ arbiter (guards) ──▶ Presenter
- *                     └▶ room words ──▶ Tracker ──▶ proposals ─┘        │
- *                                                   operator ──▶────────┘
- *                                    reconcile loop ◀── what is really on screen
+ *                     └▶ room words ─┐   │                            │
+ *                                    ▼   │                            │
+ *           Follower ──▶ Timekeeper ─────┘       operator ──▶─────────┤
+ *       (where are we)   (when to switch)                             │
+ *                              reconcile loop ◀── what is really on screen
  *
  * Three rules hold whichever model is plugged in:
  *
- * 1. Every slide change, from the model, the tracker, the copilot or a button, goes through the same arbiter
- *    and the same guards. Nothing reaches the presenter any other way.
+ * 1. Every slide change, from the model, the timekeeper, the copilot or a button, goes through the same arbiter
+ *    and the same guards. Nothing reaches the presenter any other way. (The journal calls what the follower and
+ *    the timekeeper ask for together `tracker`, whichever two are plugged in.)
  * 2. The presenter is the truth. A loop keeps reading the slide that is really on screen; a change Seeker did not
- *    ask for is a human, who wins, and automatic sources stay quiet for a while.
+ *    ask for is a human, who wins, and automatic sources stay quiet for a while. A switch planned for later is
+ *    dropped the moment the slide changes in any other way.
  * 3. Disarmed means watching only. Proposals are still judged and recorded ("would have fired"), which is how
  *    Seeker is rehearsed and scored against a human operator before it is trusted.
  *
@@ -34,8 +38,9 @@ import {
   type TriggerPolicy,
 } from '../core/guards.ts';
 import { checkScreen, type ScreenVerdict } from '../core/screen.ts';
-import { detectRepeatCue, PositionTracker } from '../core/tracker.ts';
+import { detectRepeatCue } from '../core/tracker.ts';
 import {
+  AUDIO_FRAME_MS,
   type AudioFrame,
   type AudioSource,
   type Brain,
@@ -48,14 +53,23 @@ import {
   type DecisionReason,
   DeskInChargeError,
   type EngineState,
+  type Follower,
+  type FollowerContext,
+  type HeardWords,
   type Item,
   type Plan,
+  type PlannedSwitch,
   type Presenter,
   type Proposal,
   type ProposalSource,
   type SeekerEvent,
   type SeekerEventListener,
+  type SoundSpan,
+  type Timekeeper,
+  type TimekeeperContext,
 } from '../core/types.ts';
+import { TrackerFollower } from '../follower/tracker.ts';
+import { AtSlideEndTimekeeper } from '../timekeeper/at-slide-end.ts';
 
 export interface EnginePolicy {
   /** Start armed. Off by default: a person arms Seeker once they see it following correctly. */
@@ -105,6 +119,10 @@ export interface EngineOptions {
   audio: AudioSource;
   /** A fresh brain for an item. Called once per item followed. */
   createBrain: (item: Item) => Brain;
+  /** What keeps the place in an item. Default: the lyric tracker. */
+  createFollower?: (context: FollowerContext) => Follower;
+  /** What decides when to switch. Default: at the end of a slide, or once the words are on another. */
+  createTimekeeper?: (context: TimekeeperContext) => Timekeeper;
   /** Build an item for a deck the plan does not mention. Without it, such decks are not followed. */
   adoptDeck?: (deck: Deck) => Item | null;
   /** Which item of the plan a live deck belongs to, when the plan names decks itself. An item id, or null. */
@@ -146,7 +164,10 @@ interface Following {
   deck: DeckRef | null;
   brain: Brain;
   unsubscribe: () => void;
-  tracker: PositionTracker;
+  follower: Follower;
+  timekeeper: Timekeeper;
+  /** Drops the switch that is planned for later; null when there is none. */
+  planned: AbortController | null;
   tracking: TrackingState;
   policy: TriggerPolicy;
   indices: Set<number>;
@@ -160,11 +181,11 @@ interface Following {
    * Seeker stays on the person's choice instead of following the presenter back.
    */
   chosenOver: DeckRef | null;
-  /** The tracker's last request and when it was made, so that the next few words do not each repeat it. */
+  /** The timekeeper's last request and when it was made, so that the next few words do not each repeat it. */
   trackerAsked: { move: string; at: number } | null;
 }
 
-/** How long the tracker keeps quiet about a slide it has just asked for, when Seeker is changing slides. */
+/** How long the timekeeper keeps quiet about a slide it has just asked for, when Seeker is changing slides. */
 const TRACKER_REPEAT_MS = 1500;
 
 export class Engine {
@@ -189,6 +210,8 @@ export class Engine {
   #retryDelayMs = 5000;
   #startedAt: number | null = null;
   #stoppedAt: number | null = null;
+  /** The engine's clock at the start of the sound (frame offset 0); null before any has come. */
+  #soundOrigin: number | null = null;
   #loops: Promise<void>[] = [];
   readonly #counts = { fired: 0, refused: 0, overrides: 0, bySource: {} as Record<string, number> };
 
@@ -290,6 +313,7 @@ export class Engine {
   async stop(reason = 'stopped'): Promise<BrainUsage> {
     if (this.#state === 'stopped' || this.#state === 'idle') return this.#totalUsage() ?? zeroUsage();
     this.#setState('stopping', reason);
+    this.#cancelPlanned(this.#following);
     this.#abort.abort();
     await this.#options.audio.stop().catch(() => undefined);
     await Promise.allSettled(this.#loops);
@@ -414,22 +438,8 @@ export class Engine {
     const live = deck && sameDeck(deck.ref, resolved.deck) ? deck.currentIndex : null;
     if (live !== null && indices.has(live)) tracking.currentIndex = live;
 
-    const song = resolved.kind === 'song';
-    const tracker = new PositionTracker(
-      resolved.cues.map((cue) => ({
-        index: cue.index,
-        text: cue.text,
-        // Outside songs every reading stands alone, so each must be its own section to be a candidate.
-        label:
-          song || cue.match !== 'verbatim' ? cue.label : cue.label || cue.reference || `reading ${cue.index}`,
-        verbatim: cue.match === 'verbatim',
-      })),
-      song ? (resolved.arrangement ?? null) : null,
-    );
-    if (tracking.currentIndex !== null) tracker.anchor(tracking.currentIndex);
-
     // Jumps are normal wherever something is sung or read verbatim; a purely paraphrased item is sequential.
-    const nonlinear = song || resolved.cues.some((cue) => cue.match === 'verbatim');
+    const nonlinear = resolved.kind === 'song' || resolved.cues.some((cue) => cue.match === 'verbatim');
     const policy: TriggerPolicy = {
       yieldMs: this.#policy.yieldMs,
       maxJump: this.#policy.maxJump,
@@ -437,12 +447,29 @@ export class Engine {
     };
 
     const brain = this.#options.createBrain(resolved);
+    const context: FollowerContext = {
+      item: resolved,
+      ...(brain.typicalDelayMs === undefined ? {} : { recognizerDelayMs: brain.typicalDelayMs }),
+    };
+    const follower = this.#options.createFollower?.(context) ?? new TrackerFollower(context);
+    if (tracking.currentIndex !== null) follower.moved(tracking.currentIndex, null, this.#clock.now());
+    const timing: TimekeeperContext = {
+      ...context,
+      settings: {
+        confidence: this.#policy.trackerConfidence,
+        margin: this.#policy.trackerMargin,
+        showAhead: this.#policy.advanceAtSlideEnd,
+      },
+    };
+    const timekeeper = this.#options.createTimekeeper?.(timing) ?? new AtSlideEndTimekeeper(timing);
     const following: Following = {
       item: resolved,
       deck: resolved.deck ?? null,
       brain,
       unsubscribe: () => undefined,
-      tracker,
+      follower,
+      timekeeper,
+      planned: null,
       tracking,
       policy,
       indices,
@@ -480,6 +507,7 @@ export class Engine {
     const following = this.#following;
     if (!following) return;
     this.#following = null;
+    this.#cancelPlanned(following);
     const usage = await following.brain.stop().catch(() => null);
     following.unsubscribe();
     if (usage) this.#spent = addUsage(this.#spent, usage);
@@ -529,9 +557,10 @@ export class Engine {
           text: event.text,
           final: event.final,
           streamId: event.streamId,
+          ...(event.sung ? { sung: event.sung } : {}),
         });
         if (event.source === 'room' && event.final && event.text.trim() !== '')
-          this.#heard(following, event.text);
+          this.#heard(following, event.text, event.sung);
         return;
       }
       case 'proposal': {
@@ -564,16 +593,23 @@ export class Engine {
     }
   }
 
-  /** Words heard in the room: feed the tracker and let it speak up when it is sure. */
-  #heard(following: Following, text: string): void {
-    const { tracker } = following;
-    tracker.feed(text);
+  /** Words heard in the room: the follower says where that puts us, and the timekeeper what to do about it. */
+  #heard(following: Following, text: string, sung?: SoundSpan): void {
+    const now = this.#clock.now();
+    const origin = this.#soundOrigin;
+    const words: HeardWords = {
+      text,
+      heardAt: now,
+      ...(sung && origin !== null
+        ? { sung: { startAt: origin + sung.startMs, endAt: origin + sung.endMs } }
+        : {}),
+    };
+    const report = following.follower.hear(words);
     const cue = detectRepeatCue(text);
     if (cue) this.log.emit({ type: 'note', text: `Leader cue heard: "${cue}"` });
-    const hypotheses = tracker.hypotheses();
     this.log.emit({
       type: 'tracker',
-      hypotheses: hypotheses.slice(0, 5).map((hypothesis) => ({
+      hypotheses: report.journal.hypotheses.slice(0, 5).map((hypothesis) => ({
         index: hypothesis.index,
         label: hypothesis.label,
         reason: hypothesis.reason,
@@ -581,38 +617,75 @@ export class Engine {
         prior: hypothesis.prior,
         score: round(hypothesis.score),
       })),
-      nearBoundary: tracker.nearBoundary(),
+      nearBoundary: report.journal.nearBoundary,
     });
     if (!this.#policy.trackerAutofire) return;
-    // Words of another slide are the stronger sign. Without them, the last words of this slide call for the
-    // planned next one.
-    let proposal = tracker.propose();
-    if (
-      proposal &&
-      (proposal.confidence < this.#policy.trackerConfidence || proposal.margin < this.#policy.trackerMargin)
-    ) {
-      proposal = null;
+    const wanted = following.timekeeper.decide(report, now);
+    this.#cancelPlanned(following); // the answer takes the place of whatever was planned before
+    if (!wanted) return;
+    if (wanted.at > now) void this.#keepTime(following, wanted);
+    else this.#switchNow(following, wanted);
+  }
+
+  /** Wait for the time of a planned switch, then ask for it, unless it was dropped in the meantime. */
+  async #keepTime(following: Following, wanted: PlannedSwitch): Promise<void> {
+    const plan = new AbortController();
+    following.planned = plan;
+    const { signal } = plan;
+    try {
+      await this.#clock.sleep(wanted.at - this.#clock.now(), signal);
+    } catch {
+      return; // dropped
     }
-    // The end of a slide is judged by the tracker's own measures: how much of the slide was heard, and how
-    // exactly its last words. `trackerConfidence` is about words of another slide, and does not apply.
-    if (!proposal && this.#policy.advanceAtSlideEnd) proposal = tracker.atSlideEnd();
-    if (!proposal) return;
+    // The plan was made for the slide that was up at the time. A person may have moved on since, at the desk,
+    // without the regular look at the screen having noticed: look now rather than take the screen from them.
+    if (following.deck) {
+      const observed = await this.#options.presenter.currentIndex(following.deck).catch(() => null);
+      if (signal.aborted) return;
+      this.#noticed(following, observed);
+    }
+    // And let whatever was asked for first be settled: a change of slide among it drops this plan.
+    for (let settled: unknown = null; settled !== this.#queue && !signal.aborted; ) {
+      settled = this.#queue;
+      await settled;
+    }
+    if (signal.aborted) return;
+    following.planned = null;
+    this.#switchNow(following, wanted);
+  }
+
+  #cancelPlanned(following: Following | null): void {
+    following?.planned?.abort();
+    if (following) following.planned = null;
+  }
+
+  /** Ask the arbiter for the switch the timekeeper wants. */
+  #switchNow(following: Following, wanted: PlannedSwitch): void {
     // Words arrive one at a time, and each of the next few makes the same case again. Said once is enough:
     // for a moment while Seeker is changing slides (a refusal may lapse), and until the slide on screen
     // changes while it is only watching.
-    const move = `${following.tracking.currentIndex}>${proposal.index}`;
+    const move = `${following.tracking.currentIndex}>${wanted.index}`;
     const now = this.#clock.now();
     const asked = following.trackerAsked;
     if (asked && asked.move === move && (!this.#armed || now - asked.at < TRACKER_REPEAT_MS)) return;
     following.trackerAsked = { move, at: now };
     void this.#propose({
       source: 'tracker',
-      index: proposal.index,
-      confidence: round(proposal.confidence),
-      margin: round(proposal.margin),
-      reason: proposal.reason,
-      label: proposal.label,
+      index: wanted.index,
+      confidence: round(wanted.confidence),
+      margin: round(wanted.margin),
+      reason: wanted.reason,
+      label: wanted.label,
     });
+  }
+
+  /** The slide on screen changed: tell everyone who keeps a place, and drop what was planned for the old one. */
+  #moved(following: Following, index: number, by: ProposalSource): void {
+    this.#cancelPlanned(following);
+    const now = this.#clock.now();
+    following.follower.moved(index, by, now);
+    following.timekeeper.moved?.(index, by, now);
+    following.brain.notifyPosition(index, by);
   }
 
   // -----------------------------------------------------------------------------------------------------
@@ -629,6 +702,8 @@ export class Engine {
       itemId: following?.item.id ?? '',
       at: this.log.now(),
     };
+    // A person has asked for a slide: nothing planned before that may still come up, whatever becomes of it.
+    if (isHuman(request.source)) this.#cancelPlanned(following);
     const run = this.#queue.then(() => this.#decide(proposal, following));
     this.#queue = run.catch(() => undefined);
     return run;
@@ -636,8 +711,7 @@ export class Engine {
 
   async #decide(proposal: Proposal, following: Following | null): Promise<Decision> {
     this.log.emit({ type: 'proposal', proposal });
-    const byHuman =
-      proposal.source === 'operator' || proposal.source === 'copilot' || proposal.source === 'script';
+    const byHuman = isHuman(proposal.source);
     const refuse = (reason: DecisionReason, current: number | null): Decision => {
       const decision: Decision = { proposal, allow: false, reason, fired: false, currentIndex: current };
       return this.#record(decision, following);
@@ -657,7 +731,7 @@ export class Engine {
     if (
       proposal.source === 'model' &&
       tracking.leftIndex === proposal.index &&
-      following.tracker.endHeard(proposal.index)
+      following.follower.justSung(proposal.index)
     ) {
       return refuse('already_sung', tracking.currentIndex);
     }
@@ -694,8 +768,7 @@ export class Engine {
       this.log.emit({ type: 'note', text: 'The presenter is taking slides from Seeker again' });
     }
     recordCommand(tracking, proposal.index, this.#clock.now(), byHuman);
-    following.tracker.anchor(proposal.index);
-    following.brain.notifyPosition(proposal.index, proposal.source);
+    this.#moved(following, proposal.index, proposal.source);
     return this.#record(
       {
         proposal,
@@ -731,9 +804,14 @@ export class Engine {
     let peak = 0;
     let sumSquares = 0;
     let samples = 0;
+    let first: number | null = null;
     try {
       for await (const frame of this.#options.audio.frames()) {
         if (this.#abort.signal.aborted) break;
+        // A frame is handed over once it is over. Kept up with each one, so that a slow or stalled input does
+        // not leave the two clocks apart.
+        first ??= frame.offsetMs;
+        this.#soundOrigin = this.#clock.now() - AUDIO_FRAME_MS - (frame.offsetMs - first);
         this.#following?.brain.pushAudio(frame);
         ({ peak, sumSquares, samples } = accumulate(frame, peak, sumSquares, samples));
         sinceLevel += 1;
@@ -820,29 +898,33 @@ export class Engine {
       }
       return;
     }
-    const seen = observe(following.tracking, observed, this.#clock.now());
-    if (seen.kind !== 'unchanged') {
-      this.log.emit({
-        type: 'presenter.observed',
-        index: observed,
-        ...(following.deck ? { deck: following.deck } : {}),
-      });
-      if (seen.kind === 'override') {
-        this.#counts.overrides += 1;
-        following.tracker.anchor(seen.to);
-        following.brain.notifyPosition(seen.to, 'operator');
-        this.log.emit({
-          type: 'operator.override',
-          from: seen.from,
-          to: seen.to,
-          yieldMs: following.policy.yieldMs,
-        });
-      } else if (following.tracker.currentIndex !== seen.index) {
-        following.tracker.anchor(seen.index);
-      }
-    }
+    this.#noticed(following, observed);
     if (observed !== null && observed !== following.screenChecked)
       await this.#checkScreen(following, observed);
+  }
+
+  /** Take in a reading of the slide that is really on screen. One that Seeker did not ask for is a person's. */
+  #noticed(following: Following, observed: number | null): void {
+    const seen = observe(following.tracking, observed, this.#clock.now());
+    if (seen.kind === 'unchanged') return;
+    this.log.emit({
+      type: 'presenter.observed',
+      index: observed,
+      ...(following.deck ? { deck: following.deck } : {}),
+    });
+    if (seen.kind === 'override') {
+      this.#counts.overrides += 1;
+      this.#moved(following, seen.to, 'operator');
+      this.log.emit({
+        type: 'operator.override',
+        from: seen.from,
+        to: seen.to,
+        yieldMs: following.policy.yieldMs,
+      });
+    } else if (following.follower.shown !== seen.index) {
+      this.#cancelPlanned(following);
+      following.follower.moved(seen.index, null, this.#clock.now());
+    }
   }
 
   /**
@@ -933,6 +1015,11 @@ export function eventsOf<T extends SeekerEvent['type']>(
   type: T,
 ): Extract<SeekerEvent, { type: T }>[] {
   return events.filter((event): event is Extract<SeekerEvent, { type: T }> => event.type === type);
+}
+
+/** Whether a person asked: at the desk, in the console, or through the copilot. */
+function isHuman(source: ProposalSource): boolean {
+  return source === 'operator' || source === 'copilot' || source === 'script';
 }
 
 function zeroUsage(): BrainUsage {

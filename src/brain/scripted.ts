@@ -12,16 +12,18 @@ import type {
   BrainUsage,
   Decision,
   ProposalSource,
+  SoundSpan,
 } from '../core/types.ts';
 
 export type ScriptStep =
   /** At `atMs` of audio, propose slide `index` (a deck index), as a model's function call would. */
   | { atMs: number; propose: number; reason?: string }
-  /** At `atMs` of audio, these words are heard in the room (or said by the model). */
-  | { atMs: number; say: string; source?: 'room' | 'model' };
+  /** At `atMs` of audio, these words are heard in the room (or said by the model); `sung`: when they were sung. */
+  | { atMs: number; say: string; source?: 'room' | 'model'; sung?: SoundSpan };
 
 export class ScriptedBrain implements Brain {
   readonly id = 'scripted';
+  readonly typicalDelayMs?: number;
   readonly #steps: ScriptStep[];
   readonly #listeners = new Set<(event: BrainEvent) => void>();
   /** Every decision the engine sent back, for assertions. */
@@ -32,7 +34,9 @@ export class ScriptedBrain implements Brain {
   #frames = 0;
   #started = false;
 
-  constructor(steps: readonly ScriptStep[]) {
+  /** `typicalDelayMs`: how long after the singing the script's words come, for a script that imitates a listener. */
+  constructor(steps: readonly ScriptStep[], options: { typicalDelayMs?: number } = {}) {
+    if (options.typicalDelayMs !== undefined) this.typicalDelayMs = options.typicalDelayMs;
     this.#steps = [...steps].sort((a, b) => a.atMs - b.atMs);
   }
 
@@ -68,6 +72,7 @@ export class ScriptedBrain implements Brain {
           text: step.say,
           final: true,
           streamId: `script:${this.#next}`,
+          ...(step.sung ? { sung: step.sung } : {}),
         });
       }
     }

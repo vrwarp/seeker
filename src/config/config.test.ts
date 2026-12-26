@@ -21,6 +21,8 @@ describe('parseConfig', () => {
         profile: { style: 'callout', backchannel: 'default', interruption: 'default' },
         stallSeconds: 45,
       },
+      follower: 'tracker',
+      timekeeper: 'at-slide-end',
       presenter: { kind: 'propresenter', host: '127.0.0.1', protocol: 'http', timeoutMs: 2000 },
       engine: {
         armed: false,
@@ -79,6 +81,15 @@ describe('parseConfig', () => {
     expect(() => parseConfig({ brain: { kind: 'gpt-live' } }, '/x', env)).toThrow(ConfigError);
     expect(() => parseConfig({}, '/x', env)).toThrow(/brain/);
     expect(() => parseConfig(null, '/x', env)).toThrow(/brain/);
+  });
+
+  it('names the followers and timekeepers there are when asked for one there is not', () => {
+    expect(() => parseConfig({ ...minimal, follower: 'crystal-ball' }, '/x', env)).toThrow(
+      'follower: there is no follower "crystal-ball"; there is tracker',
+    );
+    expect(() => parseConfig({ ...minimal, timekeeper: 'metronome' }, '/x', env)).toThrow(
+      'timekeeper: there is no timekeeper "metronome"; there is at-slide-end',
+    );
   });
 
   it('says which environment variable is missing and where it was asked for', () => {

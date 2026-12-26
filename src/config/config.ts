@@ -1,8 +1,8 @@
 /**
  * Seeker's configuration: one YAML file that names each piece and its settings.
  *
- * Every piece is swappable here and nowhere else: where the audio comes from, which brain listens, which
- * presenter shows the slides, whether the copilot is on. `${NAME}` is replaced by the environment variable NAME,
+ * Every piece is swappable here and nowhere else: where the audio comes from, which brain listens, what follows
+ * the song and what times the switches, which presenter shows the slides, whether the copilot is on. `${NAME}` is replaced by the environment variable NAME,
  * so keys stay out of the file. Unknown keys are errors: a misspelt setting must not be silently ignored on a
  * Sunday morning.
  */
@@ -75,6 +75,18 @@ const brain = z.discriminatedUnion('kind', [
   }),
 ]);
 
+/** What keeps the place in a song, and what decides when to switch. `src/app/build.ts` makes them. */
+export const FOLLOWERS = ['tracker'] as const;
+export const TIMEKEEPERS = ['at-slide-end'] as const;
+export type FollowerName = (typeof FOLLOWERS)[number];
+export type TimekeeperName = (typeof TIMEKEEPERS)[number];
+
+/** One of a few names. An unknown one is answered with the names there are. */
+const oneOf = <const T extends readonly [string, ...string[]]>(what: string, names: T) =>
+  z.enum(names, {
+    error: ({ input }) => `there is no ${what} ${JSON.stringify(input)}; there is ${names.join(', ')}`,
+  });
+
 const presenter = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('propresenter'),
@@ -124,6 +136,8 @@ const schema = z.strictObject({
   plan: z.string().optional(),
   audio: audio.default({ kind: 'device' }),
   brain,
+  follower: oneOf('follower', FOLLOWERS).default('tracker'),
+  timekeeper: oneOf('timekeeper', TIMEKEEPERS).default('at-slide-end'),
   presenter: presenter.default({
     kind: 'propresenter',
     host: '127.0.0.1',
