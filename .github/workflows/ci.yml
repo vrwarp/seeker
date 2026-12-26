@@ -76,6 +76,10 @@ jobs:
       - name: Install ffmpeg
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
 
+      # Without this, pip takes the build for NVIDIA cards, several GB of it.
+      - name: Install PyTorch for the processor
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+
       - name: Install
         run: pip install -e ".[dev]"
 

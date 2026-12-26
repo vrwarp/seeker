@@ -17,7 +17,9 @@ export function decodeText(bytes: Uint8Array): string {
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
-    return new TextDecoder('windows-1252').decode(bytes);
+    // `stream` changes nothing for one-byte letters, but keeps clear of a shortcut in some Node versions (22.21.1 and
+    // 25.2.1 among them) that reads 0x80 to 0x9f, the curly apostrophe included, as control characters.
+    return new TextDecoder('windows-1252').decode(bytes, { stream: true });
   }
 }
 

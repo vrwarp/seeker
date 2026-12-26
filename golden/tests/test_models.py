@@ -53,3 +53,19 @@ def test_a_file_that_is_not_the_one_expected_is_not_kept(published):
     with pytest.raises(RuntimeError, match="is not the file expected"):
         models.model("voice")
     assert list(published.cache.iterdir()) == []
+
+
+def test_a_folder_of_files_is_there_whole_or_not_at_all(published, tmp_path, monkeypatch):
+    page = tmp_path / "page"
+    files = {"config.json": b"{}", "weights.bin": b"numbers"}
+    for name, data in files.items():
+        (page / name).write_bytes(data)
+    listed = [(name, hashlib.sha256(data).hexdigest()) for name, data in files.items()]
+    monkeypatch.setitem(models.FOLDERS, "words", ("words-1", page.as_uri() + "/", listed))
+    got = models.model("words")
+    assert got == published.cache / "words-1"
+    assert {p.name: p.read_bytes() for p in got.iterdir()} == files
+    monkeypatch.setitem(models.FOLDERS, "words", ("words-2", page.as_uri() + "/", [listed[0], ("weights.bin", "0" * 64)]))
+    with pytest.raises(RuntimeError, match="is not the file expected"):
+        models.model("words")
+    assert [p.name for p in published.cache.iterdir()] == ["words-1"]

@@ -35,7 +35,7 @@ jobs:
   selftest:
     name: extract and score a made-up service
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -54,7 +54,7 @@ jobs:
           node-version: '22'
           cache: pnpm
 
-      # Some 450 MB. The names and checksums are in models.py, so a change there fetches them anew.
+      # Some 5.5 GB. The names and checksums are in models.py, so a change there fetches them anew.
       - name: Keep the models
         uses: actions/cache@v4
         with:
@@ -63,6 +63,10 @@ jobs:
 
       - name: Install ffmpeg and espeak-ng
         run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng
+
+      # Without this, pip takes the build for NVIDIA cards, several GB of it.
+      - name: Install PyTorch for the processor
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu
 
       - name: Install the extractor
         run: pip install -e "./golden[selftest]"
