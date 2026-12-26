@@ -591,6 +591,76 @@ describe('slides that open with the same line', () => {
   });
 });
 
+describe('copies of a slide', () => {
+  const slides = (texts: readonly [string, string][]): TrackerBlock[] =>
+    texts.map(([label, text], index) => ({ index, label, text }));
+
+  it('do not hold each other back: the one the plan comes to next is shown', () => {
+    const deck = slides([
+      ['Verse 1', 'Lanterns over the harbour wall tonight'],
+      ['Refrain 1', 'Carry the river home to the sea'],
+      ['Verse 2', 'Sparrows under the chapel roof at dawn'],
+      ['Refrain 2', 'Carry the river home to the sea'],
+      ['Refrain 3', 'Carry the river home to the sea'],
+    ]);
+    const tracker = new PositionTracker(deck, ['Verse 1', 'Verse 2', 'Refrain 2', 'Refrain 3']);
+    tracker.anchor(0);
+    // The plan has verse 2 next, and the refrain is sung instead. Three slides have its words.
+    tracker.feed('carry the river home to the sea');
+    expect(tracker.propose()).toMatchObject({ index: 3 });
+  });
+
+  it('are no reason to leave the one on screen', () => {
+    const deck = slides([
+      ['Refrain 1', 'Carry the river home to the sea'],
+      ['Refrain 2', 'Carry the river home to the sea'],
+    ]);
+    const tracker = new PositionTracker(deck, null);
+    tracker.anchor(0);
+    tracker.feed('carry the river home to the sea carry the river');
+    expect(tracker.propose()).toBeNull();
+  });
+
+  it('are each sung in full before the next comes up', () => {
+    const deck = slides([
+      ['Tag', 'Ever onward\nEver onward'],
+      ['Tag', 'Ever onward\nEver onward'],
+      ['Tag', 'Ever onward\nEver onward'],
+      ['End', 'Lanterns over the harbour wall tonight'],
+    ]);
+    const tracker = new PositionTracker(deck, ['Tag', 'End']);
+    tracker.anchor(0);
+    const heard: [number, number][] = [];
+    for (let word = 1; word <= 12; word += 1) {
+      tracker.feed(word % 2 ? 'ever' : 'onward');
+      const next = tracker.atSlideEnd();
+      if (!next) continue;
+      heard.push([word, next.index]);
+      tracker.anchor(next.index);
+    }
+    // Four words each. The words of the copy before are not counted again.
+    expect(heard).toEqual([
+      [4, 1],
+      [8, 2],
+      [12, 3],
+    ]);
+  });
+
+  it('with a word or two changed are told apart by the plan', () => {
+    const deck = slides([
+      ['Bridge 1', 'When morning calls the sleeping valley then the valley will rise and sing'],
+      ['Verse', 'Lanterns over the harbour wall tonight'],
+      ['Bridge 2', 'When evening calls the sleeping valley then the valley will rise and sing'],
+    ]);
+    const tracker = new PositionTracker(deck, ['Bridge 1', 'Verse', 'Bridge 2']);
+    tracker.anchor(0);
+    tracker.anchor(1);
+    // Heard as the first of them, with the second planned: a word that was misheard is likelier than a leap.
+    tracker.feed('when morning calls the sleeping valley');
+    expect(tracker.propose()).toMatchObject({ index: 2 });
+  });
+});
+
 describe('a chorus the plan did not call for', () => {
   // Slides: 0 and 1 are verse 1, 2 and 3 the chorus, 4 and 5 verse 2. The plan: verse 1, chorus, verse 2, chorus.
   it('is followed, and costs two late slides: the repeat itself and the section after it', () => {
