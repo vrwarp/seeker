@@ -75,6 +75,13 @@ const END_WORDS_MAX = 6;
 const SLIDE_JUMP_WORDS_MIN = 5;
 /** How many words of something else may have followed a slide's closing words for them to count as just heard. */
 const END_TRAIL_MAX = 8;
+/**
+ * Two slides with this much of their words in common are the same words sung with a change (one verse for the
+ * morning and the same one for the evening). What is heard seldom tells them apart, so the plan has to.
+ */
+const NEAR_COPY = 0.8;
+/** How far behind the best match a near copy may be and still be taken because the plan comes to it next. */
+const NEAR_COPY_SLACK = 0.2;
 
 export type HypothesisReason =
   | 'current'
@@ -171,6 +178,8 @@ export class PositionTracker {
   readonly #blockTokens = new Map<number, string[]>();
   /** Slides whose closing words also occur earlier in the slide, where hearing them proves less. */
   readonly #endingRecurs = new Set<number>();
+  /** The words of each slide in one string: slides that share it are copies, which no words can tell apart. */
+  readonly #wording = new Map<number, string>();
   readonly #labels = new Map<number, string>();
   readonly #verbatim = new Map<number, boolean>();
   /** Consecutive blocks sharing a label; each section's first slide is a repeat or jump target. */
@@ -187,6 +196,8 @@ export class PositionTracker {
    * it up, when it came up by its words. They count towards how much of the slide has been heard.
    */
   #entryCredit = 0;
+  /** The slide on screen came straight after a copy of it: the words heard so far were sung on that one. */
+  #afterCopy = false;
   /**
    * Whether the place in the plan is believed. It is lost when the service goes somewhere the plan did not say
    * (a repeat, a jump, a person going elsewhere), or when a slide shown ahead of its words is never sung. It is
@@ -217,6 +228,7 @@ export class PositionTracker {
     for (const block of blocks) {
       const words = tokens(block.text);
       this.#blockTokens.set(block.index, words);
+      this.#wording.set(block.index, words.join(' '));
       if (endingRecurs(words)) this.#endingRecurs.add(block.index);
       this.#labels.set(block.index, block.label);
       this.#verbatim.set(block.index, block.verbatim !== false);
@@ -402,7 +414,8 @@ export class PositionTracker {
       this.#offPath = slideIndex;
     }
     this.#tokensSinceFire = 0;
-    this.#entryCredit = this.#openingHeard(slideIndex);
+    this.#afterCopy = moved && from !== null && this.#copies(from, slideIndex);
+    this.#entryCredit = this.#afterCopy ? 0 : this.#openingHeard(slideIndex);
     // Only a slide whose words can be recognised can be found never to have been sung.
     const recognisable =
       (this.#blockTokens.get(slideIndex)?.length ?? 0) > 0 && !!this.#verbatim.get(slideIndex);
@@ -535,9 +548,10 @@ export class PositionTracker {
     if (!this.#verbatim.get(current) || !this.#verbatim.get(next)) return null;
     const block = this.#blockTokens.get(current) ?? [];
     if (block.length < END_WORDS_MIN + 1) return null;
-    const needed = this.#endingRecurs.has(current)
-      ? block.length - 1
-      : Math.max(this.options.minEvidenceTokens, Math.ceil(block.length * this.options.endProgress));
+    let needed = Math.max(this.options.minEvidenceTokens, Math.ceil(block.length * this.options.endProgress));
+    if (this.#endingRecurs.has(current)) needed = block.length - 1;
+    // After a copy of itself, the last words heard match before anything of this one is sung: all must be new.
+    if (this.#afterCopy) needed = block.length;
     // The words that brought the slide up are part of it too. Without them a slide that came up late, by its
     // opening words, could not be heard out unless it was long, and every short slide after it came up late.
     if (this.#tokensSinceFire + this.#entryCredit < needed) return null;
@@ -594,7 +608,14 @@ export class PositionTracker {
   /**
    * A slide, when the transcript unambiguously entered one. The proposal carries its margin over the best rival
    * ("we are still on the current slide" included), so the caller can demand a clear win before firing on its
-   * own; near-ties, such as twin sections with identical words, yield nothing.
+   * own; near-ties yield nothing.
+   *
+   * Copies of a slide (a deck that has the chorus three times over) are not each other's rivals: the words are
+   * the same whichever is shown, and the one the plan comes to next is taken. Nor are slides that differ in a
+   * word or two, unless one of them fits what was heard clearly better. And the planned next slide, when it
+   * fits best, has only the slide on screen to beat: many slides may open with the same words, and the plan is
+   * right far more often than they are sung out of turn. Words that are on the slide on screen are never a
+   * reason to go to a copy of it: they do not say that it is being sung again.
    */
   propose(): TrackerProposal | null {
     if (this.#tokensSinceFire < this.options.minEvidenceTokens) return null;
@@ -602,9 +623,49 @@ export class PositionTracker {
     const top = hypotheses.find((hypothesis) => hypothesis.reason !== 'current');
     if (!top || top.reason === 'current') return null;
     if (top.evidence < this.options.proposeThreshold) return null;
-    const rival = hypotheses.find((hypothesis) => hypothesis.index !== top.index);
+    const current = this.currentIndex;
+    if (current !== null && this.#copies(current, top.index)) return null;
+    const rival = hypotheses.find(
+      (hypothesis) =>
+        hypothesis.index !== top.index &&
+        (hypothesis.reason === 'current' ||
+          (top.reason !== 'arrangement_next' && !this.#nearCopies(hypothesis.index, top.index))),
+    );
     const margin = rival ? top.score - rival.score : top.score;
-    if (margin <= 0) return null; // the on-screen slide, or a twin, explains the words as well
-    return { index: top.index, confidence: top.evidence, reason: top.reason, margin, label: top.label };
+    if (margin <= 0) return null; // the on-screen slide explains the words as well
+    const evidence = new Map(hypotheses.map((hypothesis) => [hypothesis.index, hypothesis.evidence]));
+    const ahead = this.#path
+      .slice(this.#pathPos + 1)
+      .find(
+        (other) =>
+          other !== current &&
+          this.#verbatim.get(other) &&
+          (this.#copies(other, top.index) ||
+            (this.#nearCopies(other, top.index) &&
+              (evidence.get(other) ?? 0) >= top.evidence - NEAR_COPY_SLACK)),
+      );
+    const index = ahead ?? top.index;
+    // Near copies vouch for one another: words that are all on one of them say the song is at one of them.
+    const confidence = Math.max(
+      top.evidence,
+      ...hypotheses
+        .filter((other) => other.reason !== 'current' && this.#nearCopies(other.index, index))
+        .map((other) => other.evidence),
+    );
+    return { index, confidence, reason: top.reason, margin, label: this.labelFor(index) };
+  }
+
+  /** Whether two slides have the same words. A slide without words is a copy of nothing but itself. */
+  #copies(a: number, b: number): boolean {
+    return a === b || (this.#wording.get(a) !== '' && this.#wording.get(a) === this.#wording.get(b));
+  }
+
+  /** Whether two slides have the same words but for a few. */
+  #nearCopies(a: number, b: number): boolean {
+    if (this.#copies(a, b)) return true;
+    const [one, other] = [this.#blockTokens.get(a) ?? [], this.#blockTokens.get(b) ?? []];
+    // A few words that are alike are not a verse sung with a change.
+    if (Math.min(one.length, other.length) < SLIDE_JUMP_WORDS_MIN) return false;
+    return tokenSimilarity(one, other) >= NEAR_COPY;
   }
 }
