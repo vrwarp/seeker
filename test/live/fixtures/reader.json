@@ -1,0 +1,26 @@
+{
+  "voice": "flite slt (CMU)",
+  "sampleRate": 16000,
+  "lines": [
+    {
+      "text": "Amazing grace, how sweet the sound, that saved a wretch like me",
+      "startMs": 1000,
+      "endMs": 5435
+    },
+    {
+      "text": "I once was lost, but now am found, was blind, but now I see",
+      "startMs": 7935,
+      "endMs": 12385
+    },
+    {
+      "text": "Twas grace that taught my heart to fear, and grace my fears relieved",
+      "startMs": 14885,
+      "endMs": 19020
+    },
+    {
+      "text": "How precious did that grace appear, the hour I first believed",
+      "startMs": 21520,
+      "endMs": 25235
+    }
+  ]
+}

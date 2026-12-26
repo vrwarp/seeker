@@ -1,0 +1,29 @@
+# A rehearsal that needs nothing but Node: no microphone, no model, no key, no ProPresenter.
+#
+#   node bin/seeker.mjs run --config examples/rehearsal/seeker.config.yaml
+#
+# then open http://127.0.0.1:8484 (the console) and http://127.0.0.1:8484/screen (the slides).
+#
+# The scripted brain replays timeline.yaml: words "heard" in the room, which the real lyric tracker follows, and
+# a few slide proposals as a model would make them. To rehearse with the real model instead, set brain.kind to
+# duplex1 with an apiKey, and audio to a recording of the service.
+
+plan: service.yaml
+
+audio:
+  kind: synthetic
+  wave: silence
+  durationMs: 70000
+
+brain:
+  kind: scripted
+  script: timeline.yaml
+
+presenter:
+  kind: memory
+
+engine:
+  armed: true
+  followPresenter: false
+
+data: ../../.seeker/rehearsal

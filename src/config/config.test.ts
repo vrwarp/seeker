@@ -1,0 +1,205 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { ConfigError, loadConfig, parseConfig, substituteEnv } from './config.ts';
+
+const env = { GEMINI_API_KEY: 'key-123', ORDO_PIN: '246810' };
+const minimal = { brain: { kind: 'duplex1', apiKey: '${GEMINI_API_KEY}' } };
+
+describe('parseConfig', () => {
+  it('fills in every default from a minimal file', () => {
+    const config = parseConfig(minimal, '/srv/seeker', env);
+    expect(config).toEqual({
+      audio: { kind: 'device' },
+      brain: {
+        kind: 'duplex1',
+        apiKey: 'key-123',
+        model: 'gemini-live-duplex-1',
+        thinkingLevel: 'low',
+        profile: { style: 'callout', backchannel: 'default', interruption: 'default' },
+        stallSeconds: 45,
+      },
+      follower: 'tracker',
+      timekeeper: 'at-slide-end',
+      presenter: { kind: 'propresenter', host: '127.0.0.1', protocol: 'http', timeoutMs: 2000 },
+      engine: {
+        armed: false,
+        yieldMs: 5000,
+        maxJump: null,
+        reconcileMs: 1000,
+        trackerAutofire: true,
+        trackerConfidence: 0.9,
+        trackerMargin: 0.08,
+        advanceAtSlideEnd: true,
+        followPresenter: true,
+        maxSessionMinutes: 180,
+      },
+      copilot: { model: null },
+      console: { enabled: true, host: '127.0.0.1', port: 8484, token: '' },
+      journal: { verbose: false, recordAudio: false },
+      data: '/srv/seeker/.seeker',
+    });
+  });
+
+  it('swaps every piece by name', () => {
+    const config = parseConfig(
+      {
+        plan: 'sunday.yaml',
+        audio: { kind: 'file', path: 'rec/service.wav', pace: 'fast' },
+        brain: { kind: 'scripted', script: 'timeline.yaml' },
+        presenter: { kind: 'ordo', url: 'http://op.localhost:8080', pin: '${ORDO_PIN}' },
+        copilot: { model: 'google/gemini-flash-latest' },
+        engine: { armed: true, maxJump: 2 },
+        data: '/var/seeker',
+      },
+      '/srv/seeker',
+      env,
+    );
+    expect(config.plan).toBe('/srv/seeker/sunday.yaml');
+    expect(config.audio).toEqual({
+      kind: 'file',
+      path: '/srv/seeker/rec/service.wav',
+      pace: 'fast',
+      loop: false,
+      startMs: 0,
+    });
+    expect(config.brain).toEqual({ kind: 'scripted', script: '/srv/seeker/timeline.yaml' });
+    expect(config.presenter).toEqual({ kind: 'ordo', url: 'http://op.localhost:8080', pin: '246810' });
+    expect(config.copilot.model).toBe('google/gemini-flash-latest');
+    expect(config.engine).toMatchObject({ armed: true, maxJump: 2, yieldMs: 5000 });
+    expect(config.data).toBe('/var/seeker');
+  });
+
+  it('rejects a misspelt key, naming it', () => {
+    expect(() => parseConfig({ ...minimal, engine: { armd: true } }, '/x', env)).toThrow(/engine: .*armd/s);
+    expect(() => parseConfig({ ...minimal, presentr: {} }, '/x', env)).toThrow(/presentr/);
+  });
+
+  it('rejects a piece that does not exist, and a missing brain', () => {
+    expect(() => parseConfig({ brain: { kind: 'gpt-live' } }, '/x', env)).toThrow(ConfigError);
+    expect(() => parseConfig({}, '/x', env)).toThrow(/brain/);
+    expect(() => parseConfig(null, '/x', env)).toThrow(/brain/);
+  });
+
+  it('names the followers and timekeepers there are when asked for one there is not', () => {
+    expect(() => parseConfig({ ...minimal, follower: 'crystal-ball' }, '/x', env)).toThrow(
+      'follower: there is no follower "crystal-ball"; there is tracker',
+    );
+    expect(() => parseConfig({ ...minimal, timekeeper: 'metronome' }, '/x', env)).toThrow(
+      'timekeeper: there is no timekeeper "metronome"; there is at-slide-end',
+    );
+  });
+
+  it('says which environment variable is missing and where it was asked for', () => {
+    expect(() => parseConfig(minimal, '/x', {})).toThrow(
+      'brain.apiKey refers to ${GEMINI_API_KEY}, but that environment variable is not set',
+    );
+  });
+
+  it('refuses to open the console to the network without a token', () => {
+    const open = { ...minimal, console: { host: '0.0.0.0' } };
+    expect(() => parseConfig(open, '/x', env)).toThrow(/console\.token/);
+    expect(
+      parseConfig({ ...minimal, console: { host: '0.0.0.0', token: 's3cret' } }, '/x', env).console.host,
+    ).toBe('0.0.0.0');
+    expect(
+      parseConfig({ ...minimal, console: { host: '0.0.0.0', enabled: false } }, '/x', env).console.enabled,
+    ).toBe(false);
+  });
+});
+
+describe('the Duplex 1 brain settings', () => {
+  const brain = (extra: Record<string, unknown>) => ({ brain: { ...minimal.brain, ...extra } });
+
+  it('offers the quiet steering blocks and not the ones that ask the model to chime in', () => {
+    const quiet = parseConfig(brain({ profile: { backchannel: 'low', interruption: 'low' } }), '/x', env);
+    expect(quiet.brain).toMatchObject({
+      profile: { style: 'callout', backchannel: 'low', interruption: 'low' },
+    });
+    // Seeker's instruction tells the model to say nothing but slide numbers; `high` would contradict it.
+    expect(() => parseConfig(brain({ profile: { backchannel: 'high' } }), '/x', env)).toThrow(
+      /brain\.profile\.backchannel/,
+    );
+    expect(() => parseConfig(brain({ profile: { interruption: 'high' } }), '/x', env)).toThrow(
+      /brain\.profile\.interruption/,
+    );
+  });
+
+  it('takes extra generation_config fields and the stall check as given', () => {
+    const config = parseConfig(
+      brain({ stallSeconds: 0, generationConfig: { transcription_config: { language_codes: ['en-US'] } } }),
+      '/x',
+      env,
+    );
+    expect(config.brain).toMatchObject({
+      stallSeconds: 0,
+      generationConfig: { transcription_config: { language_codes: ['en-US'] } },
+    });
+    expect(() => parseConfig(brain({ stallSeconds: -1 }), '/x', env)).toThrow(/brain\.stallSeconds/);
+  });
+});
+
+describe('substituteEnv', () => {
+  it('replaces variables inside strings, at any depth, and leaves everything else alone', () => {
+    expect(
+      substituteEnv(
+        { a: ['x-${ONE}-y', 2, null], b: { c: '${TWO}${ONE}' }, d: true },
+        { ONE: '1', TWO: '2' },
+      ),
+    ).toEqual({
+      a: ['x-1-y', 2, null],
+      b: { c: '21' },
+      d: true,
+    });
+    expect(substituteEnv('$NOT_A_REFERENCE ${also not}', {})).toBe('$NOT_A_REFERENCE ${also not}');
+  });
+});
+
+describe('loadConfig', () => {
+  it('reads a YAML file and resolves paths against its folder', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'seeker-config-'));
+    try {
+      const path = join(dir, 'seeker.config.yaml');
+      await writeFile(
+        path,
+        'plan: plans/sunday.yaml\nbrain:\n  kind: duplex1\n  apiKey: ${GEMINI_API_KEY}\n',
+      );
+      const config = await loadConfig(path, env);
+      expect(config.plan).toBe(join(dir, 'plans/sunday.yaml'));
+      expect(config.data).toBe(join(dir, '.seeker'));
+
+      await writeFile(path, 'brain: [unclosed');
+      await expect(loadConfig(path, env)).rejects.toThrow(/not valid YAML/);
+      await expect(loadConfig(join(dir, 'missing.yaml'), env)).rejects.toThrow(
+        /There is no configuration file/,
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('the example files', () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+
+  it('seeker.config.example.yaml is a valid configuration that spells out the defaults', async () => {
+    const example = await loadConfig(join(root, 'seeker.config.example.yaml'), env);
+    const defaults = parseConfig(minimal, root, env);
+    expect(example).toEqual({
+      ...defaults,
+      plan: join(root, 'service.yaml'),
+      presenter: { ...defaults.presenter, port: 50001 },
+    });
+  });
+
+  it('the rehearsal example is a valid configuration', async () => {
+    const config = await loadConfig(join(root, 'examples/rehearsal/seeker.config.yaml'), {});
+    expect(config).toMatchObject({
+      brain: { kind: 'scripted' },
+      presenter: { kind: 'memory' },
+      audio: { kind: 'synthetic' },
+    });
+  });
+});

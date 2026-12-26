@@ -1,0 +1,19 @@
+# What the scripted brain "hears" and proposes, against the audio's clock (milliseconds).
+#   say:     words heard in the room (source: model for the model's own speech)
+#   propose: a slide the model asks for, by its index in the deck (0-based), as a function call would
+- { atMs: 2000, propose: 0, reason: "the song starts" }
+- { atMs: 3000, say: "Amazing grace how sweet the sound" }
+- { atMs: 7000, say: "that saved a wretch like me" }
+- { atMs: 10000, say: "I once was lost but now am found" }
+- { atMs: 14000, say: "was blind but now I see" }
+- { atMs: 17000, say: "through many dangers toils and snares" }
+- { atMs: 21000, say: "I have already come" }
+- { atMs: 24000, say: "tis grace has brought me safe thus far" }
+- { atMs: 28000, say: "and grace will lead me home" }
+- { atMs: 31000, say: "the Lord has promised good to me" }
+- { atMs: 35000, say: "His word my hope secures" }
+- { atMs: 38000, say: "He will my shield and portion be" }
+- { atMs: 42000, say: "as long as life endures" }
+- { atMs: 45000, say: "one more time church" }
+- { atMs: 47000, say: "through many dangers toils and snares" }
+- { atMs: 51000, say: "tis grace has brought me safe thus far and grace will lead me home" }

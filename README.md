@@ -1,221 +1,282 @@
 # Seeker
 
-**Automated worship & sermon slide synchronization** using the [OpenAI Realtime API](https://developers.openai.com/api/docs/guides/realtime) (pivoting to **gpt-live** full duplex when its API ships) and [ProPresenter 7](https://renewedvision.com/propresenter/). The legacy [Gemini Live](https://ai.google.dev/gemini-api/docs/multimodal-live) path remains available via `provider: gemini`.
+Seeker listens to a live service and keeps the right slide on the screen: lyrics during the songs, the
+preacher's slides during the sermon. A person at the desk stays in charge the whole time.
 
-Seeker listens to the live board feed, tracks position within a sermon manuscript or a worship song's lyrics + arrangement, and automatically fires ProPresenter slides at the right instant — silently, with a human operator always sovereign.
+It is built around [Gemini Live Duplex 1](docs/research/gemini-live-duplex-1.md) (`gemini-live-duplex-1`),
+Google's full-duplex model, which hears a continuous feed without waiting for silences, and around
+[Pi Durable](https://pi.dev/durable), which keeps a service's state on disk so that a crash mid-service
+resumes where it stopped. Every piece is swappable from one configuration file.
 
-**Why the OpenAI pivot:** server-VAD turn segmentation (the Gemini interaction model) collapses on continuous worship audio — no silences means no decision points means stalled slides. Seeker now runs the Realtime API with `turn_detection: null` and owns its own decision clock (the *conductor*), with a `turn_mode: full_duplex` seam ready for gpt-live. Full story: [docs/design/gpt-live-pivot.md](docs/design/gpt-live-pivot.md).
+> **Status, 25 December 2026.** This is a ground-up rebuild (the earlier Python version is kept in
+> [`legacy/python`](legacy/python)). Every piece has tests, the Duplex 1 client is checked against Google's
+> own SDK and against the real endpoint's error behaviour, and the whole path runs end to end against a
+> stand-in for Google's API. Six sessions against the real model, on 24 and 25 December 2026, each a
+> half-minute reading of four lines: the protocol worked as built, the transcript of the room was accurate,
+> prompt and true to the voice, and the model never once called the function
+> ([details](docs/design/duplex-1-rebuild.md#the-real-runs)). For lyrics, then, the model listens and Seeker's
+> own tracker changes the slides. **It has not heard singing, run for longer than a minute, or driven a real
+> ProPresenter**: see [What still needs a real room](#what-still-needs-a-real-room) before trusting it with a
+> service.
 
----
+## See it in one minute
 
-## Architecture
-
-```
-┌──────────────┐  PCM (resampled  ┌────────────────────┐  WSS: append/commit  ┌──────────────────────┐
-│  Soundboard  │ ───to 24 kHz)──▶ │  Python Daemon      │ ───response.create──▶│  OpenAI Realtime API │
-│  (Aux Send)  │                  │  (asyncio)          │ ◀── tool calls ──────│  gpt-realtime-2.1    │
-└──────────────┘                  │                     │ ◀── transcripts ─────│  (→ gpt-live next)   │
-                                  │  ┌───────────────┐  │                      └──────────────────────┘
-                                  │  │ Conductor      │  │   The daemon owns the decision clock:
-                                  │  │ (decision clock)│  │   no VAD anywhere in the trigger path.
-                                  │  └───────────────┘  │
-                                  │  ┌───────────────┐  │
-                                  │  │ PositionTracker│  │   Lexical inner ear: paces ticks,
-                                  │  └───────────────┘  │   autofires verbatim lyric matches.
-                                  │  ┌───────────────┐  │    HTTP REST
-                                  │  │ Trigger guards │──│──────────────────▶ ┌─────────────────────┐
-                                  │  └───────────────┘  │                     │  ProPresenter 7     │
-                                  └────────────────────┘                     │  (Network API)      │
-                                                                             └─────────────────────┘
-```
-
----
-
-## Project Structure
-
-```
-seeker/
-├── pyproject.toml                    # Package config, deps, CLI entry-point
-├── README.md
-├── .gitignore
-├── config.example.yaml               # Copy → config.yaml to get started
-├── prompts/
-│   ├── v2.0_sermon_openai.txt        # OpenAI conductor regime: tool call or HOLD
-│   ├── v2.0_worship_openai.txt       # Song mode: fire-early policy, arrangement-aware
-│   ├── v1.0_baseline.txt             # Legacy Gemini prompts
-│   ├── v1.1_baseline.txt
-│   └── v1.1_worship.txt
-├── docs/
-│   ├── design/gpt-live-pivot.md      # The pivot design: diagnosis → architecture → gpt-live plan
-│   └── research/                     # Research briefings (see Research section)
-├── plan/                             # Original phase-by-phase build plan (Gemini era)
-├── seeker/
-│   ├── __init__.py
-│   ├── cli.py                        # CLI: start, devices, test-pp, test-audio, version
-│   ├── config.py                     # Typed dataclasses + YAML loader w/ env var resolution
-│   ├── audio_capture.py              # PyAudio capture → async queue
-│   ├── file_audio.py                 # File-based audio ingestion (ffmpeg) for replay/testing
-│   ├── brain.py                      # RealtimeBrain protocol — the daemon is provider-blind
-│   ├── openai_session.py             # OpenAI Realtime session: conductor clock, tools, rotation
-│   ├── position_tracker.py           # Deterministic lexical tracker (tick pacing + autofire)
-│   ├── gemini_session.py             # Legacy Gemini Live session
-│   ├── manuscript_parser.py          # Multi-format parser (txt/md/docx/json/yaml/xml) → XML
-│   ├── prompt_builder.py             # Template injection + per-provider tool declarations
-│   ├── propresenter_client.py        # REST triggers + ToolHandler adapter
-│   ├── tracking.py                   # Trigger-safety policy (bounds/no-op/locality/yield)
-│   └── daemon.py                     # Orchestrator + operator HTTP server
-└── tests/
-    ├── conftest.py                   # Shared fixtures
-    ├── test_config.py
-    ├── test_daemon.py
-    ├── test_manuscript_parser.py
-    ├── test_openai_session.py
-    ├── test_position_tracker.py
-    ├── test_prompt_builder.py
-    ├── test_propresenter_client.py
-    └── test_tracking.py
-```
-
----
-
-## Quick Start
+Needs Node 22.19 or newer and pnpm. Nothing else: no key, no microphone, no ProPresenter.
 
 ```bash
-# 1. Install
-pip install -e ".[dev]"
-
-# 2. Configure
-cp config.example.yaml config.yaml
-# Edit config.yaml with your API key, audio device, and ProPresenter settings
-
-# 3. List audio devices
-seeker devices
-
-# 4. Test ProPresenter connection
-seeker test-pp
-
-# 5. Run
-seeker start --manuscript sermon.txt
+pnpm install
 ```
-
----
-
-## Example Commands
 
 ```bash
-# Sermon replay test: OpenAI conductor brain, xml manuscript, audio from file
-seeker --verbose start --audio-file example.mp3 --manuscript sermon.xml --play-audio --speed 1.0
-
-# Live worship set: lyrics pulled from ProPresenter, arrangement from a text file
-seeker --verbose start --mode song --arrangement tests/arrangement_all_my_boast.txt
-
-# Legacy Gemini path (unchanged behavior)
-seeker --verbose start --provider gemini --manuscript sermon.xml --prompt prompts/v1.1_baseline.txt
+node bin/seeker.mjs demo
 ```
 
----
+Open `http://127.0.0.1:8484` for the operator console and `http://127.0.0.1:8484/screen` for the slides. A
+scripted "room" sings a hymn and then someone gives a short talk; the real lyric tracker, safety guards and
+console do the rest.
 
-## Technology Stack
+![The operator console during the demo: armed, slide 4 of 6 on screen, what was heard, the tracker's view and why each slide changed](docs/images/console.png)
 
-| Layer | Technology | Rationale |
-|-------|-----------|-----------|
-| Language | Python 3.9+ | Mature async ecosystem, strong audio/ML library support |
-| Async Runtime | `asyncio` | Native coroutine support for concurrent I/O tasks |
-| Audio Capture | `PyAudio` | Cross-platform hardware audio capture |
-| WebSocket Client | `websockets` | Lightweight, asyncio-native WSS client |
-| HTTP Client | `aiohttp` | Non-blocking HTTP for ProPresenter REST calls |
-| Configuration | YAML / `.env` | Operator-friendly configuration files |
-| Operator Control | Local HTTP server (`aiohttp`) | Kill-switch and status endpoints for Stream Deck / Companion |
-
----
-
-## CLI Commands
+## How it works
 
 ```
-Usage: seeker [OPTIONS] COMMAND [ARGS]
-
-Commands:
-  start        Start the daemon with a manuscript
-  devices      List available audio input devices
-  test-audio   Capture and playback a short audio clip
-  test-pp      Test ProPresenter connectivity
-  version      Show version information
-
-Options:
-  --config PATH    Path to config.yaml (default: ./config.yaml)
-  --verbose        Enable debug logging
+ room audio ──▶ brain (Duplex 1) ──▶ "show slide 4" ──────────────┐
+ 16 kHz PCM      │   function call or spoken number               ├──▶ arbiter ──▶ presenter
+                 └─▶ words heard ──▶ follower ──▶ timekeeper ─────┤    (guards)    (ProPresenter)
+                                 (where are we) (when to switch)  │                     │
+                                              person at the desk ─┘                     │
+                          reconcile loop ◀── what is really on screen ◀─────────────────┘
 ```
 
----
+- **Three ways to a slide change, one gate.** The model can call `show_slide`; it can say "slide 4", which
+  Seeker reads from the model's own transcript; and a deterministic tracker follows the words the room is
+  heard to sing or read. Duplex 1's function calls are documented as sometimes "delayed or skipped", and in
+  six real sessions there were none, so no single path is trusted. All three, and every button, go through
+  the same arbiter.
+- **Lyrics change as a person would change them.** The tracker puts up the next slide as the last words of
+  the one on screen are sung, not once the next line is under way. It allows for a word the transcript drops
+  and follows the singing to any slide of the song when it leaves the plan. Once the plan has been wrong it
+  shows ahead only the rest of the section being sung, until the plan holds again; a chorus nobody planned
+  costs two late slides.
+- **Following and timing are two parts.** The follower says where in the song the room is; the timekeeper says
+  when to switch, now or at a time to come. Each can be swapped by its own line in the configuration, and
+  [`seeker golden compare`](golden/README.md#comparing) measures combinations of them. Together they are what the
+  journal calls `tracker`. A switch planned for later is dropped when a person changes the slide first.
+- **The model's number is a late one.** Duplex 1 says a slide's number once the slide has been sung. Seeker
+  has usually moved on by then, so a number for the slide just left is not allowed to send the screen back.
+- **The person wins.** Seeker keeps reading the slide that is really on screen. A change it did not ask for
+  is the operator: Seeker re-anchors there and keeps its hands off for a few seconds. A slide asked for from
+  Seeker's own console counts the same, and someone who goes on to the next slide early is not pulled back.
+- **Watching only, until armed.** Disarmed, Seeker changes nothing and records what it would have done.
+  Afterwards `seeker score` compares that with what the operator did.
+- **Words, not only numbers.** Slides are asked for by number, so each time a slide comes up Seeker compares
+  the words the presenter says are on screen with the slide it expected. If they are another slide's, the
+  presenter is counting differently from its own list: Seeker says so and stops changing slides.
+- **One model session per item.** Duplex 1 cannot be given new text mid-session, so each song, and the
+  sermon, gets its own session whose instruction holds that item's slides. Seeker moves on when the operator
+  opens the next deck.
 
-## Operator HTTP API
+The design, the evidence behind it and the open risks are in
+[docs/design/duplex-1-rebuild.md](docs/design/duplex-1-rebuild.md).
 
-When the daemon is running, a local HTTP server is exposed for operator controls:
+## The pieces
 
-| Endpoint | Method | Action |
-|----------|--------|--------|
-| `/api/status` | `GET` | Returns daemon state, current slide, latency stats |
-| `/api/activate` | `POST` | Activates streaming (exits dormancy) |
-| `/api/deactivate` | `POST` | Gracefully stops streaming, returns to dormancy |
-| `/api/kill` | `POST` | **Emergency kill-switch** — immediately severs Gemini connection |
-| `/api/health` | `GET` | Liveness probe |
+Each row is one interface in [`src/core/types.ts`](src/core/types.ts) and one section of the configuration.
 
-These endpoints can be mapped to an **Elgato Stream Deck** via **Bitfocus Companion** for hardware operator controls.
+| Piece      | What ships                                                                                     | Configure with |
+| ---------- | ---------------------------------------------------------------------------------------------- | -------------- |
+| Audio      | a sound device or any file or stream (through ffmpeg), WAV and raw PCM, stdin, generated audio | `audio:`       |
+| Brain      | Gemini Live Duplex 1; a scripted brain for rehearsals and tests                                | `brain:`       |
+| Follower   | the lyric tracker: compares the last words heard with every slide's                            | `follower:`    |
+| Timekeeper | switches as a slide's last words are heard, or once the words are on another slide             | `timekeeper:`  |
+| Inputs     | slides from the presenter, lyric sheets, sermon notes, arrangements, one plan file             | `plan:`        |
+| Presenter  | ProPresenter 7; [ordo](https://github.com/vrwarp/ordo); an in-memory one drawn by the console  | `presenter:`   |
+| Record     | Pi Durable store (state, record, copilot); JSON-lines journal; optional audio recording        | `data:`        |
+| Interface  | web console, command line, a copilot you can ask in plain words                                | `console:`     |
 
----
+## Following a real service
 
-## Prerequisites
+1. Copy [`seeker.config.example.yaml`](seeker.config.example.yaml) to `seeker.config.yaml` and edit it. Put
+   the Gemini key in the environment (`GEMINI_API_KEY`), not in the file.
+2. In ProPresenter: Settings > Network, turn on **Enable Network** and note the port.
+3. Optionally write a plan for the service: see [Inputs](#inputs-slides-lyrics-notes). Without one, Seeker
+   follows whatever deck ProPresenter has live, using the deck's own text.
+4. Check everything, without changing a slide or opening a billed session:
 
-- Python 3.9+
-- OpenAI API key with Realtime API access (`gpt-realtime-2.1`; Tier 3+ recommended for dense decision cadences)
-- *(legacy path only)* Google Cloud project with Gemini API access (`gemini-2.5-flash-native-audio`)
-- ProPresenter 7.9+ with Network API enabled
-- `portaudio` system library (`brew install portaudio` on macOS)
-- Audio interface providing a dedicated aux/matrix send from the soundboard
-- (Optional) Elgato Stream Deck + Bitfocus Companion for hardware operator controls
+   ```bash
+   node bin/seeker.mjs doctor
+   ```
 
----
+   It checks the key and, separately, that a WebSocket reaches Google: some proxies and firewalls pass
+   ordinary requests and drop WebSockets, and Seeker cannot listen through those.
+
+5. Follow the service:
+
+   ```bash
+   node bin/seeker.mjs run
+   ```
+
+   Seeker starts **watching only**. Open the console, watch it follow, and arm it when you trust it. Ctrl+C
+   or the console's Stop ends the service.
+
+If the machine or the program dies mid-service, run the same command again: Seeker resumes on the same item,
+armed as it was, and tells the model which slide is showing. `--fresh` starts over instead.
+
+To measure Seeker and your operators on videos of past services, see
+[golden and tuning sets](golden/README.md).
+
+Other commands: `seeker plan --prompt` shows the plan and exactly what the model will be told;
+`seeker devices` lists audio inputs; `seeker score JOURNAL` scores a past service.
+
+## Inputs: slides, lyrics, notes
+
+A plan file names the parts of the service and where each part's words come from
+([format and rules](src/plan/plan-file.ts)):
+
+```yaml
+title: Sunday Morning, 28 December
+
+items:
+  - kind: song
+    title: Amazing Grace
+    slides: presenter # the deck that is live when the song starts
+    arrangement: V1, V2, C, V3, C x2 # a plan; the singing is the truth
+
+  - kind: song
+    title: Blessed Assurance
+    lyrics: lyrics/blessed-assurance.txt # section headers, chord charts and ChordPro are understood
+
+  - kind: sermon
+    title: The Light Has Come
+    slides: presenter
+    notes: sermon/light.md # .md, .txt, .docx, .yaml, .json or the old .xml
+    guidance: He tells a story before the first point.
+```
+
+- **Slides** come from the presenter and define what can be shown. Speaker notes on a slide, when the
+  presenter has them, are taken as what will be said while it is up.
+- **Lyrics** are a song's words when there is no deck, or for rehearsing without a presenter.
+- **Notes** are the sermon manuscript or outline, laid over the slides: by "Slide 3" headings, one block
+  per slide, or attached whole for the model to use.
+- **Arrangements** say the order sections will be sung in. Seeker treats them as a prior: leaders repeat a
+  chorus or jump to the bridge, and what is heard decides.
+
+[`examples/rehearsal`](examples/rehearsal) is a complete, runnable set.
+
+## The console
+
+`http://127.0.0.1:8484` while Seeker runs: whether it is armed, what is showing and what is next, the slides
+(click to show one), what it hears, why each slide changed or did not, the tracker's reasoning, the running
+cost, and a drawer with every event. It listens on the loopback address only; to reach it from a tablet set
+`console.host` and a `console.token`.
+
+With `copilot.model` set, the console has a text box: "why did that slide come up early?", "go back one",
+"stop changing slides for a minute". The copilot answers from the record and acts through the same arbiter
+as everything else.
+
+## Records
+
+Everything goes under `data:` (default `.seeker/`):
+
+- `seeker.sqlite`: the Pi Durable store. The state of the service, the record of every slide change, refusal
+  and operator move, and the copilot conversation.
+- `sessions/<time>/events.jsonl`: the journal, one event per line, with timings. `journal.verbose` adds every
+  protocol frame.
+- `sessions/<time>/audio.pcm`: the room audio, only with `journal.recordAudio: true`. Ask before you record
+  people. A recording lets you replay the service against another prompt or model.
+
+## Cost and conditions of use
+
+From Google's documentation on 2026-12-24; details and sources in the
+[research report](docs/research/gemini-live-duplex-1.md).
+
+- Duplex 1 bills **$0.09 per minute while connected**, silence included, plus thinking tokens: about $8 to $10
+  for a 90-minute service. The console shows a running estimate and `engine.maxSessionMinutes` is a hard stop.
+- Google says: "Don't use it in always-on applications: it listens continuously and can capture bystander
+  audio and video, so notify end users and get any consent required by law." Seeker runs only while someone
+  has started it, for one service. Telling the people in the room is your part.
+- The free tier allows one session at a time and five a day, and its data may be used to improve Google's
+  products. Seeker opens a session for each item of a service, so a service needs a paid key; five a day is
+  enough to try it.
+- Duplex 1 is optimized for English.
+
+## What still needs a real room
+
+These could not be established without a key and a sanctuary, and decide whether Duplex 1 is fit for this:
+
+1. **Can it be made to call the tool at all?** In six real sessions it never did. It said the slide
+   numbers, each one after its slide had been read; told not to speak, it said "show_slide(2)" instead of
+   calling it; read to without pauses, it got as far as "slide" and stopped. The one setting that forces a
+   call is refused for live sessions. Seeker's tracker, on the model's transcript of the same audio, had each
+   slide up before or as its line began. What is left to try is asking the model outright, as Google's own
+   example does, and that is the first of the next runs: `node test/live/listen.ts --matrix`.
+2. **Does it follow sung lyrics** over a band? No public report covers music at all, and the first run was
+   clear speech.
+3. **Does it stay useful for 40 minutes** of one-way speech, and across the reconnect every connection needs
+   within an hour?
+4. **ProPresenter's slide numbering** when a song uses an arrangement or has disabled slides
+   ([open points](src/presenter/propresenter-api.md#what-the-specification-leaves-open)). Seeker's check of
+   the words on screen catches a wrong numbering, and `seeker doctor` runs it on the slide that is up, but
+   only a real ProPresenter can show whether the numbering is right.
+
+The way to find out is built in: run a service disarmed beside your operator with `journal.recordAudio`,
+then `seeker score` the journal, change the prompt profile or the brain, and replay the recording.
+
+`GEMINI_API_KEY=... pnpm test:live` checks the protocol against the real API and plays the model a
+28-second reading of four lines. The two commands below are that listening run by itself, and the set of runs
+the last ones called for. The report says, for each line, when its slide came up and what brought it up, then
+lists every request for a slide with what was done about it, what the model said, and every kind of event the
+server sent.
+
+```bash
+GEMINI_API_KEY=your-key node test/live/listen.ts
+```
+
+```bash
+GEMINI_API_KEY=your-key node test/live/listen.ts --matrix
+```
+
+A run is about six cents on a paid key, or one of a free key's five sessions a day; `--matrix` is four.
+Without a key, `--dry` plays the same runs to a stand-in that does what the real model did, to see a report
+before spending a session on one:
+
+```bash
+node test/live/listen.ts --matrix --dry --speed 10
+```
 
 ## Development
 
 ```bash
-# Install dev dependencies
-pip install -e ".[dev]"
-
-# Run tests
-pytest
-
-# Lint
-ruff check seeker/ tests/
+pnpm lint
 ```
 
----
+```bash
+pnpm typecheck
+```
 
-## Design Documents
+```bash
+pnpm test
+```
 
-See the [plan/](plan/) directory for the full technical design:
+Seeker runs its TypeScript directly with Node's type stripping; there is no build step. Tests sit beside the
+code (`src/**/*.test.ts`); whole-program tests are in [`test`](test). Those named `e2e` that need a browser use Playwright if there is one on
+the machine and are skipped if not; `SEEKER_BROWSER_TESTS=1` makes that a failure, as in CI. The stand-in for Google's API is
+[`src/brain/live/mock-server.ts`](src/brain/live/mock-server.ts), and its test connects Google's own SDK to it.
+[`test/listen.test.ts`](test/listen.test.ts) plays the runs made against the real API to that stand-in, set to
+behave as the real model did, so the session, tracker, arbiter and presenter are tested together against what
+the model does and not what its guide says.
 
-| Phase | Document | Description |
-|-------|----------|-------------|
-| 0 | [Overview](plan/00-overview.md) | Architecture, tech stack, phase index |
-| 1 | [Audio Ingestion](plan/01-phase-audio-ingestion.md) | Hardware audio capture, resampling, queue backpressure |
-| 2 | [Gemini WebSocket](plan/02-phase-gemini-websocket.md) | WSS lifecycle, session setup, context compression |
-| 3 | [Semantic Tracking](plan/03-phase-semantic-tracking.md) | Manuscript parsing, prompt engineering, tool schema |
-| 4 | [ProPresenter Control](plan/04-phase-propresenter-control.md) | REST triggers, state tracking, drift detection |
-| 5 | [Reliability & Orchestration](plan/05-phase-reliability-orchestration.md) | Concurrency, fault tolerance, operator UX, CLI |
+## Documents
 
----
-
-## Research & Design
-
-- **[Seeker × GPT-Live: The Full-Duplex Pivot](docs/design/gpt-live-pivot.md)** — the current design: why server-VAD segmentation fails worship audio, the conductor architecture on the OpenAI Realtime API, and the gpt-live upgrade plan.
-- **[OpenAI Realtime API & GPT-Live briefing](docs/research/openai-realtime-and-gpt-live.md)** (2026-07-11) — GPT-Live launch facts and full-duplex claims; GA Realtime API deep-dive (`turn_detection: null` semantics, transcription, tools, session caps, cost math).
-- [State of the Art for a Live-Audio Slide-Driving Agent](docs/research/state-of-the-art-slide-agent.md) — survey of alternative real-time/audio models (OpenAI gpt-realtime, Amazon Nova Sonic, open/self-hostable options), semantic-alignment techniques, voice-agent frameworks, prior art, and presentation-control/drift strategies, with prioritized next experiments for Seeker.
-- [Is Full-Duplex Worth It for Seeker?](docs/research/full-duplex-suitability.md) — (2026-06-26, **verdict superseded by the GPT-Live launch** — its flip conditions were met; see the pivot design) suitability analysis of full-duplex speech models for a mostly-silent, tool-firing agent: the half-duplex vs full-duplex distinction, the tool-calling gap, a candidate-model table, and when the verdict would flip.
-- [Frontier Design Briefing: Making "Duplex" Actually Work](docs/research/duplex-frontier-design.md) — generative design study of architectures for continuous-listen + sparse silent structured firing (action-channel, frozen-head, per-frame posterior, cascade-as-duplex), with ranked proposals, a staged build plan, and the highest-upside frontier bet.
-
----
-
-## License
-
-MIT
+- [docs/research/gemini-live-duplex-1.md](docs/research/gemini-live-duplex-1.md): the model, its API, cost,
+  limits, benchmarks, first-week reports and alternatives, from live sources.
+- [docs/design/duplex-1-rebuild.md](docs/design/duplex-1-rebuild.md): this rebuild's design and its reasons.
+- [golden/README.md](golden/README.md): songs, slides and timing out of service videos, and how screens are measured
+  against the singing.
+- [docs/design/ordo-integration.md](docs/design/ordo-integration.md): driving ordo from outside (built) and
+  following from inside ordo's operator window (proposed).
+- [src/presenter/propresenter-api.md](src/presenter/propresenter-api.md) and
+  [src/presenter/ordo-api.md](src/presenter/ordo-api.md): what each presenter driver relies on, quoted from
+  the published specification and from ordo's source.
+- [docs/design/gpt-live-pivot.md](docs/design/gpt-live-pivot.md) and the older briefings in
+  [docs/research](docs/research): the history that led here.

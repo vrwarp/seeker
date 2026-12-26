@@ -1,0 +1,1798 @@
+/*
+ * Seeker's console. One theme, dark, because the page is read in a dim room.
+ *
+ * Colour carries state and nothing else: green is "Seeker is acting", amber is "look at this", red is "this is
+ * broken", blue marks what is on screen and fills the meters. Every coloured mark sits beside words that say the
+ * same thing, and text itself stays in one of two inks so that it is always easy to read.
+ */
+
+:root {
+  color-scheme: dark;
+
+  --plane: #0b0b0b;
+  --surface: #191919;
+  --raised: #222222;
+  --hairline: #303030;
+  --rule: #474747;
+  --control: #6a6a6a;
+
+  --ink: #efefef;
+  --ink-2: #9c9c9c;
+
+  --accent: #338ced;
+  --accent-track: #0e3d7e;
+  --accent-wash: #1d2b3b;
+  --focus: #84b9f3;
+
+  --good: #0aac23;
+  --warning: #fbb315;
+  --critical: #dc3c3d;
+  --warning-wash: #392f18;
+  --critical-wash: #3c1f1f;
+
+  --gap: 12px;
+  --radius: 10px;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  height: 100%;
+  background: var(--plane);
+}
+
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--plane);
+  color: var(--ink);
+  font: 15px / 1.4 var(--sans);
+  -webkit-text-size-adjust: 100%;
+}
+
+h1,
+h2,
+p,
+dl,
+dd,
+ol,
+ul {
+  margin: 0;
+  padding: 0;
+}
+
+ol,
+ul {
+  list-style: none;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.eyebrow {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+/* A small shape that says how something went. Always next to words. */
+.dot,
+.mark {
+  flex: none;
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--control);
+}
+
+[data-tone="good"] > dd > .dot,
+.mark[data-kind="shown"] {
+  background: var(--good);
+  border-color: var(--good);
+}
+
+[data-tone="warn"] > dd > .dot,
+.mark[data-kind="held"] {
+  border-color: var(--warning);
+}
+
+[data-tone="bad"] > dd > .dot,
+.mark[data-kind="problem"] {
+  border: 0;
+  border-radius: 0;
+  background: var(--critical);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.mark[data-kind="person"] {
+  width: 9px;
+  height: 9px;
+  border: 0;
+  border-radius: 1px;
+  background: var(--accent);
+  transform: rotate(45deg);
+}
+
+.mark[data-kind="note"] {
+  height: 2px;
+  border: 0;
+  border-radius: 1px;
+  background: var(--rule);
+}
+
+/* ---------------------------------------------------------------------------------------------------------
+   Buttons and fields
+   --------------------------------------------------------------------------------------------------------- */
+
+.btn {
+  appearance: none;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.btn:hover:enabled {
+  border-color: var(--control);
+  background: var(--hairline);
+}
+
+.btn:active:enabled {
+  background: var(--rule);
+}
+
+.btn:disabled {
+  color: var(--ink-2);
+  border-color: var(--hairline);
+  cursor: default;
+}
+
+.btn-main {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.btn-main:hover:enabled {
+  border-color: var(--focus);
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+
+.btn-main:disabled {
+  box-shadow: none;
+}
+
+.btn-small {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.btn-danger:hover:enabled,
+.btn-danger:focus-visible {
+  border-color: var(--critical);
+}
+
+.btn[aria-pressed="true"] {
+  border-color: var(--warning);
+}
+
+input[type="text"],
+select {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--plane);
+  color: var(--ink);
+  font: inherit;
+}
+
+input[type="text"]::placeholder {
+  color: var(--ink-2);
+}
+
+input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+
+/* ---------------------------------------------------------------------------------------------------------
+   The top bar: what Seeker is, in five small figures
+   --------------------------------------------------------------------------------------------------------- */
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 10px 16px;
+}
+
+.brand {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.brand h1 {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.plan-title {
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vitals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px 28px;
+}
+
+.vital dt {
+  font-size: 11.5px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.vital dd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.figure {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The meter: how loud the input is, on a decibel scale. The line is the peak. */
+.meter {
+  position: relative;
+  display: block;
+  width: 120px;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 0 5px 5px 0;
+  background: var(--accent-track);
+}
+
+.meter-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--rms, 0) * 100%);
+  border-radius: 0 4px 4px 0;
+  background: var(--accent);
+}
+
+.meter-peak {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--peak, 0) * 100%);
+  width: 2px;
+  margin-left: -2px;
+  background: var(--ink);
+  opacity: var(--peak-shown, 0);
+}
+
+.level-text {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 78px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+
+.vital-level[data-tone="warn"] .meter,
+.vital-level[data-tone="idle"] .meter {
+  background: var(--hairline);
+}
+
+.vital-level[data-tone="warn"] .level-text {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.vital-level[data-tone="warn"] .level-text::before {
+  content: "";
+  width: 11px;
+  height: 10px;
+  background: var(--warning);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.vital-level[data-tone="bad"] .meter-fill {
+  background: var(--critical);
+}
+
+.vital-level[data-tone="bad"] .level-text {
+  color: var(--ink);
+}
+
+/* ---------------------------------------------------------------------------------------------------------
+   Problems: one strip, always in the same place, quiet when all is well
+   --------------------------------------------------------------------------------------------------------- */
+
+.health {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin: 0 16px;
+  padding: 5px 8px 5px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.health-icon {
+  flex: none;
+  color: var(--ink-2);
+}
+
+.health-icon g {
+  display: none;
+}
+
+.health-icon .stroke {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.health-icon .fill {
+  fill: currentColor;
+}
+
+.health-icon .cut {
+  fill: none;
+  stroke: var(--plane);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+
+.health-icon .cut-dot {
+  fill: var(--plane);
+}
+
+.health[data-level="ok"] .icon-ok,
+.health[data-level="notice"] .icon-warn,
+.health[data-level="warning"] .icon-warn,
+.health[data-level="critical"] .icon-crit {
+  display: inline;
+}
+
+.health[data-level="ok"] .health-icon {
+  color: var(--good);
+}
+
+.health[data-level="notice"] .health-icon,
+.health[data-level="warning"] .health-icon {
+  color: var(--warning);
+}
+
+.health[data-level="critical"] .health-icon {
+  color: var(--critical);
+}
+
+.health[data-level="critical"] .cut {
+  stroke: #ffffff;
+}
+
+.health[data-level="critical"] .cut-dot {
+  fill: #ffffff;
+}
+
+.health[data-level="quiet"] .health-icon {
+  visibility: hidden;
+}
+
+.health[data-level="warning"] {
+  border-color: var(--warning);
+  background: var(--warning-wash);
+}
+
+.health[data-level="critical"] {
+  border-color: var(--critical);
+  background: var(--critical-wash);
+}
+
+.health-text {
+  flex: none;
+  max-width: 100%;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.health[data-level="ok"] .health-text,
+.health[data-level="quiet"] .health-text {
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.health[data-level="warning"] .health-text,
+.health[data-level="critical"] .health-text {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.health-detail {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.health[data-level="ok"] .health-detail,
+.health[data-level="notice"] .health-detail,
+.health[data-level="quiet"] .health-detail {
+  color: var(--ink-2);
+}
+
+.health-list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  max-height: 50vh;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--raised);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.7);
+}
+
+.health-item {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  align-items: start;
+  padding: 8px;
+}
+
+.health-item .btn {
+  grid-row: 1 / span 2;
+  grid-column: 3;
+  align-self: center;
+}
+
+.health-item + .health-item {
+  border-top: 1px solid var(--hairline);
+}
+
+.health-item .mark {
+  margin-top: 5px;
+}
+
+.health-item .head {
+  font-weight: 600;
+}
+
+.health-item .detail {
+  grid-column: 2;
+  color: var(--ink-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------------------------------------------------
+   Panels
+   --------------------------------------------------------------------------------------------------------- */
+
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+  padding: var(--gap) 16px 0;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.panel-head {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-height: 36px;
+  padding: 10px 14px 6px;
+}
+
+.head-note {
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.empty {
+  padding: 4px 14px 14px;
+  color: var(--ink-2);
+  font-size: 13.5px;
+}
+
+/* What came of the last thing asked for. Empty most of the time. */
+.result {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 7px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.result:empty {
+  visibility: hidden;
+}
+
+.result::before {
+  content: "";
+  flex: none;
+  align-self: center;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--control);
+  border-radius: 50%;
+}
+
+.result[data-tone="good"]::before {
+  border-color: var(--good);
+  background: var(--good);
+}
+
+.result[data-tone="quiet"] {
+  font-weight: 500;
+}
+
+.result[data-tone="bad"]::before {
+  border: 0;
+  border-radius: 0;
+  background: var(--critical);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+/* Lists scroll inside their panels, so that nothing on the page moves when they grow. */
+.slide-list,
+.captions,
+.timeline,
+.qa,
+.debug-rows {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
+}
+
+/* ---------------------------------------------------------------------------------------------------------
+   The three things to see in one second: the mode, the slide on screen, the slide that follows
+   --------------------------------------------------------------------------------------------------------- */
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  grid-template-areas:
+    "mode mode"
+    "now next";
+  gap: var(--gap);
+}
+
+.mode {
+  grid-area: mode;
+  position: relative;
+  border: 2px solid var(--rule);
+}
+
+.now {
+  grid-area: now;
+  height: 248px;
+}
+
+.upnext {
+  grid-area: next;
+  height: 248px;
+}
+
+.mode[data-mode="armed"] {
+  border-color: var(--good);
+}
+
+/* Armed, but holding back or not hearing; or something about the mode is plainly wrong. */
+.mode[data-tone="warn"] {
+  border-color: var(--warning);
+}
+
+.mode[data-tone="bad"] {
+  border-color: var(--critical);
+}
+
+.arm {
+  appearance: none;
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "eyebrow switch"
+    "word switch"
+    "says hint"
+    "note note";
+  align-items: center;
+  gap: 2px 16px;
+  width: 100%;
+  padding: 12px 16px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.arm:disabled {
+  cursor: default;
+}
+
+.arm:hover:enabled {
+  background: var(--raised);
+}
+
+.arm:focus-visible {
+  outline-offset: -5px;
+}
+
+.arm-top {
+  display: contents;
+}
+
+.arm .eyebrow {
+  grid-area: eyebrow;
+}
+
+.switch {
+  grid-area: switch;
+  position: relative;
+  width: 76px;
+  height: 40px;
+  border-radius: 20px;
+  background: var(--control);
+}
+
+.knob {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.4);
+}
+
+.mode[data-mode="armed"] .switch {
+  background: var(--good);
+}
+
+.arm[aria-busy="true"] .switch {
+  opacity: 0.6;
+}
+
+.mode[data-mode="armed"] .knob {
+  transform: translateX(36px);
+}
+
+.mode[data-mode="off"] .switch {
+  background: var(--hairline);
+}
+
+.mode[data-mode="off"] .knob {
+  background: var(--control);
+}
+
+.mode-word {
+  grid-area: word;
+  font-size: 38px;
+  font-weight: 750;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+}
+
+.mode[data-mode="off"] .mode-word {
+  color: var(--ink-2);
+}
+
+.mode-says {
+  grid-area: says;
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.mode-hint {
+  grid-area: hint;
+  justify-self: end;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+/* Room for one more thing to say about the mode, kept even when there is nothing to say. */
+.mode-note {
+  grid-area: note;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 22px;
+  margin-top: 2px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.mode-note[data-tone="warn"]::before,
+.mode-note[data-tone="bad"]::before {
+  content: "";
+  flex: none;
+  width: 11px;
+  height: 10px;
+  margin-top: 4px;
+  background: var(--warning);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.mode-note[data-tone="bad"]::before {
+  background: var(--critical);
+}
+
+/* A tick: something was checked and is fine. Said quietly. */
+.mode-note[data-tone="ok"] {
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.mode-note[data-tone="ok"]::before {
+  content: "";
+  flex: none;
+  width: 10px;
+  height: 6px;
+  margin: 5px 1px 0;
+  border: solid var(--good);
+  border-width: 0 0 2px 2px;
+  transform: rotate(-45deg);
+}
+
+.arm-result {
+  position: absolute;
+  right: 14px;
+  bottom: 10px;
+  left: 14px;
+  justify-content: flex-start;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--raised);
+  white-space: normal;
+}
+
+.item-title {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.slide-meta {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 16px;
+}
+
+.slide-number {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.slide-of {
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.tag {
+  padding: 1px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.slide-text {
+  flex: 1;
+  min-height: 0;
+  padding: 2px 16px 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.22;
+}
+
+.slide-text[data-size="m"] {
+  font-size: 24px;
+}
+
+.slide-text[data-size="s"] {
+  font-size: 19px;
+}
+
+.slide-text[data-size="xs"] {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.upnext .slide-text {
+  font-size: 23px;
+  font-weight: 500;
+}
+
+.upnext .slide-text[data-size="m"] {
+  font-size: 19px;
+}
+
+.upnext .slide-text[data-size="s"] {
+  font-size: 16px;
+}
+
+.upnext .slide-text[data-size="xs"] {
+  font-size: 14px;
+}
+
+.upnext .slide-number {
+  font-size: 26px;
+  font-weight: 600;
+}
+
+.slide-text[data-empty="true"] {
+  color: var(--ink-2);
+  font-size: 17px;
+  font-weight: 400;
+}
+
+.slide-cue {
+  flex: none;
+  padding: 4px 16px 0;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.upnext .slide-cue {
+  padding-bottom: 12px;
+}
+
+.step {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px 12px;
+}
+
+.step .btn {
+  min-width: 118px;
+  min-height: 44px;
+}
+
+.upnext .slide-text {
+  padding-bottom: 12px;
+}
+
+/* ---------------------------------------------------------------------------------------------------------
+   The rest: for when something looks off
+   --------------------------------------------------------------------------------------------------------- */
+
+.work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--gap);
+}
+
+/* Three stacks of panels: the slides and the plan, what is heard and how it is weighed, what was decided. */
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-width: 0;
+  min-height: 0;
+}
+
+.col-why {
+  grid-column: 1 / -1;
+}
+
+.slides,
+.hears {
+  flex: none;
+  height: 304px;
+}
+
+.why {
+  flex: none;
+  height: 320px;
+}
+
+.plan,
+.tracker {
+  flex: 1 0 auto;
+}
+
+.copilot {
+  flex: none;
+}
+
+/* Slides of the item, and the items of the plan */
+
+.slide-list {
+  flex: 1;
+  min-height: 0;
+  padding: 0 6px 6px;
+}
+
+.slide,
+.plan-item {
+  appearance: none;
+  display: grid;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px 7px 7px;
+  border: 0;
+  border-left: 3px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.slide {
+  grid-template-columns: 22px 64px minmax(0, 1fr);
+}
+
+.slide:hover:enabled,
+.plan-item:hover:enabled {
+  background: var(--raised);
+}
+
+.slide:focus-visible,
+.plan-item:focus-visible {
+  outline-offset: -3px;
+}
+
+.slide:disabled,
+.plan-item:disabled {
+  cursor: default;
+}
+
+.slide .n {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--ink-2);
+}
+
+.slide .l {
+  font-size: 12.5px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.slide .t {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.slide[aria-current="true"],
+.plan-item[aria-current="true"] {
+  border-left-color: var(--accent);
+  background: var(--accent-wash);
+}
+
+.slide[aria-current="true"] .n,
+.slide[aria-current="true"] .l {
+  color: var(--ink);
+}
+
+.slide[aria-current="true"] .t {
+  font-weight: 600;
+}
+
+.plan-list {
+  min-height: 0;
+  padding: 0 6px 6px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
+}
+
+.plan-item {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.plan-item .title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.plan-item[aria-current="true"] .title {
+  font-weight: 600;
+}
+
+.plan-item .meta {
+  font-size: 12.5px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.plan-item[aria-current="true"] .meta {
+  color: var(--ink);
+}
+
+/* Captions */
+
+.legend .who,
+.line .who {
+  padding: 0 6px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
+.captions {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 14px 14px 12px;
+  /* Older lines fade out at the top instead of being cut through. */
+  mask-image: linear-gradient(to bottom, transparent 0, #000 26px);
+}
+
+/* Few lines sit at the bottom, where the next one will appear. */
+.captions > :first-child {
+  margin-top: auto;
+}
+
+.line {
+  flex: none;
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+  font-size: 16px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.line time,
+.row time {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+/* A guess the model may still take back. */
+.line .tail {
+  color: var(--ink-2);
+}
+
+.line[data-source="model"] {
+  font-size: 14px;
+  font-style: italic;
+  color: var(--ink-2);
+}
+
+.line[data-source="model"] .who {
+  margin-right: 8px;
+}
+
+.line[data-source="model"] .tail {
+  opacity: 0.7;
+}
+
+/* The tracker's hypotheses: a row each, the bar is its score out of 1 */
+
+.boundary {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+}
+
+.lamp {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--control);
+  border-radius: 50%;
+}
+
+.boundary[data-on="true"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.boundary[data-on="true"] .lamp {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.hyp {
+  width: 100%;
+  margin-bottom: 8px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13.5px;
+}
+
+.hyp th {
+  padding: 0 6px 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  text-align: left;
+  color: var(--ink-2);
+}
+
+.hyp th:first-child,
+.hyp td:first-child {
+  padding-left: 14px;
+}
+
+.hyp th:nth-child(1) {
+  width: 27%;
+}
+
+.hyp th:nth-child(3) {
+  width: 56px;
+}
+
+.hyp th:nth-child(4) {
+  width: 92px;
+}
+
+.hyp td {
+  height: 26px;
+  padding: 0 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hyp td:last-child {
+  padding-right: 14px;
+}
+
+.hyp .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.hyp tr[data-current="true"] td:first-child {
+  font-weight: 600;
+}
+
+.hyp .why {
+  color: var(--ink-2);
+}
+
+.score {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bar {
+  flex: 1;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 0 4px 4px 0;
+  background: var(--accent-track);
+}
+
+.bar-fill {
+  display: block;
+  width: calc(var(--v, 0) * 100%);
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background: var(--accent);
+}
+
+/* The timeline */
+
+.timeline {
+  flex: 1;
+  min-height: 0;
+  padding: 0 6px 6px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 54px 10px 58px minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: baseline;
+  padding: 6px 8px;
+}
+
+.row + .row {
+  border-top: 1px solid var(--hairline);
+}
+
+.row .mark {
+  align-self: start;
+  margin-top: 6px;
+}
+
+.row .mark[data-kind="note"] {
+  margin-top: 10px;
+}
+
+.row .by {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row .main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.row .said {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.row .took {
+  flex: none;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+
+.row .sub {
+  font-size: 12.5px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.row[data-kind="shown"] .said,
+.row[data-kind="person"] .said {
+  font-weight: 600;
+}
+
+.row[data-kind="quiet"] .said,
+.row[data-kind="quiet"] .by,
+.row[data-kind="note"] .said {
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.row[data-kind="note"] .said {
+  font-size: 13px;
+}
+
+.row[data-kind="problem"] {
+  background: var(--critical-wash);
+}
+
+.row[data-kind="problem"] .said {
+  font-weight: 600;
+}
+
+.row[data-kind="problem"] .sub {
+  color: var(--ink);
+}
+
+/* The copilot */
+
+.qa {
+  flex: 1;
+  min-height: 0;
+  max-height: 150px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px 0;
+}
+
+.qa li {
+  flex: none;
+}
+
+.qa .q {
+  color: var(--ink-2);
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+.qa .a {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.qa .a[data-state="waiting"] {
+  color: var(--ink-2);
+}
+
+.qa .a[data-state="failed"] {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.qa .a[data-state="failed"]::before {
+  content: "";
+  flex: none;
+  width: 11px;
+  height: 10px;
+  background: var(--critical);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.ask {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 10px 14px 12px;
+}
+
+.ask input {
+  flex: 1 1 180px;
+  min-width: 0;
+  min-height: 40px;
+}
+
+/* ---------------------------------------------------------------------------------------------------------
+   The foot: what is plugged in, the debug drawer, and the way out
+   --------------------------------------------------------------------------------------------------------- */
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 10px 16px 12px;
+  font-size: 13px;
+}
+
+.info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  min-width: 0;
+}
+
+.info div {
+  display: flex;
+  gap: 6px;
+}
+
+.info dt {
+  color: var(--ink-2);
+}
+
+.foot-link {
+  color: var(--ink);
+  text-underline-offset: 3px;
+}
+
+/* The way out sits apart from everything that is used during the service. */
+.foot-actions {
+  display: flex;
+  gap: 40px;
+  margin-left: auto;
+}
+
+.drawer {
+  position: fixed;
+  z-index: 30;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  height: min(46vh, 420px);
+  border-top: 1px solid var(--rule);
+  background: var(--surface);
+  box-shadow: 0 -16px 40px rgb(0 0 0 / 0.7);
+}
+
+body.debug-open {
+  padding-bottom: min(46vh, 420px);
+}
+
+.drawer-head {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.field.check {
+  color: var(--ink);
+}
+
+.debug-rows {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 0 8px;
+  overflow-x: hidden;
+  font: 12px / 1.6 var(--mono);
+}
+
+.debug-row {
+  display: grid;
+  grid-template-columns: 88px 132px minmax(0, 1fr);
+  gap: 12px;
+  padding: 0 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.debug-row:hover {
+  background: var(--raised);
+}
+
+.debug-row time {
+  color: var(--ink-2);
+}
+
+.debug-row .type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.debug-row .json {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink-2);
+}
+
+.debug-row.open .json {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+
+.confirm {
+  width: min(440px, calc(100vw - 32px));
+  padding: 20px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 24px 64px rgb(0 0 0 / 0.8);
+}
+
+.confirm::backdrop {
+  background: rgb(0 0 0 / 0.65);
+}
+
+.confirm h2 {
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.confirm p {
+  margin-top: 8px;
+  color: var(--ink-2);
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+/* Enter presses the button that has the focus, so the dialog always shows which one that is. */
+.confirm .btn:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.confirm[data-danger="true"] .btn-main {
+  border-color: var(--critical);
+  box-shadow: inset 0 0 0 1px var(--critical);
+}
+
+.noscript {
+  padding: 16px;
+}
+
+/* ---------------------------------------------------------------------------------------------------------
+   Out of contact: what is shown is the last thing Seeker said, and must look like it
+   --------------------------------------------------------------------------------------------------------- */
+
+body[data-contact="lost"] .stale-aware,
+body[data-contact="refused"] .stale-aware,
+body[data-contact="lost"] .vital:not(#state),
+body[data-contact="refused"] .vital:not(#state) {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+
+body[data-contact="lost"] .stale-aware .eyebrow::before,
+body[data-contact="refused"] .stale-aware .eyebrow::before {
+  content: "Last known · ";
+  color: var(--ink);
+}
+
+body[data-contact="lost"] .mode,
+body[data-contact="refused"] .mode {
+  border-style: dashed;
+}
+
+/* ---------------------------------------------------------------------------------------------------------
+   A phone held upright: one column
+   --------------------------------------------------------------------------------------------------------- */
+
+@media (max-width: 620px) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "mode"
+      "now"
+      "next";
+  }
+
+  .upnext {
+    height: 180px;
+  }
+
+  .work {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .arm {
+    grid-template-areas:
+      "eyebrow switch"
+      "word word"
+      "says says"
+      "note note"
+      "hint hint";
+  }
+
+  .mode-hint {
+    justify-self: start;
+  }
+
+  .mode-word {
+    font-size: 34px;
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------------------
+   A laptop: everything on one screen, nothing scrolls but the lists
+   --------------------------------------------------------------------------------------------------------- */
+
+@media (min-width: 1100px) and (min-height: 720px) {
+  body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    height: 100vh;
+    min-height: 0;
+  }
+
+  /* Where the browser's own bars come and go (a tablet), fill what is really visible. */
+  @supports (height: 100dvh) {
+    body {
+      height: 100dvh;
+    }
+  }
+
+  main {
+    grid-template-rows: auto minmax(0, 1fr);
+    min-height: 0;
+  }
+
+  .hero {
+    grid-template-columns: 340px minmax(0, 1.25fr) minmax(0, 1fr);
+    grid-template-areas: "mode now next";
+    height: 240px;
+  }
+
+  .now,
+  .upnext {
+    height: auto;
+  }
+
+  .arm {
+    grid-template-areas:
+      "eyebrow switch"
+      "word word"
+      "says says"
+      "note note"
+      "hint hint";
+    grid-template-rows: auto auto auto 1fr auto;
+    align-content: start;
+    padding: 14px 16px;
+  }
+
+  .mode-word {
+    margin-top: 10px;
+  }
+
+  .mode-note {
+    align-self: start;
+    min-height: 40px;
+    margin-top: 8px;
+  }
+
+  .mode-hint {
+    justify-self: start;
+  }
+
+  .work {
+    grid-template-columns: 340px minmax(0, 0.9fr) minmax(0, 1.1fr);
+    grid-template-rows: minmax(0, 1fr);
+    min-height: 0;
+  }
+
+  .col-why {
+    grid-column: auto;
+  }
+
+  .slides,
+  .hears,
+  .why {
+    flex: 1 1 0;
+    height: auto;
+  }
+
+  .plan {
+    flex: 0 1 auto;
+    max-height: 45%;
+  }
+
+  .tracker {
+    flex: none;
+  }
+
+  .qa {
+    max-height: 124px;
+  }
+
+  body.debug-open {
+    padding-bottom: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .meter-fill {
+    transition: width 0.3s linear;
+  }
+
+  .meter-peak {
+    transition: left 0.3s linear;
+  }
+
+  .knob {
+    transition: transform 0.15s ease-out;
+  }
+}
+
+/* Last, so that it holds whatever an element's own rule says about how it is laid out. */
+[hidden] {
+  display: none;
+}
