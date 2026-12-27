@@ -78,11 +78,11 @@ class Timekeeper:
         chain: list[int],
         planned: int,
         words: dict[int, int],
-        breaks: dict[tuple[int, int], int] | None = None,
+        breaks: dict[int, int] | None = None,
         shown: int | None = None,
         settings: Settings | None = None,
     ):
-        """`breaks`: for a slide and the next, how many times four measures pass between them."""
+        """`breaks`: after which places of the plan nobody sings, and for how many times four measures."""
         self.s = settings or Settings()
         self.chain, self.planned, self.words, self.breaks = chain, planned, words, breaks or {}
         self.shown = chain[0] if shown is None else shown
@@ -175,13 +175,20 @@ class Timekeeper:
                 min(1200, (t2 - t1) / (w2 - w1)) for (w1, t1), (w2, t2) in zip(sung, sung[1:]) if w2 - w1 <= 2
             ]
 
+    def _times(self, visit: Visit | None, to: int | None) -> int:
+        """The break between the slide shown and `to`: at this place, or, when the place is not known, at any."""
+        places = [q for q in range(self.planned - 1) if self.chain[q] == self.shown and self.chain[q + 1] == to]
+        if visit and visit.place in places:
+            places = [visit.place]
+        return max((self.breaks.get(q, 0) for q in places), default=0)
+
     # --- the estimate ---------------------------------------------------------------------------------------------
 
     def _estimate(self, now: int, visit: Visit, to: int, measure: float | None) -> tuple[float | None, str]:
         """When the first word of `to`, the next planned slide, will be sung."""
         words, count = visit.words, self.words.get(self.shown, 1)
         furthest = max((w for w in words if w != SLIDE_END), default=-1)
-        times = self.breaks.get((self.shown, to))
+        times = self._times(visit, to)
         if times:
             if measure and furthest >= count - 3:
                 return self._last_word(visit, count) + self._break_length(times, measure), "break"
@@ -263,7 +270,7 @@ class Timekeeper:
             if self._break:
                 self._break.want = slide
                 continue
-            times = self.breaks.get((self.shown, slide), 0)
+            times = self._times(visit, slide)
             if times >= 2:
                 length = self._break_length(times, measure)
                 began = due - length if due is not None and after_break and to == slide else at - 1000
@@ -291,7 +298,7 @@ class Timekeeper:
         elif self._waiting and self._waiting[0] == to and due is not None:
             slide, asked = self._waiting
             if after_break and not any(abs(at - asked) < 8000 for at in self._blanks):
-                length = self._break_length(self.breaks[self.shown, to], measure)
+                length = self._break_length(self._times(visit, to), measure)
                 self._blank(max(now, due - length + self.s.blank_after))
             at = max(asked, due - AHEAD_MS)
             if not after_break:

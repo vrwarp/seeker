@@ -191,7 +191,12 @@ describe('a replay', () => {
 
   it('asks for a budget before anything is billed, and stays in the folder of runs', async () => {
     await addSong('one', 'tuning');
-    expect(await run('replay', '--ears', 'live')).toBe(2);
+    const config = join(root, 'paid.yaml'); // not whatever this computer is set up with
+    await writeFile(
+      config,
+      'brain:\n  kind: duplex1\n  apiKey: x\npresenter:\n  kind: memory\naudio:\n  kind: stdin\n',
+    );
+    expect(await run('replay', '--ears', 'live', '--config', config)).toBe(2);
     expect(errors.join()).toContain('--budget');
     expect(await run('replay', '--ears', 'perfect', '--name', '../out')).toBe(2);
   });

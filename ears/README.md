@@ -44,7 +44,9 @@ those after it.
   by their words, so they come up late.
 - **The breaks.** Put `Turnaround`, `Instrumental`, `Interlude` or `Solo` in the arrangement where the band plays alone:
   `V1, C, Turnaround, V2, C, Instrumental x2, B`. The words come off the screen when the break begins, and the next slide
-  comes after four measures, or eight for `x2`. Without a mark nothing is blanked.
+  comes after four measures, or eight for `x2`. Without an arrangement, an empty slide between two different sections
+  of the deck is such a break, of four measures. One between two rounds of the same section is not. In the recordings
+  looked at, singing stopped at all ten of the first kind and went on at both of the second. Without either, nothing is blanked.
 
 ## What is known about it
 

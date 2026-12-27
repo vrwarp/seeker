@@ -63,6 +63,8 @@ export function itemFromDeck(deck: Deck, options: DeckItemOptions = {}): Item {
 
   const title = options.title ?? deck.title;
   const item: Item = { id: options.id ?? (slugify(title) || 'item'), kind, title, cues, deck: deck.ref };
+  const empty = slides.filter((slide) => slide.text.trim() === '').map((slide) => slide.index);
+  if (kind === 'song' && empty.length > 0) item.empty = empty;
   if (options.arrangement) item.arrangement = [...options.arrangement];
   return item;
 }
