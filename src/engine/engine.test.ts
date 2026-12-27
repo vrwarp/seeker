@@ -961,6 +961,66 @@ describe('the human operator', () => {
   });
 });
 
+describe('blanking the screen', () => {
+  it('takes the words off, keeps the place, and shows the same slide again when asked', async () => {
+    const r = rig({ policy: { armed: false } });
+    await r.engine.start();
+    await r.engine.goTo(2);
+    expect(await r.engine.blank()).toEqual({
+      source: 'operator',
+      fired: true,
+      reason: 'ok',
+      currentIndex: 2,
+    });
+    expect(r.presenter.screen).toMatchObject({ index: 2, slide: null });
+    expect(r.engine.status()).toMatchObject({ currentIndex: 2, blanked: true });
+    expect(await r.engine.blank()).toMatchObject({ fired: false, reason: 'noop_already_current' });
+    await r.reconcile();
+    expect(eventsOf(r.events, 'operator.override')).toEqual([]);
+
+    expect(await r.engine.goTo(2)).toMatchObject({ fired: true });
+    expect(r.presenter.screen.slide).not.toBeNull();
+    expect(r.engine.status().blanked).toBe(false);
+  });
+
+  it('holds an automatic source back while disarmed and while a person has the screen', async () => {
+    const r = rig({ policy: { armed: false, yieldMs: 5000 } });
+    await r.engine.start();
+    r.presenter.operatorGoTo(0);
+    await r.reconcile();
+    expect(await r.engine.blank('tracker')).toMatchObject({ fired: false, reason: 'disarmed' });
+    r.engine.arm();
+    r.presenter.operatorGoTo(1);
+    await r.reconcile();
+    expect(await r.engine.blank('tracker')).toMatchObject({ fired: false, reason: 'operator_override' });
+    expect(r.presenter.blanks).toBe(0);
+  });
+
+  it('is over when a person shows a slide at the desk', async () => {
+    const r = rig({});
+    await r.engine.start();
+    await r.engine.goTo(1);
+    await r.engine.blank();
+    r.presenter.operatorGoTo(2);
+    await r.reconcile();
+    expect(r.engine.status()).toMatchObject({ currentIndex: 2, blanked: false });
+  });
+
+  it('says so when the presenter fails, holds back or cannot blank, and the slide counts as still showing', async () => {
+    const r = rig({});
+    await r.engine.start();
+    await r.engine.goTo(1);
+    r.presenter.failNext = new Error('gone');
+    expect(await r.engine.blank()).toMatchObject({ fired: false, reason: 'presenter_error' });
+    r.presenter.failNext = new DeskInChargeError('the desk has it');
+    expect(await r.engine.blank()).toMatchObject({ fired: false, reason: 'desk_in_charge' });
+    Object.assign(r.presenter, { blank: undefined });
+    expect(await r.engine.blank()).toMatchObject({ fired: false, reason: 'unsupported' });
+    expect(r.engine.status().blanked).toBe(false);
+    expect(await r.engine.goTo(1)).toMatchObject({ fired: false, reason: 'noop_already_current' });
+  });
+});
+
 describe('checking the words on screen', () => {
   // The presenter shows slide 3 when asked for slide 2 and slide 2 when asked for 3, and reports back the number
   // it was given: what an arrangement that swaps two sections would do to a list in stored order.

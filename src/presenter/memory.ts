@@ -17,6 +17,7 @@ export interface MemoryDeck {
 export interface MemoryScreen {
   deck: DeckRef | null;
   index: number | null;
+  /** Null when nothing with words is showing, a blanked slide included. */
   slide: DeckSlide | null;
 }
 
@@ -28,6 +29,9 @@ export class MemoryPresenter implements Presenter {
   #connected = false;
   /** Every `goTo` received, in order. */
   readonly commands: { deckId: string; index: number }[] = [];
+  /** How often `blank` took words off. */
+  blanks = 0;
+  #blanked = false;
   /** When set, the next `goTo` rejects with this error, once. */
   failNext: Error | null = null;
   /** Simulated delay of every call, milliseconds, to exercise slow presenters. */
@@ -112,6 +116,21 @@ export class MemoryPresenter implements Presenter {
     this.commands.push({ deckId: deck.id, index });
     this.#activeId = deck.id;
     target.currentIndex = index;
+    this.#blanked = false;
+    this.#notify();
+  }
+
+  async blank(deck: DeckRef): Promise<void> {
+    await this.#delay();
+    if (!this.#connected) throw new Error('The in-memory presenter is not connected');
+    if (this.failNext) {
+      const error = this.failNext;
+      this.failNext = null;
+      throw error;
+    }
+    if (deck.id !== this.#activeId) throw new Error(`Deck ${deck.id} is not the one on screen`);
+    this.blanks += 1;
+    this.#blanked = true;
     this.#notify();
   }
 
@@ -132,6 +151,7 @@ export class MemoryPresenter implements Presenter {
     const deck = this.#activeId === null ? undefined : this.#decks.get(this.#activeId);
     if (!deck?.slides[index]) throw new Error(`No slide ${index} in the active deck`);
     deck.currentIndex = index;
+    this.#blanked = false;
     this.#notify();
   }
 
@@ -141,6 +161,7 @@ export class MemoryPresenter implements Presenter {
     if (!deck) throw new Error(`No deck ${deckId}`);
     this.#activeId = deckId;
     deck.currentIndex = index;
+    this.#blanked = false;
     this.#notify();
   }
 
@@ -150,7 +171,7 @@ export class MemoryPresenter implements Presenter {
     if (!deck) return { deck: null, index: null, slide: null };
     const shown =
       deck.currentIndex === null ? null : (this.renumber?.(deck.currentIndex) ?? deck.currentIndex);
-    const slide = shown === null ? null : (deck.slides[shown] ?? null);
+    const slide = shown === null || this.#blanked ? null : (deck.slides[shown] ?? null);
     return { deck: deck.ref, index: deck.currentIndex, slide: slide ? { ...slide } : null };
   }
 

@@ -33,6 +33,7 @@ import {
   initialTrackingState,
   isYielding,
   observe,
+  recordBlank,
   recordCommand,
   type TrackingState,
   type TriggerPolicy,
@@ -43,6 +44,7 @@ import {
   AUDIO_FRAME_MS,
   type AudioFrame,
   type AudioSource,
+  type BlankResult,
   type Brain,
   type BrainEvent,
   type BrainStatus,
@@ -145,6 +147,8 @@ export interface EngineStatus {
   plan: { id: string; title: string; items: { id: string; title: string; kind: string; cues: number }[] };
   item: { id: string; title: string; kind: string; deck?: DeckRef } | null;
   currentIndex: number | null;
+  /** Seeker took the words of that slide off the screen. */
+  blanked: boolean;
   /** Whether the presenter's slide numbers have been seen to mean the slides in the list. */
   numbering: Numbering;
   brain: BrainStatus;
@@ -265,6 +269,7 @@ export class Engine {
           }
         : null,
       currentIndex: following?.tracking.currentIndex ?? null,
+      blanked: following?.tracking.blanked ?? false,
       numbering: following?.numbering ?? 'unchecked',
       brain: following?.brainStatus ?? 'idle',
       usage: this.#totalUsage(),
@@ -347,6 +352,18 @@ export class Engine {
     source: Extract<ProposalSource, 'operator' | 'copilot' | 'script'> = 'operator',
   ): Promise<Decision> {
     return this.#propose({ source, index, reason: 'requested' });
+  }
+
+  /**
+   * Take the words off the screen until the next slide is shown. A person is never held back; an automatic source is
+   * when Seeker is not armed, or a person has just moved.
+   */
+  blank(source: ProposalSource = 'operator'): Promise<BlankResult> {
+    const following = this.#following;
+    if (isHuman(source)) this.#cancelPlanned(following);
+    const run = this.#queue.then(() => this.#blank(source, following));
+    this.#queue = run.catch(() => undefined);
+    return run;
   }
 
   /** The next or previous slide of the item, in the order the item lists them. */
@@ -753,21 +770,9 @@ export class Engine {
         'The presenter did not answer in time',
       );
     } catch (error) {
-      const message = (error as Error).message;
-      if (error instanceof DeskInChargeError) {
-        // Not a fault: the presenter held back because people are driving the screens. Say why once, not for
-        // every slide that is held back for the same reason.
-        if (this.#heldBack !== message) this.log.emit({ type: 'note', text: message });
-        this.#heldBack = message;
-        return refuse('desk_in_charge', tracking.currentIndex);
-      }
-      this.log.emit({ type: 'error', where: 'presenter', message });
-      return refuse('presenter_error', tracking.currentIndex);
+      return refuse(this.#presenterRefused(error as Error), tracking.currentIndex);
     }
-    if (this.#heldBack !== null) {
-      this.#heldBack = null;
-      this.log.emit({ type: 'note', text: 'The presenter is taking slides from Seeker again' });
-    }
+    this.#presenterTook();
     recordCommand(tracking, proposal.index, this.#clock.now(), byHuman);
     this.#moved(following, proposal.index, proposal.source);
     return this.#record(
@@ -781,6 +786,58 @@ export class Engine {
       },
       following,
     );
+  }
+
+  async #blank(source: ProposalSource, following: Following | null): Promise<BlankResult> {
+    const byHuman = isHuman(source);
+    const done = (reason: BlankResult['reason'], fired = false): BlankResult => {
+      const currentIndex = this.#following?.tracking.currentIndex ?? null;
+      const result: BlankResult = { source, fired, reason, currentIndex };
+      this.log.emit({ type: 'blank', result });
+      return result;
+    };
+    if (!following || following !== this.#following || this.#state !== 'following') return done('stale_item');
+    const { tracking } = following;
+    const presenter = this.#options.presenter;
+    if (!presenter.blank) return done('unsupported');
+    if (!byHuman && isYielding(tracking, following.policy, this.#clock.now()))
+      return done('operator_override');
+    if (tracking.blanked) return done('noop_already_current');
+    if (!this.#armed && !byHuman) return done('disarmed');
+    if (!following.deck) return done('presenter_error');
+    try {
+      await withTimeout(
+        presenter.blank(following.deck),
+        this.#policy.presenterTimeoutMs,
+        'The presenter did not answer in time',
+      );
+    } catch (error) {
+      const refused = this.#presenterRefused(error as Error);
+      return done(refused);
+    }
+    this.#presenterTook();
+    recordBlank(tracking, this.#clock.now(), byHuman);
+    return done('ok', true);
+  }
+
+  /** The presenter did not do what was asked: say why, and tell people being in charge from a fault. */
+  #presenterRefused(error: Error): 'desk_in_charge' | 'presenter_error' {
+    const { message } = error;
+    if (error instanceof DeskInChargeError) {
+      // Not a fault: the presenter held back because people are driving the screens. Say why once, not for
+      // every slide that is held back for the same reason.
+      if (this.#heldBack !== message) this.log.emit({ type: 'note', text: message });
+      this.#heldBack = message;
+      return 'desk_in_charge';
+    }
+    this.log.emit({ type: 'error', where: 'presenter', message });
+    return 'presenter_error';
+  }
+
+  #presenterTook(): void {
+    if (this.#heldBack === null) return;
+    this.#heldBack = null;
+    this.log.emit({ type: 'note', text: 'The presenter is taking slides from Seeker again' });
   }
 
   #record(decision: Decision, following: Following | null): Decision {

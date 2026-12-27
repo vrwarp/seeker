@@ -269,6 +269,15 @@ describe('controls', () => {
     expect((await post('/api/step', { delta: 5 })).status).toBe(400);
   });
 
+  it('blanks the screen and brings the slide back', async () => {
+    await start();
+    await post('/api/goto', { index: 2 });
+    expect((await body(await post('/api/blank', {}))).result).toMatchObject({ fired: true, currentIndex: 2 });
+    expect(presenter.screen.slide).toBeNull();
+    await post('/api/goto', { index: 2 });
+    expect(presenter.screen.slide).not.toBeNull();
+  });
+
   it('switches item, and says so when there is no such item', async () => {
     await start();
     expect((await post('/api/item', { id: 'talk' })).status).toBe(200);
