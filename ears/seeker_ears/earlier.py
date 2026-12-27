@@ -1,0 +1,148 @@
+"""The same song on an earlier Sunday tells when the next slide begins, even for one not sung yet today.
+
+The sound of the last seconds is looked for in the earlier recording, in any key and a little faster or slower, only
+where that slide was sung there. From the place found, the recording says how long it is until the next one began.
+"""
+
+import json
+from pathlib import Path
+
+import numpy as np
+
+from .afterwards import alike
+from .chords import HOP_MS, NOTES, even
+from .letters import clean
+
+SPEEDS = (0.94, 0.96, 0.98, 1.0, 1.02, 1.04, 1.06)
+LENGTHS_MS = (6000, 12_000)
+"""How much of the sound is looked for."""
+KEY_EVERY_MS = 6000
+LATELY_MS = 4500
+CLOSE_MS = 350
+"""Estimates of the last seconds that differ by less agree."""
+AGREE = 0.6
+LIKE = 0.25
+"""How much must agree, and how alike the sound must be, before it is trusted."""
+SHARED = 0.45
+MOST = 3
+
+
+class Recording:
+    """One earlier time through the song."""
+
+    def __init__(self, chords: np.ndarray, starts: list[tuple[str, float]]):
+        self.starts = starts
+        self._length = len(chords)
+        longest = int(max(LENGTHS_MS) / HOP_MS * max(SPEEDS)) + 1
+        self._size = 1 << int(np.ceil(np.log2(len(chords) + longest)))
+        self._spectrum = np.fft.rfft(even(chords.astype(np.float32)), self._size, axis=0)
+        self._keys = np.zeros(12)
+        self._key_at = -KEY_EVERY_MS
+        self._pairs: dict[tuple[str, str], list[int]] = {}
+        self._found: list[tuple[float, float, float]] = []
+        self._about: object = None
+
+    def _alike(self, now: np.ndarray, keys: list[int], speeds: tuple[float, ...]) -> np.ndarray:
+        """For each key: how alike the end of `now` is to what ends at each row of the recording."""
+        best = np.full((len(keys), self._length), -1.0)
+        for speed in speeds:
+            length = int(len(now) * speed)
+            rows = np.clip(np.round(np.linspace(0, len(now) - 1, length)).astype(int), 0, len(now) - 1)
+            spectrum = np.fft.rfft(now[rows][::-1], self._size, axis=0)
+            for i, key in enumerate(keys):
+                notes = np.concatenate([(np.arange(12) - key) % 12, 12 + (np.arange(12) - key) % 12])
+                fits = np.fft.irfft((self._spectrum * spectrum[:, notes]).sum(1), self._size)[: self._length] / length
+                fits[:length] = -1
+                np.maximum(best[i], fits, out=best[i])
+        return best
+
+    def _places(self, shown: str, to: str) -> list[int]:
+        if (shown, to) not in self._pairs:
+            s = self.starts
+            self._pairs[shown, to] = [i for i in range(1, len(s)) if alike(s[i - 1][0], shown) and alike(s[i][0], to)]
+        return self._pairs[shown, to]
+
+    def when(self, now: float, chords: np.ndarray, about: object, shown: str, to: str) -> tuple[float, float] | None:
+        """When `to` begins, and how alike the sound is. `about`: whose estimates belong together."""
+        end = len(chords) * HOP_MS
+        lately = even(chords[-int(90_000 / HOP_MS) :])
+        if end - self._key_at >= KEY_EVERY_MS and end > 7000:
+            self._key_at = end
+            some = lately[-int(max(LENGTHS_MS) / HOP_MS) :]
+            self._keys += self._alike(some, list(range(12)), (0.97, 1.0, 1.03)).max(1)
+        if about != self._about:
+            self._about, self._found = about, []
+        places = self._places(shown, to)
+        if not places or end <= 7000:
+            return None
+        for length in LENGTHS_MS:
+            rows = int(length / HOP_MS)
+            if len(lately) < rows:
+                continue
+            fits = self._alike(lately[-rows:], [int(self._keys.argmax())], SPEEDS)[0]
+            best: tuple[float, float] | None = None
+            for i in places:
+                begin, until = self.starts[i - 1][1], self.starts[i][1]
+                part = fits[int(begin / HOP_MS) : int((until + 400) / HOP_MS)]
+                if len(part) and (best is None or part.max() > best[0]):
+                    there = (int(begin / HOP_MS) + int(part.argmax()) + 1) * HOP_MS
+                    best = float(part.max()), end + until - there
+            if best and best[0] >= 0.1:
+                self._found.append((now, best[1], best[0]))
+        found = [(at, like) for told, at, like in self._found if told > now - LATELY_MS]
+        if len(found) < 2:
+            return None
+        at, like = np.array(found).T
+        close = np.abs(at - np.median(at)) < CLOSE_MS
+        if close.mean() < AGREE or like.mean() < LIKE:
+            return None
+        return float(at[close].mean()), float(like.mean())
+
+
+class Earlier:
+    """All the earlier recordings of the song being sung."""
+
+    def __init__(self, recordings: list[Recording], texts: dict[int, str]):
+        self._recordings, self._texts = recordings, texts
+        self._chords = np.zeros((0, NOTES), np.float32)
+        self._asked: tuple | None = None
+        self._answer: float | None = None
+
+    def hear(self, chords: np.ndarray) -> None:
+        """The song so far."""
+        self._chords = chords
+
+    def when(self, now: float, visit: int, shown: int, to: int) -> float | None:
+        """When the first word of `to` will be sung, or None when no recording is sure."""
+        asked = (now, visit, shown, to)
+        if asked != self._asked:
+            told = [
+                r.when(now, self._chords, (visit, to), self._texts[shown], self._texts[to]) for r in self._recordings
+            ]
+            self._asked = asked
+            self._answer = max((t for t in told if t), key=lambda t: t[1], default=(None, 0))[0]
+        return self._answer
+
+
+def find(folder: Path, texts: list[str]) -> list[Recording]:
+    """The newest recordings with these words. Songs are told apart by their slides, not by a name."""
+    slides = list(dict.fromkeys(text for text in map(clean, texts) if len(text) > 8))
+    words = {word for text in slides for word in text.split()}
+    out: list[Recording] = []
+    for path in sorted(folder.glob("*.npz"), reverse=True):
+        if path.name.endswith(".heard.npz"):
+            continue
+        try:
+            with np.load(path) as kept:
+                theirs = json.loads(str(kept["slides"]))
+                if len(words & {word for text in theirs for word in text.split()}) < 0.4 * len(words):
+                    continue  # comparing slide by slide takes far longer
+                shared = sum(any(alike(a, b) for b in theirs) for a in slides)
+                if not slides or shared < SHARED * len(slides):
+                    continue
+                out.append(Recording(kept["chords"], [(text, at) for text, at in json.loads(str(kept["starts"]))]))
+        except (OSError, ValueError, KeyError):  # half a file helps nobody, and must not stop the song
+            continue
+        if len(out) == MOST:
+            break
+    return out

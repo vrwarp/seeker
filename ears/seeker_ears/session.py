@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .checks import InSong, Proof, Talk
+from .chords import Chords
+from .earlier import Earlier, Recording
 from .follower import STEP_MS, Follower, Report
 from .letters import Evidence, clean, longest_run, packed
 from .tempo import Tempo
@@ -31,6 +33,8 @@ class Song:
     """Between a slide and the next planned one: how many times four measures nobody sings."""
     next: list[str] = field(default_factory=list)
     """The words of the song after this one, where it is known."""
+    earlier: list[Recording] = field(default_factory=list)
+    """The same song on other days."""
 
 
 @dataclass
@@ -68,7 +72,10 @@ class Session:
         self.follower = Follower(texts, order, shown)
         first = self.follower.shown
         words = {k: len(text.split()) for k, text in texts.items()}
-        self.timekeeper = Timekeeper(self.follower.chain, len(order), words, breaks, first)
+        self.chords = Chords()
+        self._earlier = Earlier(song.earlier, texts) if song.earlier else None
+        when = self._earlier.when if self._earlier else None
+        self.timekeeper = Timekeeper(self.follower.chain, len(order), words, breaks, first, earlier=when)
         self.proof = Proof(order, {k: len(text.replace(" ", "")) for k, text in texts.items()}, first)
         self.in_song = InSong(order, first)
         self.tempo = Tempo()
@@ -137,6 +144,9 @@ class Session:
         """`rows`: the letter scores of the last few seconds, up to `t`. `sound`: what is new since the last step."""
         if sound is not None:
             self.tempo.hear(sound)
+            self.chords.hear(t, sound)
+            if self._earlier:
+                self._earlier.hear(self.chords.rows)
         run, heard = self.evidence.hear(t, rows)
         report = self.follower.hear(t, rows)
         if report is None:

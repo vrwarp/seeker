@@ -50,18 +50,27 @@ export function buildAudio(
 }
 
 /** The process that listens on this computer. */
-export function buildEars(config: Extract<BrainConfig, { kind: 'ears' }>): EarsProcess {
+export function buildEars(
+  config: Extract<BrainConfig, { kind: 'ears' }>,
+  /** Where songs heard are kept for the next time. */
+  library?: string,
+): EarsProcess {
   const own = fileURLToPath(new URL('../../ears/.venv/bin/python', import.meta.url));
   return new EarsProcess({
     command: config.python ?? own,
-    args: ['-m', 'seeker_ears.serve', ...(config.model ? ['--model', config.model] : [])],
+    args: [
+      '-m',
+      'seeker_ears.serve',
+      ...(config.model ? ['--model', config.model] : []),
+      ...(library && config.remember !== false ? ['--library', library] : []),
+    ],
   });
 }
 
 /** A function that makes the brain for one item. */
 export async function buildBrainFactory(
   config: BrainConfig,
-  options: { wire: boolean },
+  options: { wire: boolean; library?: string },
 ): Promise<(item: Item) => Brain> {
   if (config.kind === 'scripted') {
     let steps: ScriptStep[] = [];
@@ -73,7 +82,7 @@ export async function buildBrainFactory(
     return () => new ScriptedBrain(steps);
   }
   if (config.kind === 'ears') {
-    const ears = buildEars(config);
+    const ears = buildEars(config, options.library);
     // The model takes seconds to load: begin now, not when the first song does. What goes wrong is said then.
     ears.ready().catch(() => undefined);
     return () => new EarsBrain(ears, { wire: options.wire });
@@ -154,7 +163,10 @@ export interface Pieces {
 export async function buildPieces(config: SeekerConfig): Promise<Pieces> {
   const draft = await buildPlan(config);
   const presenter = buildPresenter(config.presenter, draft.plan);
-  const createBrain = await buildBrainFactory(config.brain, { wire: config.journal.verbose });
+  const createBrain = await buildBrainFactory(config.brain, {
+    wire: config.journal.verbose,
+    library: join(config.data, 'songs'),
+  });
   return { draft, presenter, createBrain };
 }
 
