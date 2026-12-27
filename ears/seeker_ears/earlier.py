@@ -21,8 +21,13 @@ LATELY_MS = 4500
 CLOSE_MS = 350
 """Estimates of the last seconds that differ by less agree."""
 AGREE = 0.6
-LIKE = 0.25
-"""How much must agree, and how alike the sound must be, before it is trusted."""
+LIKE = 0.4
+KEY_AHEAD = 1.25
+"""How much must agree, how alike the sound must be, and how far the best key must be ahead of the second, before a
+recording is believed. Other music with the same words is believed in one moment of a hundred."""
+RIGHT_MS = 700
+JUDGED = 4
+"""What a recording said of the last slides is held against it: more misses than hits, and it is not believed."""
 SHARED = 0.45
 MOST = 3
 
@@ -41,6 +46,8 @@ class Recording:
         self._pairs: dict[tuple[str, str], list[int]] = {}
         self._found: list[tuple[float, float, float]] = []
         self._about: object = None
+        self._said: float | None = None
+        self._right: list[bool] = []
 
     def _alike(self, now: np.ndarray, keys: list[int], speeds: tuple[float, ...]) -> np.ndarray:
         """For each key: how alike the end of `now` is to what ends at each row of the recording."""
@@ -61,6 +68,21 @@ class Recording:
             s = self.starts
             self._pairs[shown, to] = [i for i in range(1, len(s)) if alike(s[i - 1][0], shown) and alike(s[i][0], to)]
         return self._pairs[shown, to]
+
+    def judge(self, began: float) -> None:
+        """A slide began: was that what this recording had said?"""
+        if self._said is not None:
+            self._right = [*self._right, abs(self._said - began) < RIGHT_MS][-JUDGED:]
+        self._said = None
+
+    def forget(self) -> None:
+        """Another slide came than the one it was asked about."""
+        self._said = None
+
+    @property
+    def _believed(self) -> bool:
+        second, best = np.sort(self._keys)[-2:]
+        return best >= KEY_AHEAD * second and 2 * sum(self._right) + 1 >= len(self._right)
 
     def when(self, now: float, chords: np.ndarray, about: object, shown: str, to: str) -> tuple[float, float] | None:
         """When `to` begins, and how alike the sound is. `about`: whose estimates belong together."""
@@ -96,7 +118,8 @@ class Recording:
         close = np.abs(at - np.median(at)) < CLOSE_MS
         if close.mean() < AGREE or like.mean() < LIKE:
             return None
-        return float(at[close].mean()), float(like.mean())
+        self._said = float(at[close].mean())
+        return (self._said, float(like.mean())) if self._believed else None
 
 
 class Earlier:
@@ -107,13 +130,23 @@ class Earlier:
         self._chords = np.zeros((0, NOTES), np.float32)
         self._asked: tuple | None = None
         self._answer: float | None = None
+        self._visit: tuple[int, int] | None = None
+        """The last time through a slide that was asked about, and the slide that was to follow."""
 
     def hear(self, chords: np.ndarray) -> None:
         """The song so far."""
         self._chords = chords
 
-    def when(self, now: float, visit: int, shown: int, to: int) -> float | None:
-        """When the first word of `to` will be sung, or None when no recording is sure."""
+    def when(self, now: float, visit: int, began: float | None, shown: int, to: int) -> float | None:
+        """When the first word of `to` will be sung, or None when no recording is sure. `began`: when `shown` did."""
+        if self._visit and self._visit[0] != visit and began is not None:
+            for recording in self._recordings:
+                if self._visit[1] == shown:
+                    recording.judge(began)
+                else:
+                    recording.forget()
+            self._visit = None
+        self._visit = self._visit or (visit, to)
         asked = (now, visit, shown, to)
         if asked != self._asked:
             told = [
