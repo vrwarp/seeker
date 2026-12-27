@@ -3,6 +3,7 @@
  *
  *   seeker golden list                                what there is and whether it can be trusted
  *   seeker golden mark SONG                           mark by hand when each slide's words begin
+ *   seeker golden review SONG                         answer by ear only for the lines the machine is unsure of
  *   seeker golden check                               the machine's timing against the marks
  *   seeker golden replay --set tuning --ears perfect  Seeker follows the songs; see src/golden/replay.ts
  *   seeker golden score --set golden [RUN ...]        the operators and those runs, side by side
@@ -27,8 +28,10 @@ import {
   type SetName,
   sharedSongs,
   truthOf,
+  unsure,
   usable,
 } from '../golden/dataset.ts';
+import { startChecking } from '../golden/checking.ts';
 import { startMarking } from '../golden/marking.ts';
 import { measureSong, percentile, SHORT_PAUSE_MS, type SongMeasure, total } from '../golden/measure.ts';
 import {
@@ -102,19 +105,32 @@ export async function goldenCommand(argv: readonly string[], io: Io): Promise<nu
         );
       return 0;
     }
-    case 'mark': {
+    case 'mark':
+    case 'review': {
       const [wanted] = positionals;
       const songs = wanted ? await loadSongs(root, { ...only, song: wanted }) : [];
       if (songs.length !== 1) {
         io.err(
           wanted
-            ? `seeker golden mark: "${wanted}" fits ${songs.length} songs; it must fit one. See seeker golden list.`
-            : 'seeker golden mark: name a song, or enough of its name.',
+            ? `seeker golden ${what}: "${wanted}" fits ${songs.length} songs; it must fit one. See seeker golden list.`
+            : `seeker golden ${what}: name a song, or enough of its name.`,
         );
         return 2;
       }
-      const server = await startMarking(songs[0]!, Number(values.port));
-      io.out(`Marking ${songs[0]!.title}: open ${server.url} (Ctrl+C when done)`);
+      const song = songs[0]!;
+      if (what === 'review' && song.marks?.length) {
+        io.err(`seeker golden review: ${song.title} is marked by hand, and is measured by those marks.`);
+        return 2;
+      }
+      if (what === 'review' && !song.sung.some(unsure)) {
+        io.err(`seeker golden review: the machine is unsure of nothing in ${song.title}.`);
+        return 2;
+      }
+      const start = what === 'mark' ? startMarking : startChecking;
+      const server = await start(song, Number(values.port));
+      io.out(
+        `${what === 'mark' ? 'Marking' : 'Checking'} ${song.title}: open ${server.url} (Ctrl+C when done)`,
+      );
       await new Promise<void>((resolve) => process.once('SIGINT', () => resolve()));
       await server.close();
       return 0;
@@ -129,7 +145,7 @@ export async function goldenCommand(argv: readonly string[], io: Io): Promise<nu
       // What is tried out here is tried on the tuning set. The golden one is for measuring, and has to be named.
       return comparison(root, await loadSongs(root, { ...only, set: set ?? 'tuning' }), values, io);
     default:
-      io.err('seeker golden: say list, mark, check, replay, score or compare. See golden/README.md.');
+      io.err('seeker golden: say list, mark, review, check, replay, score or compare. See golden/README.md.');
       return 2;
   }
 }
@@ -557,8 +573,9 @@ async function score(
   );
   if (notJudged > 0) io.out(`Not judged: ${notJudged} passages whose timing is uncertain.`);
   const byHand = songs.filter((song) => song.standing === 'by_hand').length;
+  const partly = songs.filter((song) => song.standing === 'partly_checked').length;
   io.out(
-    `Truth: ${byHand} songs marked by hand, ${songs.length - byHand} timed by machine.` +
+    `Truth: ${byHand} songs marked by hand, ${songs.length - byHand} timed by machine${partly > 0 ? ` (${partly} of them partly checked)` : ''}.` +
       (left > 0 ? ` Left out until somebody looks at them: ${left} (seeker golden list).` : '') +
       (before > songs.length ? ` Not in every run: ${before - songs.length}.` : ''),
   );

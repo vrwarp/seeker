@@ -51,6 +51,28 @@ export const MarksFile = z.object({
 });
 export type Mark = z.infer<typeof MarksFile>['marks'][number];
 
+/**
+ * A person's answers about the lines the machine was unsure of; see checking.ts. A line is known by the machine's
+ * slide and start (`at`). `tapped` is where the person heard it begin before seeing the machine's time.
+ */
+const CheckSchema = z.strictObject({
+  slide: z.number().int().nonnegative(),
+  at: Ms,
+  tapped: Ms.optional(),
+  /** What is true of the line: when it begins and which slide it is, or null when it is not sung there at all. */
+  answer: z.strictObject({ t: Ms, slide: z.number().int().nonnegative() }).nullable().optional(),
+});
+const ChecksSchema = z.strictObject({
+  checks: z.array(CheckSchema),
+  /** Lines the machine missed. */
+  added: z.array(z.strictObject({ t: Ms, slide: z.number().int().nonnegative() })),
+});
+const ChecksFile = ChecksSchema.extend({
+  madeOn: z.object({ clipStartMs: Ms, slides: z.array(z.string()) }),
+});
+export type Check = z.infer<typeof CheckSchema>;
+export type Checks = z.infer<typeof ChecksSchema>;
+
 const ReviewFile = z.strictObject({
   verdict: z.enum(['accepted', 'rejected']),
   note: z.string().optional(),
@@ -65,11 +87,14 @@ export interface GoldenSong extends z.infer<typeof SongFile> {
   dir: string;
   /** First words marked by hand, when somebody has. */
   marks: Mark[] | null;
+  /** What a person said about the lines the machine was unsure of, when somebody has. */
+  checks: Checks | null;
   /**
-   * `by_hand`: marked by a person. `accepted`: looked at by a person. `machine`: nothing seemed wrong.
+   * `by_hand`: marked by a person. `accepted`: looked at by a person. `partly_checked`: a person has settled every
+   * line the machine was unsure of, and nobody has looked at the rest. `machine`: nothing seemed wrong.
    * `doubtful`: something did, and nobody has looked. `rejected`: a person said not to use it.
    */
-  standing: 'by_hand' | 'accepted' | 'machine' | 'doubtful' | 'rejected';
+  standing: 'by_hand' | 'accepted' | 'partly_checked' | 'machine' | 'doubtful' | 'rejected';
 }
 
 /** Whether a song counts in a measurement. */
@@ -95,17 +120,71 @@ export async function loadSongs(
       const song = await readAs(join(dir, 'song.json'), SongFile);
       if (!song) throw new Error(`${dir} has no song.json: run seeker-golden ingest on that service again`);
       const marks = carryOver(await readAs(join(dir, 'marks.json'), MarksFile), song, dir);
+      const checks = checksNow(await readAs(join(dir, 'checks.json'), ChecksFile), song);
       const verdict = (await readAs(join(dir, 'review.json'), ReviewFile))?.verdict;
       const standing =
         verdict === 'rejected'
           ? 'rejected'
           : marks?.length
             ? 'by_hand'
-            : (verdict ?? (song.doubts.length > 0 ? 'doubtful' : 'machine'));
-      songs.push({ ...song, service: service.id, set: service.set, dir, marks, standing });
+            : (verdict ?? checkedStanding(song, checks));
+      songs.push({ ...song, service: service.id, set: service.set, dir, marks, checks, standing });
     }
   }
   return songs;
+}
+
+/** Below this the machine is unsure of a line: SURE in golden/seeker_golden/extract.py. */
+const SURE = 0.2;
+
+/** Whether the machine was unsure of a line. `confidence` is rounded to two places, so 0.2 may be just under. */
+export const unsure = (passage: SungPassage): boolean =>
+  passage.slide !== null && (passage.sure === false || (passage.confidence ?? 1) <= SURE);
+
+export const checkOf = (checks: Checks | null, passage: SungPassage): Check | undefined =>
+  checks?.checks.find((check) => check.slide === passage.slide && Math.abs(check.at - passage.startMs) <= 1);
+
+/** Checks settle one kind of doubt: that lines are uncertain. Anything else still needs somebody to look. */
+function checkedStanding(
+  song: z.infer<typeof SongFile>,
+  checks: Checks | null,
+): 'partly_checked' | 'machine' | 'doubtful' {
+  const lines = song.sung.filter(unsure);
+  const settled = lines.length > 0 && lines.every((line) => checkOf(checks, line)?.answer !== undefined);
+  const left = song.doubts.filter((doubt) => !(settled && /passages are uncertain$/.test(doubt)));
+  return left.length > 0 ? 'doubtful' : settled ? 'partly_checked' : 'machine';
+}
+
+/**
+ * Checks in the song's present numbers and on its present clock. What was said about a slide whose text has changed
+ * is left out, and so has no say: the line is then uncertain again.
+ */
+function checksNow(file: z.infer<typeof ChecksFile> | null, song: z.infer<typeof SongFile>): Checks | null {
+  if (!file) return null;
+  const { clipStartMs, slides } = file.madeOn;
+  const now = new Map(song.slides.map((slide) => [slide.text, slide.index]));
+  const slideNow = (slide: number) => now.get(slides[slide] ?? '');
+  const timeNow = (t: number) => Math.max(0, t + clipStartMs - song.clip.startMs);
+  const place = (line: { t: number; slide: number }) => {
+    const slide = slideNow(line.slide);
+    return slide === undefined ? [] : [{ t: timeNow(line.t), slide }];
+  };
+  return {
+    checks: file.checks.flatMap(({ slide: old, at, tapped, answer }) => {
+      const slide = slideNow(old);
+      const placed = answer ? place(answer)[0] : answer;
+      if (slide === undefined || (answer && !placed)) return [];
+      return [
+        {
+          slide,
+          at: timeNow(at),
+          ...(tapped === undefined ? {} : { tapped: timeNow(tapped) }),
+          ...(placed === undefined ? {} : { answer: placed }),
+        },
+      ];
+    }),
+    added: file.added.flatMap(place),
+  };
 }
 
 /** Marks in the song's present numbers and on its present clock. */
@@ -171,9 +250,31 @@ export function pairUp(marks: readonly Mark[], sung: readonly SungPassage[]): Pa
   return pairs.sort((a, b) => a.mark.t - b.mark.t);
 }
 
+/** The machine's passages, with a person's answers about the uncertain ones in their place. */
+function corrected(song: GoldenSong, checks: Checks): Passage[] {
+  const lines = song.sung.flatMap((passage): { passage: Passage; ends: boolean }[] => {
+    const answer = checkOf(checks, passage)?.answer;
+    if (answer === undefined) return [{ passage, ends: true }];
+    if (answer === null) return [];
+    return [{ passage: { ...passage, slide: answer.slide, startMs: answer.t, sure: true }, ends: true }];
+  });
+  for (const { t, slide } of checks.added)
+    lines.push({ passage: { slide, startMs: t, lastWordMs: t, endMs: t }, ends: false });
+  lines.sort((a, b) => a.passage.startMs - b.passage.startMs);
+  return lines.map(({ passage, ends }, at) => {
+    const { startMs } = passage;
+    const next = lines[at + 1]?.passage.startMs ?? Number.POSITIVE_INFINITY;
+    // As for marks: where the machine has no idea when the words end, a second before the next line at most.
+    const last = ends ? passage.lastWordMs : Math.min(next - 1000, startMs + 8000);
+    const lastWordMs = Math.max(startMs, Math.min(last, next));
+    const end = ends ? passage.endMs : lastWordMs + 1000;
+    return { ...passage, lastWordMs, endMs: Math.max(lastWordMs, Math.min(end, next)) };
+  });
+}
+
 /** What was sung, by the best evidence there is: the hand's marks for when a slide's words begin, if any. */
 export function truthOf(song: GoldenSong): Passage[] {
-  if (!song.marks?.length) return song.sung;
+  if (!song.marks?.length) return song.checks ? corrected(song, song.checks) : song.sung;
   const marks = [...song.marks].sort((a, b) => a.t - b.t);
   const found = new Map(pairUp(marks, song.sung).map(({ mark, passage }) => [mark, passage]));
   return marks.map((mark, at) => {

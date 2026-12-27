@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Checking</title>
+<style>
+  :root { color-scheme: light dark; font: 16px/1.45 system-ui, sans-serif; }
+  body { margin: 0 auto; max-width: 60rem; padding: 1rem; }
+  header { border-bottom: 1px solid GrayText; padding-bottom: 0.5rem; }
+  h1 { font-size: 1.2rem; margin: 0 0 0.5rem; }
+  h2 { font-size: 1rem; margin: 1rem 0 0.5rem; }
+  audio { width: 100%; }
+  main { display: grid; grid-template-columns: 1fr 2fr; gap: 1.5rem; margin-top: 1rem; }
+  @media (max-width: 44rem) { main { grid-template-columns: 1fr; } }
+  button { font: inherit; cursor: pointer; padding: 0.35rem 0.75rem; }
+  button.big { font-weight: 600; }
+  ol { list-style: none; margin: 0; padding: 0; }
+  ol button { width: 100%; text-align: left; margin-bottom: 0.3rem; background: none; color: inherit; border: 1px solid GrayText; border-radius: 0.4rem; }
+  ol button[aria-current='true'] { outline: 3px solid Highlight; }
+  .words { white-space: pre-line; font-size: 1.3rem; border: 1px solid GrayText; border-radius: 0.4rem; padding: 0.75rem; margin: 0.5rem 0; }
+  .quiet { opacity: 0.75; }
+  .row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.6rem 0; }
+  time { font-variant-numeric: tabular-nums; font-weight: 600; }
+  kbd { border: 1px solid GrayText; border-radius: 0.2rem; padding: 0 0.3rem; }
+  #pick button { display: block; width: 100%; text-align: left; margin-bottom: 0.3rem; }
+</style>
+<header>
+  <h1 id="title"></h1>
+  <audio id="audio" controls preload="auto" src="/audio.wav"></audio>
+  <p>
+    <kbd>P</kbd> plays the line from a few seconds before it. Press <kbd>Space</kbd> as its first word is sung.
+    <kbd>K</kbd> plays and pauses, <kbd>J</kbd> goes back three seconds.
+    <strong id="state" role="status"></strong>
+  </p>
+</header>
+<main>
+  <section aria-label="Lines to check"><ol id="lines"></ol><h2>Lines you added</h2><ol id="added"></ol></section>
+  <section id="line" aria-label="This line"></section>
+</main>
+<script type="module">
+  const $ = (id) => document.getElementById(id);
+  const audio = $('audio');
+  let song = await (await fetch('/lines')).json();
+  let at = Math.max(0, song.lines.findIndex((line) => line.answer === undefined));
+  // Where this line begins as far as the person has said, while it is being nudged; and what a list of slides is for.
+  let mine = song.lines[at].answer?.t ?? song.lines[at].tapped;
+  let pick = null;
+
+  const clock = (ms) => `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(2).padStart(5, '0')}`;
+  const words = (slide) => song.slides.find((one) => one.index === slide)?.text ?? '';
+  const first = (slide) => words(slide).split('\n')[0];
+  const playFrom = (ms) => { audio.currentTime = ms / 1000; audio.play(); };
+  const make = (tag, text = '', className = '') => {
+    const made = document.createElement(tag);
+    made.textContent = text;
+    if (className) made.className = className;
+    return made;
+  };
+  const button = (text, act, className) => {
+    const made = make('button', text, className);
+    // Space is for tapping: a button that kept the focus would take the next one.
+    made.onclick = () => { act(); made.blur(); };
+    return made;
+  };
+  const row = (...parts) => { const made = make('div', '', 'row'); made.append(...parts); return made; };
+
+  let asking = Promise.resolve();
+  const ask = (act, then = () => {}) => {
+    $('state').textContent = 'Saving…';
+    asking = asking.then(async () => {
+      try {
+        const reply = await fetch('/act', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(act) });
+        const body = await reply.json();
+        if (!reply.ok) { $('state').textContent = `NOT SAVED: ${body.error}`; return; }
+        song = body;
+        $('state').textContent = 'Saved.';
+        then();
+        draw();
+      } catch { $('state').textContent = 'NOT SAVED: is seeker golden review still running?'; }
+    });
+  };
+  const open = (next) => {
+    audio.pause();
+    at = next;
+    pick = null;
+    mine = song.lines[at].answer?.t ?? song.lines[at].tapped;
+    draw();
+  };
+  const goOn = () => {
+    const left = song.lines.map((line, i) => i).filter((i) => song.lines[i].answer === undefined);
+    if (left.length > 0) open(left.find((i) => i > at) ?? left[0]);
+    else audio.pause();
+  };
+  const tap = () => {
+    if (pick) return;
+    mine = Math.round(audio.currentTime * 1000);
+    if (song.lines[at].tapped === undefined) ask({ act: 'tap', line: at, t: mine });
+    else draw();
+  };
+  const said = (line) =>
+    line.answer === undefined ? '' : line.answer === null ? 'not sung' : `${clock(line.answer.t)}${line.answer.slide === line.slide ? '' : ', other slide'}`;
+
+  const draw = () => {
+    const done = song.lines.filter((line) => line.answer !== undefined).length;
+    $('title').textContent = `${song.title}: ${done} of ${song.lines.length} uncertain lines checked`;
+    $('lines').replaceChildren(...song.lines.map((line, i) => {
+      const item = make('li');
+      const made = button(`${line.answer === undefined ? '○' : '✓'} ${i + 1}. ${first(line.slide)} ${said(line)}`, () => open(i));
+      made.setAttribute('aria-current', String(i === at));
+      item.append(made);
+      return item;
+    }));
+    $('added').replaceChildren(...song.added.map((line, i) => {
+      const item = make('li');
+      item.append(`${clock(line.t)} ${first(line.slide)} `, row(button('▶', () => playFrom(line.t)), button('Remove', () => ask({ act: 'remove', added: i }))));
+      return item;
+    }));
+
+    const line = song.lines[at];
+    const parts = [
+      make('h2', `Line ${at + 1} of ${song.lines.length}`),
+      make('div', line.before === null ? 'The first line of the song' : `After: ${words(line.before).replaceAll('\n', ' / ')}`, 'quiet'),
+      make('div', words(line.slide), 'words'),
+      row(button('▶ Play the line (P)', () => playFrom(line.playFrom), 'big'), button('First word sung now (Space)', tap)),
+    ];
+    if (line.tapped !== undefined) {
+      const yours = make('time', clock(mine));
+      const nudge = (ms) => () => { mine = Math.max(0, mine + ms); draw(); playFrom(mine); };
+      const apart = Math.round(Math.abs(mine - line.machine));
+      parts.push(
+        row('You:', yours, button('▶', () => playFrom(mine)), button('−50', nudge(-50)), button('+50', nudge(50))),
+        row('Software:', make('time', clock(line.machine)), button('▶', () => playFrom(line.machine)), make('span', apart === 0 ? 'the same' : `${(apart / 1000).toFixed(2)} s ${line.machine < mine ? 'earlier' : 'later'}`, 'quiet')),
+        row(
+          button("Right: use the software's time", () => ask({ act: 'right', line: at }, goOn), 'big'),
+          button('Move it: use my time', () => ask({ act: 'move', line: at, t: mine, slide: line.slide }, goOn), 'big'),
+        ),
+      );
+    } else parts.push(make('p', "Tap to see the software's time.", 'quiet'));
+    parts.push(row(
+      button('Not sung here', () => ask({ act: 'not-sung', line: at }, goOn)),
+      ...(line.tapped === undefined ? [] : [button('Different slide', () => { pick = { what: 'move', t: mine }; draw(); })]),
+      button('Add a line it missed, here', () => { audio.pause(); pick = { what: 'add', t: Math.round(audio.currentTime * 1000) }; draw(); }),
+      ...(line.answer === undefined ? [] : [button('Clear my answer', () => ask({ act: 'undo', line: at }))]),
+    ));
+    if (pick) {
+      const { what, t } = pick;
+      const box = make('div');
+      box.id = 'pick';
+      box.append(
+        make('h2', what === 'add' ? `Which slide begins at ${clock(t)}?` : `Which slide is it, from ${clock(t)}?`),
+        ...song.slides.map((slide) => button(`${slide.index + 1}. ${slide.text.replaceAll('\n', ' / ')}`, () => {
+          pick = null;
+          if (what === 'add') ask({ act: 'add', t, slide: slide.index });
+          else ask({ act: 'move', line: at, t, slide: slide.index }, goOn);
+        })),
+        button('Cancel', () => { pick = null; draw(); }),
+      );
+      parts.push(box);
+    }
+    if (done === song.lines.length) parts.unshift(make('p', 'All checked. The song now counts as partly checked. Stop with Ctrl+C in the terminal, or go over a line again.', 'done'));
+    $('line').replaceChildren(...parts);
+  };
+  addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+    const act = {
+      ' ': tap,
+      p: () => playFrom(song.lines[at].playFrom),
+      k: () => (audio.paused ? audio.play() : audio.pause()),
+      j: () => { audio.currentTime = Math.max(0, audio.currentTime - 3); },
+    }[event.key.toLowerCase()];
+    if (!act) return;
+    event.preventDefault();
+    act();
+  }, true);
+  draw();
+</script>
+</html>

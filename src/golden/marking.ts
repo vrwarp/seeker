@@ -18,8 +18,16 @@ export async function startMarking(
   song: GoldenSong,
   port: number,
 ): Promise<{ url: string; close: () => Promise<void> }> {
+  return serve(port, (request, response) => answer(song, request, response));
+}
+
+/** A page of this computer's own, for this computer only. */
+export async function serve(
+  port: number,
+  handle: (request: http.IncomingMessage, response: http.ServerResponse) => Promise<void>,
+): Promise<{ url: string; close: () => Promise<void> }> {
   const server = http.createServer((request, response) => {
-    answer(song, request, response).catch((error: Error) => {
+    handle(request, response).catch((error: Error) => {
       if (!response.headersSent) response.writeHead(500, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ error: error.message }));
     });
@@ -38,18 +46,22 @@ export async function startMarking(
   };
 }
 
+export const jsonTo = (response: http.ServerResponse) => (status: number, body: unknown) => {
+  response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+  response.end(JSON.stringify(body));
+};
+
+/** Only this computer's own page: another site could otherwise point its name here. */
+export const fromHere = (request: http.IncomingMessage): boolean =>
+  /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(request.headers.host ?? '');
+
 async function answer(
   song: GoldenSong,
   request: http.IncomingMessage,
   response: http.ServerResponse,
 ): Promise<void> {
-  const json = (status: number, body: unknown) => {
-    response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-    response.end(JSON.stringify(body));
-  };
-  // Only this computer's own page: another site could otherwise point its name here.
-  const host = request.headers.host ?? '';
-  if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host)) return json(421, { error: 'not this host' });
+  const json = jsonTo(response);
+  if (!fromHere(request)) return json(421, { error: 'not this host' });
 
   switch (`${request.method} ${new URL(request.url ?? '/', 'http://localhost').pathname}`) {
     case 'GET /':
@@ -84,7 +96,7 @@ async function answer(
 }
 
 /** With byte ranges, which is how a browser jumps about in a sound. */
-async function sendSound(
+export async function sendSound(
   path: string,
   request: http.IncomingMessage,
   response: http.ServerResponse,

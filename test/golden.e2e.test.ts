@@ -119,7 +119,7 @@ describe('the golden command', () => {
   it('exits with an error for what it cannot do', async () => {
     expect((await golden('score', 'nothing', '--data', root)).code).toBe(2);
     expect((await golden('list', '--set', 'training', '--data', root)).code).toBe(2);
-    expect((await golden()).err).toContain('say list, mark, check, replay, score or compare');
+    expect((await golden()).err).toContain('say list, mark, review, check, replay, score or compare');
   });
 });
 
@@ -264,6 +264,95 @@ describe.skipIf(playwright === null)('marking a song in a browser', () => {
     // The operator's second slide came at 9.8 s: 0.7 s after the hand's 9.1, not 0.8 after the machine's 9.0.
     const { operator } = await totals(root);
     expect(operator).toMatchObject({ late: 1, medianRecoveryMs: 200 });
+  });
+});
+
+describe.skipIf(playwright === null)('checking the uncertain lines in a browser', () => {
+  let data: string;
+  let browser: Browser;
+  let page: Page;
+  let checking: ChildProcess;
+  const complaints: string[] = [];
+  const jump = (seconds: number) =>
+    page.evaluate(
+      `new Promise((done) => { const a = document.getElementById('audio'); a.pause(); a.onseeked = done; a.currentTime = ${seconds}; })`,
+    );
+  const title = () => page.locator('#title').textContent();
+  const line = () => page.locator('#line').textContent();
+  const press = (text: string) => page.locator(`#line button:has-text("${text}")`).first().click();
+
+  beforeAll(async () => {
+    data = await mkdtemp(join(tmpdir(), 'golden-check-'));
+    const dir = join(data, 'sunday', 'grace');
+    await mkdir(dir, { recursive: true });
+    await cp(join(root, 'sunday', 'service.json'), join(data, 'sunday', 'service.json'));
+    await cp(join(root, 'sunday', 'grace', 'audio.wav'), join(dir, 'audio.wav'));
+    const song = JSON.parse(await readFile(join(root, 'sunday', 'grace', 'song.json'), 'utf8'));
+    for (const at of [1, 2]) Object.assign(song.sung[at], { confidence: 0.05, sure: false });
+    song.doubts = ['2 of 3 passages are uncertain'];
+    await writeFile(join(dir, 'song.json'), JSON.stringify(song));
+
+    checking = spawn(process.execPath, [SEEKER, 'golden', 'review', 'grace', '--port', '0', '--data', data], {
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    let said = '';
+    checking.stdout!.on('data', (chunk) => {
+      said += String(chunk);
+    });
+    await vi.waitFor(() => expect(said).toMatch(/open http/), 15_000);
+    browser = await playwright!.chromium.launch();
+    page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    page.on('pageerror', (error) => complaints.push(error.message));
+    await page.goto(/http\S+/.exec(said)![0]);
+    await vi.waitFor(async () => {
+      expect(await title()).toContain('0 of 2 uncertain lines checked');
+      expect(await page.evaluate(`document.getElementById('audio').readyState`)).toBe(4);
+    }, 10_000);
+  }, 30_000);
+
+  afterAll(async () => {
+    await browser?.close();
+    checking?.kill();
+    await rm(data, { recursive: true, force: true });
+  });
+
+  it('shows the time of the software after the tap, not before', async () => {
+    expect(await line()).toContain('I once was lost');
+    expect(await line()).not.toContain('0:09.00');
+    await jump(9.4);
+    await page.keyboard.press(' ');
+    await expect.poll(line).toContain('0:09.00');
+    expect(await line()).toContain('0:09.40');
+  });
+
+  it('goes from line to line until all are settled, and the song then counts', async () => {
+    await press('−50');
+    await press('Move it');
+    await expect.poll(title).toContain('1 of 2');
+    await expect.poll(line).toContain('Twas grace');
+    await jump(16.2);
+    await page.keyboard.press(' ');
+    await expect.poll(line).toContain('0:16.00');
+    await press('Right');
+    await expect.poll(title).toContain('2 of 2');
+    expect(await line()).toContain('All checked');
+
+    const kept = JSON.parse(await readFile(join(data, 'sunday/grace/checks.json'), 'utf8'));
+    expect(kept.checks).toEqual([
+      { slide: 1, at: 9000, tapped: 9400, answer: { t: 9350, slide: 1 } },
+      { slide: 2, at: 16_000, tapped: 16_200, answer: { t: 16_000, slide: 2 } },
+    ]);
+    expect((await golden('list', '--data', data)).out).toContain('sunday/grace  partly_checked');
+    expect(complaints).toEqual([]);
+  });
+
+  it('adds a line that was missed', async () => {
+    await jump(25);
+    await press('Add a line it missed');
+    await page.locator('#pick button').first().click();
+    await expect.poll(() => page.locator('#added li').count()).toBe(1);
+    const kept = JSON.parse(await readFile(join(data, 'sunday/grace/checks.json'), 'utf8'));
+    expect(kept.added).toEqual([{ t: 25_000, slide: 0 }]);
   });
 });
 
