@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ScriptedBrain } from '../brain/scripted.ts';
 import { ManualClock } from '../core/clock.ts';
-import type { Item, Plan, SeekerEvent } from '../core/types.ts';
+import { AUDIO_FRAME_BYTES, type Item, type Plan, type SeekerEvent } from '../core/types.ts';
 import { Engine } from '../engine/engine.ts';
 import { initialService } from '../harness/records.ts';
 import { MemoryPresenter } from '../presenter/memory.ts';
@@ -244,6 +244,27 @@ describe('reading', () => {
     expect(next[0]!.id).toBeGreaterThan(last);
     expect(next[0]!.event).toMatchObject({ type: 'engine.armed', armed: false });
     expect((await readEvents(`/api/events?since=${last}`, 1))[0]!.event.type).toBe('engine.armed');
+  });
+});
+
+describe('listening along', () => {
+  it('passes on the sound as Seeker takes it in, from the moment somebody listens', async () => {
+    await start();
+    const response = await get('/api/sound');
+    expect(response.status).toBe(200);
+    const reader = response.body!.getReader();
+    audio.push(1);
+    const { value } = await reader.read();
+    expect(value).toHaveLength(AUDIO_FRAME_BYTES);
+    await reader.cancel();
+  });
+
+  it('is not for pages of other sites, nor without the token', async () => {
+    await start({ token: 'secret' });
+    expect((await get('/api/sound')).status).toBe(401);
+    const key = { authorization: 'Bearer secret' };
+    expect((await get('/api/sound', { ...key, origin: 'http://evil.example' })).status).toBe(403);
+    expect((await get('/api/sound', { ...key, 'sec-fetch-site': 'cross-site' })).status).toBe(403);
   });
 });
 

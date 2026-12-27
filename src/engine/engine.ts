@@ -219,6 +219,7 @@ export class Engine {
   /** The engine's clock at the start of the sound (frame offset 0); null before any has come. */
   #soundOrigin: number | null = null;
   #loops: Promise<void>[] = [];
+  readonly #soundListeners = new Set<(frame: AudioFrame) => void>();
   readonly #counts = { fired: 0, refused: 0, overrides: 0, bySource: {} as Record<string, number> };
 
   constructor(options: EngineOptions) {
@@ -232,6 +233,12 @@ export class Engine {
 
   on(listener: SeekerEventListener): () => void {
     return this.log.on(listener);
+  }
+
+  /** The room's sound as Seeker takes it in, frame by frame, for somebody who wants to listen along. */
+  onSound(listener: (frame: AudioFrame) => void): () => void {
+    this.#soundListeners.add(listener);
+    return () => this.#soundListeners.delete(listener);
   }
 
   get state(): EngineState {
@@ -945,6 +952,7 @@ export class Engine {
         first ??= frame.offsetMs;
         this.#soundOrigin = this.#clock.now() - AUDIO_FRAME_MS - (frame.offsetMs - first);
         this.#following?.brain.pushAudio(frame);
+        for (const listener of [...this.#soundListeners]) listener(frame);
         ({ peak, sumSquares, samples } = accumulate(frame, peak, sumSquares, samples));
         sinceLevel += 1;
         if (sinceLevel >= 10) {
