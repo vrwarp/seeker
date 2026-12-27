@@ -80,7 +80,16 @@ Give a video in 720p if there is a choice: larger pictures take longer to decode
 
 `seeker golden list` names the songs that something is wrong with (`doubtful`). They are left out of every
 measurement until somebody looks and writes `review.json` beside the song: `{"verdict": "accepted"}` or
-`{"verdict": "rejected", "note": "why"}`. It also says when the same song is in both sets.
+`{"verdict": "rejected", "note": "why"}`. When the doubt is only that lines are uncertain, answer for those lines
+alone, by ear:
+
+```bash
+node bin/seeker.mjs golden review amazing
+```
+
+The page plays each such line and shows the machine's time only after you have tapped yours. Then say that it is right,
+move it, or say that it is not sung or is another slide; a line that was missed can be added. Once all are settled the
+song counts, as `partly_checked`: nobody has looked at its other lines. It also says when the same song is in both sets.
 
 Keep the golden set for measuring. Try changes on the tuning set.
 
@@ -188,6 +197,7 @@ golden-data/<service>/<song>/song.json    slides, `operator` and `sung`, on the 
 golden-data/<service>/<song>/audio.wav    the song as Seeker hears it, 16 kHz mono; vocals.wav, the voices alone
 golden-data/<service>/<song>/heard.json   what the words model wrote down, piece by piece
 golden-data/<service>/<song>/marks.json   made by `seeker golden mark`
+golden-data/<service>/<song>/checks.json  made by `seeker golden review`
 golden-data/<service>/<song>/review.json  yours: accepted or rejected
 golden-data/runs/<name>/...               a journal for every song Seeker followed
 ```

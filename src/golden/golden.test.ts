@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { goldenCommand } from '../commands/golden.ts';
 import { readJournal } from '../journal/journal.ts';
 import { itemOf, loadSongs, pairUp, type SungPassage, truthOf } from './dataset.ts';
+import { startChecking } from './checking.ts';
 import { startMarking } from './marking.ts';
 import { heardSteps, screenOf } from './replay.ts';
 
@@ -343,6 +344,138 @@ describe('a comparison', () => {
     expect(await run('compare', '--plan-mistakes', '1')).toBe(2);
     expect(errors.join()).toContain('--arrangement');
     expect(await run('compare', '--plan-mistakes', '1', '--arrangement')).toBe(0);
+  });
+});
+
+describe('checking only the lines the machine was unsure of', () => {
+  const DOUBT = '2 of 4 passages are uncertain';
+  const unsureOf = (passage: SungPassage, confidence = 0.02) => ({ ...passage, confidence, sure: false });
+  const doubtful = (extra: Record<string, unknown> = {}) =>
+    addSong('one', 'tuning', {
+      // The last one is 0.199, rounded: the machine counted it as uncertain and wrote that it is sure.
+      sung: [
+        sing(0, 2000),
+        unsureOf(sing(1, 9000)),
+        { ...sing(2, 16_000), confidence: 0.2 },
+        sing(0, 23_000),
+      ],
+      doubts: [DOUBT],
+      ...extra,
+    });
+  const song = async () => (await loadSongs(root))[0]!;
+  const open = async () => {
+    const server = await startChecking(await song(), 0);
+    const lines = async () =>
+      (await (await fetch(`${server.url}/lines`)).json()) as {
+        lines: { slide: number; playFrom: number; tapped?: number; machine?: number }[];
+      };
+    const act = (body: unknown) =>
+      fetch(`${server.url}/act`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    return { server, lines, act };
+  };
+  const starts = async () => truthOf(await song()).map((passage) => [passage.slide, passage.startMs]);
+
+  it('says when the machine has a line only once the person has tapped, and keeps the first tap', async () => {
+    await doubtful();
+    const { server, lines, act } = await open();
+    try {
+      const hidden = await lines();
+      expect(hidden.lines.map((line) => line.slide)).toEqual([1, 2]);
+      for (const line of hidden.lines)
+        expect(Object.keys(line).sort()).toEqual(['before', 'playFrom', 'slide']);
+      // A lead that never changed would give the time away.
+      expect(9000 - hidden.lines[0]!.playFrom).not.toBe(16_000 - hidden.lines[1]!.playFrom);
+
+      expect((await act({ act: 'right', line: 0 })).status).toBe(400);
+      expect((await act({ act: 'tap', line: 0, t: 9300 })).status).toBe(200);
+      await act({ act: 'tap', line: 0, t: 9001 });
+      const shown = await lines();
+      expect(shown.lines[0]).toMatchObject({ tapped: 9300, machine: 9000 });
+      expect(shown.lines[1]!.machine).toBeUndefined();
+
+      expect((await act({ act: 'move', line: 0, t: 1, slide: 99 })).status).toBe(400);
+      expect((await act({ act: 'right', line: 7 })).status).toBe(400);
+      const status = await new Promise((resolve) =>
+        http.get(`${server.url}/lines`, { headers: { host: 'evil.example' } }, (reply) =>
+          resolve(reply.statusCode),
+        ),
+      );
+      expect(status).toBe(421);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('lets the song count once every such line is settled, and leaves the others alone', async () => {
+    await doubtful();
+    const { server, act } = await open();
+    try {
+      await act({ act: 'tap', line: 0, t: 9400 });
+      await act({ act: 'move', line: 0, t: 9350, slide: 1 });
+      expect((await song()).standing).toBe('doubtful');
+      expect(await run('score')).toBe(2);
+
+      await act({ act: 'not-sung', line: 1 });
+      await act({ act: 'add', t: 18_000, slide: 1 });
+      expect((await song()).standing).toBe('partly_checked');
+      expect(await starts()).toEqual([
+        [0, 2000],
+        [1, 9350],
+        [1, 18_000],
+        [0, 23_000],
+      ]);
+      const [first, moved, added] = truthOf(await song());
+      expect(first).toEqual((await song()).sung[0]);
+      expect(moved!.sure).toBe(true);
+      expect(added!.endMs).toBeLessThanOrEqual(23_000);
+      expect(await run('score')).toBe(0);
+      expect(lines.join('\n')).toContain('1 timed by machine (1 of them partly checked)');
+
+      await act({ act: 'undo', line: 1 });
+      expect((await song()).standing).toBe('doubtful');
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('does not settle any other doubt', async () => {
+    await doubtful({ doubts: [DOUBT, 'much of the singing is on no slide'] });
+    const { server, act } = await open();
+    await act({ act: 'not-sung', line: 0 });
+    await act({ act: 'not-sung', line: 1 });
+    await server.close();
+    expect((await song()).standing).toBe('doubtful');
+  });
+
+  it('keeps the answers when the service is extracted again, if the slide has the same words', async () => {
+    await doubtful();
+    const { server, act } = await open();
+    await act({ act: 'tap', line: 0, t: 9400 });
+    await act({ act: 'move', line: 0, t: 9350, slide: 1 });
+    await act({ act: 'not-sung', line: 1 });
+    await server.close();
+    const later = [sing(0, 4000), unsureOf(sing(1, 11_000)), unsureOf(sing(2, 18_000))];
+    await doubtful({ clip: { startMs: 58_000, endMs: 90_000 }, sung: later });
+    expect(await starts()).toEqual([
+      [0, 4000],
+      [1, 11_350],
+    ]);
+    // Heard somewhere else now: that answer was about another moment.
+    await doubtful({ sung: [sing(0, 2000), unsureOf(sing(1, 12_000)), unsureOf(sing(2, 16_000))] });
+    expect((await song()).standing).toBe('doubtful');
+  });
+
+  it('is not for a song without such lines, or one marked by hand', async () => {
+    const dir = await addSong('one', 'tuning');
+    expect(await run('review', 'grace')).toBe(2);
+    expect(errors.join()).toContain('unsure of nothing');
+    await writeFile(join(dir, 'marks.json'), JSON.stringify({ marks: [{ t: 2000, slide: 0 }] }));
+    expect(await run('review', 'grace')).toBe(2);
+    expect(errors.join()).toContain('marked by hand');
   });
 });
 
