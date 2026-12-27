@@ -140,3 +140,28 @@ def test_the_server_keeps_a_song_and_follows_it_the_next_time(tmp_path):
     assert not [m for m in sent if m["type"] == "error"]
     assert any(d["why"] == "earlier" for m in sent if m["type"] == "step" for d in m["due"])
     assert list((tmp_path / "songs").glob("*.npz"))
+
+
+def test_a_recording_that_was_wrong_twice_is_not_believed_until_it_is_right_again(tmp_path):
+    kept(tmp_path)
+    (recording,) = find(tmp_path, TEXTS)
+    sound = band(75)
+    _, began = song()
+    words = [text.lower() for text in TEXTS]
+
+    def ask():
+        """In the second slide, twice, a second apart: when does the third begin?"""
+        answers = []
+        for second in (17, 18):
+            chords = Chords()
+            chords.hear(1000 * second, sound[: second * RATE])
+            answers.append(recording.when(1000 * second, chords.rows, "second", words[1], words[2]))
+        return answers[-1]
+
+    assert abs(ask()[0] - began[2]) < 300
+    recording.judge(began[2] + 5000)
+    ask()
+    recording.judge(began[2] + 5000)
+    assert ask() is None
+    recording.judge(began[2])
+    assert ask() is not None

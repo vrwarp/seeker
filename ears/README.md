@@ -44,7 +44,9 @@ What the listener hears of a song is kept in `songs/` in Seeker's data folder, a
 as chord colours, and when each slide began, which [`afterwards.py`](seeker_ears/afterwards.py) works out once the song is over.
 **No sound is kept, but the words of the slides are**, so do not publish the folder. The next time a song with the same words
 is opened, its three newest recordings tell when each slide is due, also in another key, and also for a slide that has
-not been sung yet that day. When the band plays something else, they are not believed. `remember: false` under `brain`
+not been sung yet that day. A recording is believed only when its sound
+is plainly the same and what it said of the last slides came true: with another song's music under the same words, Seeker did as
+well as with no recording. `remember: false` under `brain`
 turns it off.
 
 A library can be started from services that were already taken from their videos

@@ -83,7 +83,7 @@ class Timekeeper:
         breaks: dict[int, int] | None = None,
         shown: int | None = None,
         settings: Settings | None = None,
-        earlier: Callable[[float, int, int, int], float | None] | None = None,
+        earlier: Callable[[float, int, float | None, int, int], float | None] | None = None,
     ):
         """`breaks`: after which places of the plan nobody sings, and for how many times four measures.
         `earlier`: asks an earlier recording of the song when a slide begins; see `earlier.py`."""
@@ -209,7 +209,7 @@ class Timekeeper:
                 return self._last_word(visit, count) + self._break_length(times, measure), "break"
             return None, ""
         if self._earlier and to != self.shown:
-            at = self._earlier(now, visit.number, self.shown, to)
+            at = self._earlier(now, visit.number, self._began(visit), self.shown, to)
             if at is not None:
                 return at, "earlier"
         again = [
