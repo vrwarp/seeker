@@ -1625,10 +1625,8 @@ function wireControls() {
     void act($('step-result'), async () => {
       const { result } = (await post('/api/blank', {})).body;
       if (result.fired) say($('step-result'), 'Blanked', 'good');
-      else if (result.reason === 'noop_already_current')
-        say($('step-result'), 'Already blank', 'quiet');
-      else if (result.reason === 'unsupported')
-        say($('step-result'), 'Cannot blank this presenter', 'bad');
+      else if (result.reason === 'noop_already_current') say($('step-result'), 'Already blank', 'quiet');
+      else if (result.reason === 'unsupported') say($('step-result'), 'Cannot blank this presenter', 'bad');
       else say($('step-result'), OUTCOMES[result.reason]?.told ?? `Not blanked: ${result.reason}`, 'bad');
     });
   });
