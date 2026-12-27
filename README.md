@@ -86,7 +86,7 @@ Each row is one interface in [`src/core/types.ts`](src/core/types.ts) and one se
 | Piece      | What ships                                                                                     | Configure with |
 | ---------- | ---------------------------------------------------------------------------------------------- | -------------- |
 | Audio      | a sound device or any file or stream (through ffmpeg), WAV and raw PCM, stdin, generated audio | `audio:`       |
-| Brain      | Gemini Live Duplex 1; a scripted brain for rehearsals and tests                                | `brain:`       |
+| Brain      | Gemini Live Duplex 1; [a listener on this computer](ears/README.md), without a key; a scripted one | `brain:`       |
 | Follower   | the lyric tracker: compares the last words heard with every slide's                            | `follower:`    |
 | Timekeeper | switches as a slide's last words are heard, or once the words are on another slide             | `timekeeper:`  |
 | Inputs     | slides from the presenter, lyric sheets, sermon notes, arrangements, one plan file             | `plan:`        |
@@ -97,7 +97,8 @@ Each row is one interface in [`src/core/types.ts`](src/core/types.ts) and one se
 ## Following a real service
 
 1. Copy [`seeker.config.example.yaml`](seeker.config.example.yaml) to `seeker.config.yaml` and edit it. Put
-   the Gemini key in the environment (`GEMINI_API_KEY`), not in the file.
+   the Gemini key in the environment (`GEMINI_API_KEY`), not in the file. On a Mac with Apple silicon you can do
+   without a key for songs: [install the listener](ears/README.md) and set `brain.kind: ears`.
 2. In ProPresenter: Settings > Network, turn on **Enable Network** and note the port.
 3. Optionally write a plan for the service: see [Inputs](#inputs-slides-lyrics-notes). Without one, Seeker
    follows whatever deck ProPresenter has live, using the deck's own text.

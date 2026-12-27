@@ -8,9 +8,12 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { createAudioSource, withKeepalive } from '../audio/index.ts';
 import { Duplex1Brain } from '../brain/duplex1.ts';
+import { EarsBrain } from '../brain/ears/ears.ts';
+import { EarsProcess } from '../brain/ears/process.ts';
 import { ScriptedBrain, type ScriptStep } from '../brain/scripted.ts';
 import type {
   AudioConfig,
@@ -46,6 +49,15 @@ export function buildAudio(
   return recordTo ? recordAudio(source, recordTo) : source;
 }
 
+/** The process that listens on this computer. */
+export function buildEars(config: Extract<BrainConfig, { kind: 'ears' }>): EarsProcess {
+  const own = fileURLToPath(new URL('../../ears/.venv/bin/python', import.meta.url));
+  return new EarsProcess({
+    command: config.python ?? own,
+    args: ['-m', 'seeker_ears.serve', ...(config.model ? ['--model', config.model] : [])],
+  });
+}
+
 /** A function that makes the brain for one item. */
 export async function buildBrainFactory(
   config: BrainConfig,
@@ -59,6 +71,12 @@ export async function buildBrainFactory(
       steps = parsed as ScriptStep[];
     }
     return () => new ScriptedBrain(steps);
+  }
+  if (config.kind === 'ears') {
+    const ears = buildEars(config);
+    // The model takes seconds to load: begin now, not when the first song does. What goes wrong is said then.
+    ears.ready().catch(() => undefined);
+    return () => new EarsBrain(ears, { wire: options.wire });
   }
   return () =>
     new Duplex1Brain({

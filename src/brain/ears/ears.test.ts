@@ -1,0 +1,167 @@
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AUDIO_FRAME_BYTES, type BrainEvent, type Item } from '../../core/types.ts';
+import { EarsBrain } from './ears.ts';
+import { type EarsOrder, EarsProcess } from './process.ts';
+import { earsSong } from './song.ts';
+
+const cue = (index: number, label: string, text: string) => ({
+  index,
+  label,
+  text,
+  match: 'verbatim' as const,
+});
+const song: Item = {
+  id: 'grace',
+  kind: 'song',
+  title: 'Amazing Grace',
+  cues: [
+    cue(0, 'Verse 1', 'Amazing grace how sweet the sound'),
+    cue(1, 'Verse 1', 'that saved a wretch like me'),
+    cue(2, 'Verse 2', 'Twas grace that taught my heart to fear'),
+  ],
+};
+
+const processes: EarsProcess[] = [];
+afterEach(() => {
+  for (const process of processes.splice(0)) process.close();
+});
+
+function listen(...args: string[]) {
+  const fake = fileURLToPath(new URL('./fake-ears.mjs', import.meta.url));
+  const process = new EarsProcess({ command: globalThis.process.execPath, args: [fake, ...args] });
+  processes.push(process);
+  const brain = new EarsBrain(process);
+  const events: BrainEvent[] = [];
+  brain.on((event) => events.push(event));
+  let offsetMs = 0;
+  const second = () => {
+    for (let i = 0; i < 10; i += 1) {
+      brain.pushAudio({ pcm: Buffer.alloc(AUDIO_FRAME_BYTES), offsetMs });
+      offsetMs += 100;
+    }
+  };
+  const of = <T extends BrainEvent['type']>(type: T) =>
+    events.filter((event): event is Extract<BrainEvent, { type: T }> => event.type === type);
+  /** What the process was told, as it repeats it. */
+  const told = () => of('transcript').flatMap((event) => JSON.parse(event.text) as EarsOrder[]);
+  return { brain, process, events, second, of, told };
+}
+const context = (item: Item, currentIndex: number | null = null) => ({
+  plan: { id: 'p', title: 'P', items: [item] },
+  item,
+  currentIndex,
+  resuming: false,
+});
+
+describe('what the listener is told of a song', () => {
+  it('has the slides in the order of the arrangement, and the breaks between them', () => {
+    const arrangement = [
+      ...['Intro', 'Verse 1', 'Turnaround', 'Verse 2', 'Instrumental', 'Instrumental', 'Verse 1'],
+      ...['Tag', 'Verse 2', 'Interlude'],
+    ];
+    expect(earsSong({ ...song, arrangement })).toEqual({
+      slides: { 0: song.cues[0]!.text, 1: song.cues[1]!.text, 2: song.cues[2]!.text },
+      order: [0, 1, 2, 0, 1, 2],
+      // The intro and the interlude have no slide on one side. "Tag" names words the deck does not have, not a break.
+      breaks: [
+        [1, 2, 1],
+        [2, 0, 2],
+      ],
+    });
+  });
+
+  it('is the deck itself without an arrangement, or with one that names none of its slides', () => {
+    expect(earsSong(song)).toMatchObject({ order: [0, 1, 2], breaks: [] });
+    expect(earsSong({ ...song, arrangement: ['Bridge', 'Turnaround'] })).toMatchObject({ order: [0, 1, 2] });
+  });
+});
+
+describe('listening on this computer', () => {
+  it('passes on what was heard, where the song is and what is due', async () => {
+    const r = listen();
+    await r.brain.start(context(song, 0));
+    expect(r.of('status').map((event) => event.status)).toEqual(['connecting', 'listening']);
+    r.second();
+    await vi.waitFor(() => expect(r.of('due')).toHaveLength(2));
+    expect(r.told()).toEqual([{ type: 'start', song: expect.any(Number), shown: 0, ...earsSong(song) }]);
+    expect(r.of('place')).toEqual([{ type: 'place', index: 0, word: 3, sure: 0.9, inSong: true }]);
+    expect(r.of('due')).toEqual([
+      { type: 'due', index: 1, atMs: 1250, reason: 'on the measure', sure: 0.9 },
+      { type: 'due', index: null, atMs: 1700, reason: 'break', sure: 0.9 },
+    ]);
+    expect(r.of('wire')).toEqual([]);
+    expect(await r.brain.stop()).toMatchObject({ audioSeconds: 1, estimatedCostUsd: 0 });
+  });
+
+  it('tells the process of slides other people chose, and not of its own', async () => {
+    const r = listen();
+    await r.brain.start(context(song));
+    r.brain.notifyPosition(1, 'tracker');
+    r.brain.notifyPosition(2, 'operator');
+    r.brain.screenIs(0);
+    r.second();
+    await vi.waitFor(() => expect(r.told()).toHaveLength(3));
+    expect(r.told().slice(1)).toEqual([
+      { type: 'moved', slide: 2 },
+      { type: 'screen', slide: 0 },
+    ]);
+  });
+
+  it('serves one song after another with one process, and forgets the one before', async () => {
+    const r = listen();
+    await r.brain.start(context(song));
+    await r.brain.stop();
+    const next = new EarsBrain(r.process);
+    const due: BrainEvent[] = [];
+    next.on((event) => event.type === 'due' && due.push(event));
+    await next.start(context(song));
+    for (let i = 0; i < 10; i += 1)
+      next.pushAudio({ pcm: Buffer.alloc(AUDIO_FRAME_BYTES), offsetMs: 100 * i });
+    await vi.waitFor(() => expect(due).toHaveLength(2));
+    expect(r.of('due')).toEqual([]);
+  });
+
+  it('says so, once, when this computer is too slow', async () => {
+    const r = listen();
+    await r.brain.start(context(song));
+    for (let i = 0; i < 8; i += 1) r.second();
+    await vi.waitFor(() => expect(r.of('place')).toHaveLength(8));
+    expect(r.of('error').map((event) => event.message)).toEqual([expect.stringContaining('not keeping up')]);
+  });
+
+  it('starts again at the slide on screen when the process dies', async () => {
+    const r = listen('--die');
+    await r.brain.start(context(song, 0));
+    r.brain.notifyPosition(2, 'operator');
+    r.second();
+    await vi.waitFor(() =>
+      expect(r.of('status').map((event) => event.status)).toEqual([
+        'connecting',
+        'listening',
+        'reconnecting',
+        'listening',
+      ]),
+    );
+    expect(r.of('error')).toHaveLength(1);
+    expect(r.of('error')[0]!.fatal).toBe(false);
+    await r.brain.stop();
+  });
+
+  it('gives the reason when it cannot start', async () => {
+    const r = listen('--fail');
+    await expect(r.brain.start(context(song))).rejects.toThrow('the listening model is not on this computer');
+    const none = new EarsProcess({ command: '/nowhere/python', args: [] });
+    await expect(none.ready()).rejects.toThrow('could not run /nowhere/python');
+  });
+
+  it('leaves a sermon alone', async () => {
+    const r = listen('--fail');
+    await r.brain.start(context({ ...song, kind: 'sermon' }));
+    r.second();
+    expect(r.of('status')).toEqual([
+      { type: 'status', status: 'listening', detail: expect.stringContaining('only songs') },
+    ]);
+    await r.brain.stop();
+  });
+});

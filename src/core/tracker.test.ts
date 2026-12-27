@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectRepeatCue, PositionTracker, type TrackerBlock } from './tracker.ts';
+import { detectRepeatCue, expandArrangement, PositionTracker, type TrackerBlock } from './tracker.ts';
 
 // A miniature worship song: two verses and a chorus that repeats.
 const BLOCKS: TrackerBlock[] = [
@@ -55,6 +55,15 @@ describe('path expansion', () => {
   it('gives sections the deck does not have no slides', () => {
     const tracker = new PositionTracker(BLOCKS, ['Intro', 'Verse 1', 'Instrumental', 'Chorus']);
     expect(tracker.path).toEqual([0, 1, 2, 3]);
+  });
+
+  it('names every entry of an arrangement, those without slides too', () => {
+    expect(expandArrangement(BLOCKS, ['1. Verse 1', 'Turnaround', 'Chorus'])).toEqual([
+      { entry: 'Verse 1', indices: [0, 1] },
+      { entry: 'Turnaround', indices: [] },
+      { entry: 'Chorus', indices: [2, 3] },
+    ]);
+    expect(expandArrangement(BLOCKS, null)).toEqual([]);
   });
 
   it('falls back to deck order without an arrangement, or when no entry names a section', () => {

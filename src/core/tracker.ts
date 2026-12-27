@@ -157,6 +157,28 @@ function entryScore(tail: readonly string[], opening: readonly string[], minK: n
   return best;
 }
 
+/**
+ * An arrangement, entry by entry, with the slides each one stands for. Entries name sections; each section owns all
+ * its slides. An entry naming no section ("Intro", "Instrumental") has none: it takes time and is no target.
+ */
+export function expandArrangement(
+  blocks: readonly { index: number; label: string }[],
+  arrangement: readonly string[] | null,
+): { entry: string; indices: number[] }[] {
+  const byLabel = new Map<string, number[]>();
+  for (const block of blocks) {
+    const key = normLabel(block.label);
+    const list = byLabel.get(key);
+    if (list) list.push(block.index);
+    else byLabel.set(key, [block.index]);
+  }
+  return (arrangement ?? []).map((raw) => {
+    // Tolerate numbered-list formatting ("3. Chorus 1").
+    const entry = raw.replace(/^\s*\d+[.)]\s*/, '').trim();
+    return { entry, indices: [...(byLabel.get(normLabel(entry)) ?? [])] };
+  });
+}
+
 function normLabel(label: string): string {
   return tokens(label).join(' ');
 }
@@ -242,29 +264,10 @@ export class PositionTracker {
     this.#path = this.#expandPath();
   }
 
-  /**
-   * The arrangement as a sequence of slide indices. Entries name sections; each section owns its consecutive
-   * slides. Entries naming no section ("Intro", "Instrumental") are timing gaps, not targets. Without an
-   * arrangement the path is deck order.
-   */
+  /** The arrangement as a sequence of slide indices; without one, or when it names no slide, deck order. */
   #expandPath(): number[] {
-    const deckOrder = this.#blocks.map((block) => block.index);
-    if (!this.#arrangement) return deckOrder;
-    const byLabel = new Map<string, number[]>();
-    for (const block of this.#blocks) {
-      const key = normLabel(block.label);
-      const list = byLabel.get(key);
-      if (list) list.push(block.index);
-      else byLabel.set(key, [block.index]);
-    }
-    const path: number[] = [];
-    for (const raw of this.#arrangement) {
-      // Tolerate numbered-list formatting ("3. Chorus 1").
-      const entry = raw.replace(/^\s*\d+[.)]\s*/, '').trim();
-      const indices = byLabel.get(normLabel(entry));
-      if (indices) path.push(...indices);
-    }
-    return path.length > 0 ? path : deckOrder;
+    const path = expandArrangement(this.#blocks, this.#arrangement).flatMap((part) => part.indices);
+    return path.length > 0 ? path : this.#blocks.map((block) => block.index);
   }
 
   get path(): number[] {

@@ -22,8 +22,10 @@ plan: service.yaml
 audio:
   kind: device
 
-# What listens. Duplex 1 hears the room continuously and proposes slides. (`kind: scripted` replays a timeline
-# instead, for rehearsals and tests.)
+# What listens. Duplex 1 hears the room continuously and proposes slides. `kind: ears` listens on this Mac instead:
+# no key, no cost, songs only; install it first (ears/README.md), and it needs none of the settings below. It keeps
+# the place and the time itself, so `follower` and `timekeeper` do not matter to it. (`kind: scripted` replays a
+# timeline, for rehearsals and tests.)
 brain:
   kind: duplex1
   apiKey: ${GEMINI_API_KEY}

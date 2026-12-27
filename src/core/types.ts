@@ -283,6 +283,16 @@ export type BrainEvent =
       streamId: string;
       sung?: SoundSpan;
     }
+  /**
+   * A brain that keeps the place itself (`Brain.keepsPlace`) says where the song is, for people to see. `word` counts
+   * from 0; `inSong` false: these are not the song's words, as in a prayer.
+   */
+  | { type: 'place'; index: number; word: number; sure: number; inSong: boolean }
+  /**
+   * And what is due on screen, up to a second ahead: slide `index`, or no words at all when it is null. `atMs` is on
+   * the sound's own clock. Answered through `Brain.screenIs` when it does not come about.
+   */
+  | { type: 'due'; index: number | null; atMs: number; reason: string; sure: number }
   /** The model wants a cue on screen. Answer with `Brain.resolve()`. */
   | { type: 'proposal'; index: number; callId: string; reason?: string; label?: string }
   | { type: 'usage'; usage: BrainUsage }
@@ -303,6 +313,11 @@ export interface Brain {
    * timekeeper that looks ahead needs it to tell how far the singing is beyond the last word heard.
    */
   readonly typicalDelayMs?: number;
+  /**
+   * True for a brain that follows the item and times its slides by itself, with `place` and `due`. The follower and
+   * the timekeeper are then not asked for slides: two of them would pull at one screen.
+   */
+  readonly keepsPlace?: boolean;
   /** Open the session for one item. Resolves once audio may be pushed. */
   start(context: BrainContext): Promise<void>;
   /** One 100 ms frame. Never blocks; a brain that cannot keep up drops the oldest audio. */
@@ -311,6 +326,8 @@ export interface Brain {
   resolve(callId: string, decision: Decision): void;
   /** The slide changed for a reason the model did not cause: the tracker, the operator. */
   notifyPosition(currentIndex: number | null, cause: ProposalSource): void;
+  /** For a brain with `keepsPlace`: what it asked for did not happen, and this slide is the one on screen. */
+  screenIs?(currentIndex: number): void;
   /** Close the session. Resolves with the final usage. */
   stop(): Promise<BrainUsage>;
   on(listener: (event: BrainEvent) => void): () => void;

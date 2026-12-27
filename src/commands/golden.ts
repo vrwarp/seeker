@@ -235,9 +235,16 @@ async function replay(root: string, found: readonly GoldenSong[], values: Values
     return 2;
   }
   const live = ears === 'live';
+  // Which brain it is decides whether it costs anything. The cost is told before a key is asked for.
+  const brain = live ? await brainKind(values.config) : null;
+  if (brain === 'scripted') {
+    io.err('seeker golden replay: --ears live needs a configuration whose brain listens.');
+    return 2;
+  }
+  const billed = live && brain !== 'ears';
   const minutes = songs.reduce((sum, song) => sum + song.clip.endMs - song.clip.startMs, 0) / 60_000;
   const budget = Number(values.budget ?? Number.NaN);
-  if (live && !(budget > 0)) {
+  if (billed && !(budget > 0)) {
     io.err(
       `seeker golden replay: ${songs.length} songs are ${minutes.toFixed(0)} minutes of listening, about ` +
         `$${(minutes * USD_PER_MINUTE).toFixed(2)}, in real time. Add --budget DOLLARS to go ahead; no song is ` +
@@ -246,10 +253,6 @@ async function replay(root: string, found: readonly GoldenSong[], values: Values
     return 2;
   }
   const config = await settings(values.config, live);
-  if (live && config?.brain.kind !== 'duplex1') {
-    io.err('seeker golden replay: --ears live needs a configuration whose brain is a model.');
-    return 2;
-  }
   const createBrain = live && config ? await buildBrainFactory(config.brain, { wire: false }) : null;
   const policy = config ? enginePolicy(config.engine) : {};
   const parts = config ? buildFollowing(config) : {};
@@ -258,8 +261,8 @@ async function replay(root: string, found: readonly GoldenSong[], values: Values
   let done = 0;
   for (const song of songs) {
     const lengthMs = song.clip.endMs - song.clip.startMs;
-    const cost = (lengthMs / 60_000) * USD_PER_MINUTE;
-    if (live && spent + cost > budget) {
+    const cost = billed ? (lengthMs / 60_000) * USD_PER_MINUTE : 0;
+    if (billed && spent + cost > budget) {
       io.err(`Stopped before ${song.id}: it would pass the budget. Spent about $${spent.toFixed(2)}.`);
       break;
     }
@@ -303,7 +306,8 @@ async function replay(root: string, found: readonly GoldenSong[], values: Values
     await journal.close();
     await writeFile(join(path, '..', 'made-on.json'), JSON.stringify(madeOn(song)));
     done += 1;
-    if (live) io.out(`${song.service}/${song.id}: heard, about $${spent.toFixed(2)} so far`);
+    if (live)
+      io.out(`${song.service}/${song.id}: heard${billed ? `, about $${spent.toFixed(2)} so far` : ''}`);
   }
   await writeFile(
     join(root, 'runs', name, 'run.json'),
@@ -314,15 +318,25 @@ async function replay(root: string, found: readonly GoldenSong[], values: Values
 }
 
 const modelOf = (config: SeekerConfig | null) =>
-  config?.brain.kind === 'duplex1' ? { model: config.brain.model, profile: config.brain.profile } : null;
+  config?.brain.kind === 'duplex1'
+    ? { model: config.brain.model, profile: config.brain.profile }
+    : config?.brain.kind === 'ears'
+      ? { model: 'ears' }
+      : null;
 
-/** The configuration, when one is named or needed. Replays that cost nothing do not need its keys set. */
+/** The environment, for looking at a configuration whose keys are not used. */
+const anyKeys = () => new Proxy(process.env, { get: (all, name) => Reflect.get(all, name) || 'unused' });
+
+/** The configuration, when one is named or needed. Replays that hear nothing do not need its keys set. */
 async function settings(path: string | undefined, live: boolean): Promise<SeekerConfig | null> {
   if (!path && !live) return null;
-  const env = live
-    ? process.env
-    : new Proxy(process.env, { get: (all, name) => Reflect.get(all, name) || 'unused' });
-  return loadConfig(path ?? 'seeker.config.yaml', env);
+  return loadConfig(path ?? 'seeker.config.yaml', live ? process.env : anyKeys());
+}
+
+/** What would listen. Null when the configuration cannot be read, which is said once it is needed. */
+async function brainKind(path: string | undefined): Promise<SeekerConfig['brain']['kind'] | null> {
+  const config = await loadConfig(path ?? 'seeker.config.yaml', anyKeys()).catch(() => null);
+  return config?.brain.kind ?? null;
 }
 
 const journalPath = (root: string, run: string, song: GoldenSong) =>
