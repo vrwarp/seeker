@@ -814,16 +814,19 @@ class FakeHub {
     }
   }
 
-  /** ws.ts:515-557. Only `go` is understood: it is all the driver may send. */
+  /** ws.ts:515-557. Only `go` and clearing the slide are understood: they are all the driver may send. */
   #onCommand(client: FakeClient, id: string, event: unknown): void {
     // packages/domain/src/live.ts:281-297: strict, so one unknown key fails the parse, and the message is
     // dropped.
     const valid =
       isJson(event) &&
-      event.k === 'go' &&
-      Object.keys(event).sort().join() === 'at,cueIndex,k' &&
-      Number.isInteger(event.cueIndex) &&
-      (event.cueIndex as number) >= 0 &&
+      ((event.k === 'go' &&
+        Object.keys(event).sort().join() === 'at,cueIndex,k' &&
+        Number.isInteger(event.cueIndex) &&
+        (event.cueIndex as number) >= 0) ||
+        (event.k === 'clear' &&
+          Object.keys(event).sort().join() === 'at,k,layer' &&
+          event.layer === 'slide')) &&
       typeof event.at === 'number' &&
       Number.isFinite(event.at) &&
       event.at >= 0;
@@ -1525,6 +1528,28 @@ describe('OrdoPresenter: showing a slide', () => {
     expect(new Set(ids).size).toBe(2);
   });
 
+  it('clears only the slide layer to blank, stays on the slide, and shows it again', async () => {
+    const { hub, driver } = await connected();
+    await driver.goTo(DECK_B, 1);
+    await driver.blank(DECK_B);
+    const last = hub.got('live.event').at(-1)!;
+    expect(last.event).toEqual({ k: 'clear', layer: 'slide', at: expect.any(Number) });
+    expect(isOwnCommand(last.id as string)).toBe(true);
+    expect(await driver.currentIndex(DECK_B)).toBe(1);
+    await driver.goTo(DECK_B, 1);
+    expect(hub.got('live.event').at(-1)!.event).toMatchObject({ k: 'go', cueIndex: 4 });
+  });
+
+  it('does not blank another item, or once closed', async () => {
+    const { hub, driver } = await connected();
+    await driver.goTo(DECK_B, 1);
+    const sent = hub.got('live.event').length;
+    await expect(driver.blank(DECK_A)).rejects.toThrow('not what is live');
+    await driver.close();
+    await expect(driver.blank(DECK_B)).rejects.toThrow('closed');
+    expect(hub.got('live.event')).toHaveLength(sent);
+  });
+
   it('times the command by the hub clock, not its own', async () => {
     const hub = await startHub();
     // The hub's clock is a minute ahead: a command timed by this machine's would be replaced by the hub.
@@ -1687,6 +1712,7 @@ describe('OrdoPresenter: who is in charge', () => {
     const { hub, driver } = await withScreens([['out-1', { connected: false }]]);
     await standingDown(driver, /no audience screen is connected/);
 
+    await expect(driver.blank(DECK_B)).rejects.toBeInstanceOf(OrdoNotAuthoritativeError);
     const error = await refusal(driver);
     expect(error.name).toBe('OrdoNotAuthoritativeError');
     // The kind of refusal the engine takes as "the desk is in charge", not as a failure.

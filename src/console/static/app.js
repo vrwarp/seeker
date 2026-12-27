@@ -503,6 +503,7 @@ const STATUS_CHANGERS = new Set([
   'decision',
   'presenter.observed',
   'presenter.check',
+  'blank',
   'operator.override',
   'usage',
 ]);
@@ -546,6 +547,14 @@ function handle(event) {
       const itemId = streamItemId;
       addRow({ at: event.at, describe: () => describeOverride(event, itemId) });
       settle('error:reconcile');
+      break;
+    }
+    case 'blank': {
+      const { result } = event;
+      if (result.fired) {
+        addNote(event.at, 'Words taken off the screen');
+        settle('error:presenter', 'error:reconcile');
+      }
       break;
     }
     case 'presenter.observed':
@@ -1344,7 +1353,7 @@ function renderNowNext() {
   setText($('item-title'), following?.title ?? '');
 
   setText($('now-number'), now ? String(at + 1) : '–');
-  setText($('now-of'), now ? `of ${cues.length}` : '');
+  setText($('now-of'), now ? `of ${cues.length}${engine.blanked ? ' (blank)' : ''}` : '');
   showLabel($('now-label'), now ? now.label || now.reference || '' : '');
   fitText($('now-text'), now ? (now.display ?? now.text) : nothingOnScreen(engine, following, cues), !now);
   showCue($('now-cue'), now);
@@ -1355,6 +1364,7 @@ function renderNowNext() {
   fitText($('next-text'), next ? (next.display ?? next.text) : last, !next);
   showCue($('next-cue'), next);
 
+  $('blank').disabled = !live || at < 0 || engine.blanked === true;
   $('prev').disabled = !live || cues.length === 0 || at === 0;
   $('next').disabled = !live || cues.length === 0 || (at >= 0 && at === cues.length - 1);
 }
@@ -1610,6 +1620,16 @@ function wireControls() {
       });
     });
   }
+
+  $('blank').addEventListener('click', () => {
+    void act($('step-result'), async () => {
+      const { result } = (await post('/api/blank', {})).body;
+      if (result.fired) say($('step-result'), 'Blanked', 'good');
+      else if (result.reason === 'noop_already_current') say($('step-result'), 'Already blank', 'quiet');
+      else if (result.reason === 'unsupported') say($('step-result'), 'Cannot blank this presenter', 'bad');
+      else say($('step-result'), OUTCOMES[result.reason]?.told ?? `Not blanked: ${result.reason}`, 'bad');
+    });
+  });
 
   const list = $('slides');
   list.addEventListener('click', (click) => {

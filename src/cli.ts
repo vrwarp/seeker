@@ -24,7 +24,7 @@ Usage:
   seeker doctor [--config FILE]             Check the key, the presenter, the audio and ffmpeg.
   seeker devices                            List audio input devices.
   seeker score JOURNAL [--window MS]        Compare Seeker's proposals with what the operator did.
-  seeker golden list | mark | check | replay | score | compare
+  seeker golden list | mark | review | check | replay | score | compare
                                             Measure the operators and Seeker on songs taken from videos
                                             of services; see golden/README.md.
   seeker version

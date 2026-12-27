@@ -535,6 +535,39 @@ describe('ProPresenterPresenter.goTo', () => {
   });
 });
 
+describe('ProPresenterPresenter.blank', () => {
+  const CLEAR = 'GET /v1/clear/layer/slide';
+  const cleared = () => fake.route(CLEAR, (_request, response) => response.writeHead(204).end());
+
+  it('clears the slide layer and no other', async () => {
+    fake.json('GET /v1/presentation/slide_index', {
+      presentation_index: { index: 1, presentation_id: { uuid: SONG_UUID, name: 'Song', index: 0 } },
+    });
+    cleared();
+    await new ProPresenterPresenter({ port: fake.port }).blank(SONG);
+    expect(fake.requests).toEqual(['GET /v1/presentation/slide_index', CLEAR]);
+  });
+
+  it('clears when ProPresenter does not say what is up, but never another presentation', async () => {
+    cleared();
+    await new ProPresenterPresenter({ port: fake.port }).blank(SONG);
+    expect(fake.requests).toContain(CLEAR);
+
+    fake.requests.length = 0;
+    fake.json('GET /v1/presentation/slide_index', {
+      presentation_index: { index: 0, presentation_id: { uuid: 'another', name: 'Other', index: 0 } },
+    });
+    await expect(new ProPresenterPresenter({ port: fake.port }).blank(SONG)).rejects.toThrow(
+      'Another presentation',
+    );
+    expect(fake.requests).not.toContain(CLEAR);
+  });
+
+  it('reports a clear that ProPresenter refuses', async () => {
+    await expect(new ProPresenterPresenter({ port: fake.port }).blank(SONG)).rejects.toThrow('404');
+  });
+});
+
 describe('ProPresenterPresenter connections', () => {
   it('uses a connection of its own for every request, so none can go stale between two of them', async () => {
     fake.json(VERSION_ROUTE, VERSION);

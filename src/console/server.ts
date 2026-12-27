@@ -284,6 +284,10 @@ export class ConsoleServer {
         sendJson(response, 200, { decision: await engine.goTo(body['index']) });
         return;
       }
+      case 'POST /api/blank': {
+        sendJson(response, 200, { result: await engine.blank() });
+        return;
+      }
       case 'POST /api/step': {
         if (body['delta'] !== 1 && body['delta'] !== -1) {
           sendJson(response, 400, { error: 'delta must be 1 or -1.' });

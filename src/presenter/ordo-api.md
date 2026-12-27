@@ -280,6 +280,8 @@ Handling, `apps/hub/src/ws.ts:515-557`:
 - `go` is not a no-op on the cue that is already live: the slide layer gets a new time and a slide's own
   video restarts (`packages/live-state/src/index.ts:543-609`, `:694-724`). It also turns off Clear all
   and the logo. While the operator's "blank text" is on, a `go` moves the cursor and shows nothing.
+- `blank()` sends `{ k: 'clear', layer: 'slide', at }`: the words go, the background and the cursor stay, and the
+  next `go` shows words again. It is not "blank text", which would keep every later slide blank too.
 
 ### `health.summary`: the screens, once a second
 
@@ -490,8 +492,8 @@ and stage apps, built from the same source and run in headless Chrome.
    absolute `go` and a person's relative Next can cross and land one slide further than either meant.
 4. **503 `library_unavailable`** for sign-in while the library process is down is the integration
    brief's reading of `apps/hub/src/proxy.ts:107`; a frozen library process gave no answer at all.
-5. **HTTPS and a reverse proxy** (`https://op.<venue domain>`, `wss:`): written, never run. `Secure`
-   cookies are kept and sent like any other.
+5. **Sending over HTTPS and a reverse proxy.** Signing in and reading the state work (0.32.0, 26 December 2026);
+   no slide has been sent that way.
 6. **Sizes.** The frozen copy may be up to 32 MiB (`SIZE_BUDGETS.goLiveMax`,
    `packages/domain/src/size.ts:59`, from the brief); the largest state tried was 14 kB.
 7. **`ORDO_LIVE_BYREF=off`** (every state whole, no `resolvedId`): handled in code, not run.
@@ -499,4 +501,6 @@ and stage apps, built from the same source and run in headless Chrome.
    slide has empty `text`. Automatic verse numbers and bullets (`readableText`) are not added.
 9. **A loop's auto-advance** (`'auto-advance'` deltas) was not observed live: the loop tried had one-hour
    slides so that recordings stayed deterministic. The event is an ordinary `go`.
-10. **Any ordo version other than 0.16.0.**
+10. **ordo versions other than 0.16.0 and 0.32.0.** `test/live/ordo.live.test.ts` passes (8 tests, blanking among
+    them) against a hub built from `a751a6c`, version 0.32.0, with a real output window. The takeover cases above
+    were tried on 0.16.0 only.

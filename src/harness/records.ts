@@ -118,6 +118,13 @@ export function toRecord(event: SeekerEvent): RecordData | null {
         reason: decision.reason,
       };
     }
+    case 'blank': {
+      const { source, fired, reason } = event.result;
+      if (reason === 'noop_already_current') return null;
+      return fired
+        ? { ...base, kind: 'slide', text: `Words taken off the screen by ${source}`, source }
+        : { ...base, kind: 'refused', text: `Screen not blanked for ${source}: ${reason}`, source, reason };
+    }
     case 'operator.override':
       return {
         ...base,

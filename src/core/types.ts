@@ -122,6 +122,16 @@ export interface Decision {
   latencyMs?: number;
 }
 
+/** What came of a request to blank the screen. */
+export interface BlankResult {
+  source: ProposalSource;
+  /** True when the presenter took the words off. */
+  fired: boolean;
+  reason: Exclude<DecisionReason, 'out_of_range' | 'jump_too_large' | 'already_sung'> | 'unsupported';
+  /** The slide the service is still on. */
+  currentIndex: number | null;
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // Audio
 // ---------------------------------------------------------------------------------------------------------
@@ -213,6 +223,12 @@ export interface Presenter {
    * other error when it failed.
    */
   goTo(deck: DeckRef, index: number): Promise<void>;
+  /**
+   * Take the words of `deck` off the screen and leave the background, as for an instrumental. The next `goTo`, to
+   * the same slide or another, brings words back. Harmless to repeat; rejects as `goTo` does. Optional: a presenter
+   * without it cannot blank.
+   */
+  blank?(deck: DeckRef): Promise<void>;
   /**
    * The words on the slide that is on screen right now. Null when nothing with words is showing or the presenter
    * cannot say. Optional: Seeker uses it only to check that a slide number means the slide it expects.
@@ -489,6 +505,8 @@ export type SeekerEventBody =
   | { type: 'proposal'; proposal: Proposal }
   | { type: 'decision'; decision: Decision }
   | { type: 'presenter.observed'; index: number | null; deck?: DeckRef }
+  /** Somebody asked for the words to be taken off the screen, and what came of it. */
+  | { type: 'blank'; result: BlankResult }
   /** The words on screen compared with the slide the presenter reports. `shows`: the slide they belong to. */
   | { type: 'presenter.check'; index: number; verdict: 'match' | 'mismatch' | 'unknown'; shows?: number }
   | { type: 'operator.override'; from: number | null; to: number; yieldMs: number }

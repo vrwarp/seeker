@@ -287,6 +287,24 @@ describe.skipIf(HUB_URL === '' || PIN === '')('OrdoPresenter against a real ordo
     }
   });
 
+  it('blanks the words, stays on the slide, and brings them back', async () => {
+    type Layers = { layers: { slide: { content: unknown }; background: { content: unknown } } };
+    const layers = async () => ((await operator.state()) as unknown as Layers).layers;
+    const before = await layers();
+    expect(before.slide.content).not.toBeNull();
+    const noticed = changes.length;
+
+    await driver.blank(deck.ref);
+    const blank = await layers();
+    expect(blank.slide.content).toBeNull();
+    expect(blank.background.content).toEqual(before.background.content);
+    expect(await driver.currentIndex(deck.ref)).toBe(0);
+    expect(changes.length, 'a blank is not a change of slide').toBe(noticed);
+
+    await driver.goTo(deck.ref, 0);
+    expect((await layers()).slide.content).toMatchObject({ kind: 'slide' });
+  });
+
   it('notices the person at the desk moving, and tells their moves from its own', async () => {
     const before = changes.length;
     const id = await operator.send({ k: 'next' });

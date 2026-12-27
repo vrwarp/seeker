@@ -22,6 +22,8 @@ export interface TrackingState {
   leftIndex: number | null;
   /** When a human last moved the slide, at the desk or through Seeker, on the engine clock, or null. */
   overrideAt: number | null;
+  /** Seeker took the words of the current slide off the screen, and no slide has been shown since. */
+  blanked: boolean;
 }
 
 export function initialTrackingState(totalCues = 0): TrackingState {
@@ -33,6 +35,7 @@ export function initialTrackingState(totalCues = 0): TrackingState {
     priorIndex: null,
     leftIndex: null,
     overrideAt: null,
+    blanked: false,
   };
 }
 
@@ -60,7 +63,7 @@ export type TriggerVerdict =
  * 1. Operator yield: a human recently moved the slide, so automatic sources wait. The human's own requests
  *    (`byOperator`) are never held back by it.
  * 2. Bounds: never an index outside the item. This is the one that makes "go to slide 999" impossible.
- * 3. No-op: the slide is already on screen.
+ * 3. No-op: the slide is already on screen, and its words have not been taken off.
  * 4. Locality: where the item is strictly sequential, no jump larger than `maxJump`.
  */
 export function evaluateTrigger(
@@ -85,7 +88,7 @@ export function evaluateTrigger(
   ) {
     return { allow: false, reason: 'out_of_range' };
   }
-  if (requestedIndex === state.currentIndex) {
+  if (requestedIndex === state.currentIndex && !state.blanked) {
     return { allow: false, reason: 'noop_already_current' };
   }
   if (
@@ -133,6 +136,7 @@ export function observe(
   }
   const from = state.currentIndex;
   state.currentIndex = observedIndex;
+  state.blanked = false;
   if (from !== null) state.leftIndex = from;
   if (observedIndex === state.commandedIndex) return { kind: 'confirmed', index: observedIndex };
   // The first reading of a session is where things already were, not somebody moving them.
@@ -153,6 +157,13 @@ export function recordCommand(state: TrackingState, index: number, now: number, 
   state.commandedIndex = index;
   state.commandedAt = now;
   state.currentIndex = index;
+  state.blanked = false;
+  if (byPerson) state.overrideAt = now;
+}
+
+/** Record that Seeker took the words off the screen. The service stays on the slide it was on. */
+export function recordBlank(state: TrackingState, now: number, byPerson = false): void {
+  state.blanked = true;
   if (byPerson) state.overrideAt = now;
 }
 

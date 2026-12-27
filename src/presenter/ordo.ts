@@ -425,6 +425,17 @@ export class OrdoPresenter implements Presenter {
   }
 
   /**
+   * Clears the slide layer, which leaves the background and the cursor where they are: ordo stays on the slide, and
+   * the next `go` shows words again. Held back for the same reasons as `goTo`, and when another item is live.
+   */
+  async blank(deck: DeckRef): Promise<void> {
+    if (this.#closed) throw new Error('The ordo driver is closed: the screen was not blanked');
+    const sent = this.#sendQueue.then(() => this.#clearSlide(deck));
+    this.#sendQueue = sent.catch(() => undefined);
+    return sent;
+  }
+
+  /**
    * The words of the slide the hub's cursor is on, or null when no slide is live or it has no words. The
    * driver follows the cursor, not the picture: a slide the operator has cleared or blanked still reads as
    * its words.
@@ -1221,17 +1232,31 @@ export class OrdoPresenter implements Presenter {
 
   // --- showing a slide -------------------------------------------------------------------------------------
 
+  /** Waits until the driver may send and knows where the service is; rejects when it may not. */
+  async #readyToSend(): Promise<void> {
+    this.#assertInCharge();
+    if (this.#synced) return;
+    // A state request is on its way back; nothing has been sent yet, so a failure here is still a refusal.
+    await this.#until(() => this.#synced, 'send its state').catch((error: Error) => {
+      throw new OrdoNotAuthoritativeError(`its state could not be read: ${error.message}`);
+    });
+    this.#assertInCharge();
+  }
+
+  async #clearSlide(deck: DeckRef): Promise<void> {
+    await this.#readyToSend();
+    const mirror = this.#mirror;
+    const live = mirror?.live === undefined ? undefined : mirror.cues[mirror.live];
+    if (mirror?.mode !== 'live' || live?.itemId !== deck.id) {
+      throw new Error(`"${deck.name ?? deck.id}" is not what is live in ordo, so nothing was cleared`);
+    }
+    const at = Math.round(Date.now() + this.#clockOffset + this.#t.leadMs);
+    await this.#command(COMMAND_PREFIX + randomUUID(), { k: 'clear', layer: 'slide', at });
+  }
+
   async #go(deck: DeckRef, index: number): Promise<void> {
     for (let attempt = 0; ; attempt += 1) {
-      this.#assertInCharge();
-      if (!this.#synced) {
-        // A state request is on its way back; nothing has been sent yet, so a failure here is still a
-        // refusal.
-        await this.#until(() => this.#synced, 'send its state').catch((error: Error) => {
-          throw new OrdoNotAuthoritativeError(`its state could not be read: ${error.message}`);
-        });
-        this.#assertInCharge();
-      }
+      await this.#readyToSend();
       const target = this.#locate(deck, index);
       const id = COMMAND_PREFIX + randomUUID();
       // `at` is hub time: the moment every screen changes. The hub replaces one more than 500 ms behind or 2

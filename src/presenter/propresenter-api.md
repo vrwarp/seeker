@@ -267,6 +267,14 @@ One fact about the client side, measured on Node 22.24.0 rather than read anywhe
 whose body stays silent for 300 seconds (`UND_ERR_BODY_TIMEOUT`). A slide can stay up longer than that, so
 the watcher treats it as a routine reconnect.
 
+### `GET /v1/clear/layer/{layer}`: `blank()`
+
+> Clears the specified layer (audio, props, messages, announcements, slide, media, video_input).
+
+The driver clears `slide` and leaves `media`, where a background runs. `204` on success. The layer belongs to the
+screen and not to a presentation, so the driver first asks what is up and clears nothing when it is another
+presentation. Never tried on a real ProPresenter: a background that is part of the slide itself may go with it.
+
 ## Checked and not used
 
 - `GET /v1/presentation/active/next/trigger` and the other `next`/`previous` triggers exist (`204`), but they

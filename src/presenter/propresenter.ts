@@ -35,6 +35,7 @@ const VERSION_PATH = '/version';
 const ACTIVE_PRESENTATION_PATH = '/v1/presentation/active';
 const SLIDE_INDEX_PATH = '/v1/presentation/slide_index';
 const STATUS_SLIDE_PATH = '/v1/status/slide';
+const CLEAR_SLIDE_PATH = '/v1/clear/layer/slide';
 
 /**
  * Sent with every request, so that each one gets a connection of its own. Node's `fetch` otherwise keeps
@@ -219,6 +220,23 @@ export class ProPresenterPresenter implements Presenter {
     if (!isSuccess(reply.status)) {
       throw statusError(path, reply, 'no such presentation or slide index, or the Network API is off');
     }
+  }
+
+  /**
+   * Clears the slide layer. The media layer, where a background runs, is another one and stays. The layer belongs to
+   * the screen and not to a presentation, so what is up is looked at first: another deck's words are not Seeker's to
+   * take off. When ProPresenter does not say what is up, as after a clear, the request is sent.
+   */
+  async blank(deck: DeckRef): Promise<void> {
+    if (deck.driver !== this.driver) {
+      throw new Error(`Cannot clear a "${deck.driver}" deck through ProPresenter`);
+    }
+    const position = await this.#position();
+    if (position !== null && !sameId(position.presentationId, deck.id)) {
+      throw new Error('Another presentation is on screen in ProPresenter, so nothing was cleared');
+    }
+    const reply = await this.#send(CLEAR_SLIDE_PATH);
+    if (!isSuccess(reply.status)) throw statusError(CLEAR_SLIDE_PATH, reply, 'the Network API is off');
   }
 
   /**
