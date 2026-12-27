@@ -1,4 +1,4 @@
-"""One song, from letter scores to slides: evidence, follower, timekeeper, and the two checks.
+"""One song, from letter scores to slides: evidence, follower, timekeeper, and the checks.
 
 A deck that repeats its chorus has the same words on several slides. In here they are one slide, known by the first of
 them; which of them to show is settled last, by the place in the order.
@@ -8,11 +8,14 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .checks import InSong, Proof
+from .checks import InSong, Proof, Talk
 from .follower import STEP_MS, Follower, Report
 from .letters import Evidence, clean
 from .tempo import Tempo
 from .timekeeper import Due, Timekeeper
+
+OVER_MS = 3000
+"""How long after its last word a song is over."""
 
 
 @dataclass
@@ -31,6 +34,8 @@ class Step:
     due: list[Due]
     """What to show from now on until the next step, in order. A `slide` of None takes the words off."""
     in_song: bool
+    over: bool
+    """The last slide of the plan was sung to its end, and nothing of the song came after it."""
     measure: float | None
 
 
@@ -65,6 +70,8 @@ class Session:
         self._nothing_shown = shown is None
         self._blanks: list[Due] = []
         self._singing_shown = False
+        self.talk = Talk()
+        self._talked = False
 
     def _tell(self, slide: int) -> None:
         self.timekeeper.moved(slide)
@@ -129,7 +136,10 @@ class Session:
         now = report.now
         self._singing_shown = report.sure > 0.7 and report.slide == self.in_song.shown
         measure = self.tempo.measure(now)
-        wanted = self.timekeeper.decide(report, measure, heard)
+        self.talk.hear(t, self.evidence)
+        self.in_song.closed = self.talk.doubt >= 2
+        # Talk teaches nothing about the song, and moves nothing.
+        wanted = [] if self.talk.on else self.timekeeper.decide(report, measure, heard)
         self._blanks += [due for due in wanted if due.slide is None]
         wanted = [due for due in wanted if due.slide is not None]
         proven: list[Due] = []
@@ -144,19 +154,37 @@ class Session:
         shows += self.in_song.hear(now, run)
         for due in [d for d in proven if d.at > now]:
             shows += self.in_song.want(due)
-        if self._nothing_shown and not shows and self.in_song.open and report.sure > 0.7:
+        if self.talk.on and not self._nothing_shown:
+            self._nothing_shown = True
+            self._talked = True
+            self._blanks = [Due(now, None, "talk", after=self.in_song.shown)]
+        # After talk, most of the words being the song's is proof enough: rough singing seldom has nine letters right.
+        back = self.in_song.open or (self._talked and self.talk.singing)
+        if self._nothing_shown and not shows and back and report.sure > 0.7:
             if report.slide == self.in_song.shown:
                 shows = [Due(now, report.slide, "heard")]
                 self._place -= 1  # not the next of its kind: this one
+            elif self._talked:  # they sing on from wherever they like
+                self._tell(report.slide)
+                shows = [Due(now, report.slide, "heard")]
         if shows:
-            self._nothing_shown = False
+            self._nothing_shown = self._talked = False
         due = self._with_blanks(now, shows)
         for each in due:
             if each.slide is not None:
                 each.slide = self.screen = self._in_deck(each.slide)
             else:
                 each.after = self.screen
-        return Step(report, due, self.in_song.open, measure)
+        return Step(report, due, self.in_song.open, self._over(now), measure)
+
+    def _over(self, now: int) -> bool:
+        """Once the last planned slide was sung to its end: when somebody talks, or when it is the last by the count too
+        and a moment has passed. A chorus that is taken once more begins sooner than that."""
+        ended = self.timekeeper.ended(self._same[self._deck_order[-1]])
+        if ended is None:
+            return False
+        at_last = self._place == len(self._deck_order) - 1
+        return self.talk.on or (at_last and now > ended + OVER_MS)
 
     def _with_blanks(self, now: int, shows: list[Due]) -> list[Due]:
         """Blanks wait for their time, and lapse when their slide has left the screen by then."""

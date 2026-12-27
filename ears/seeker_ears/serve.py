@@ -123,6 +123,7 @@ class Server:
                 "sure": report.sure,
                 "off": report.off,
                 "inSong": step.in_song,
+                "over": step.over,
                 "measure": None if step.measure is None else round(step.measure),
                 "due": [
                     {"at": self._origin + d.at, "slide": d.slide, "why": d.why, "after": d.after} for d in step.due

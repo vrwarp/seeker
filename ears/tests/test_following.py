@@ -42,12 +42,12 @@ def test_goes_where_the_singing_goes_when_the_plan_is_wrong():
     assert shown[-1][0] - began[2] < 6000
 
 
-def test_other_words_change_nothing():
+def test_other_words_bring_up_no_slide():
     talk = (
         "let us pray together for the people of this city and give thanks for all that we have been given today friends"
     )
     shown, _ = follow(Song(GRACE, [0, 1, 2, 3]), [(talk, 500), (talk, 500)])
-    assert shown == []
+    assert [slide for _, slide in shown] == [None]  # nobody reads along with a prayer
 
 
 def test_a_marked_break_takes_the_words_off_and_the_next_slide_waits_for_its_measures():
@@ -150,3 +150,45 @@ def test_an_empty_slide_put_up_by_a_person_during_a_slide_does_not_bring_its_wor
     shown, _ = follow(Song(GRACE, [0, 1, 2, 3]), [(GRACE[0], 800), (GRACE[1], 800)], during=during)
     assert [slide for _, slide in shown].count(1) == 1
     assert [slide for _, slide in shown] == [1, 2]
+
+
+PRAYER = (
+    "lord we come before you today and we ask that you would be near to every family here and give them rest and joy "
+    "how sweet the sound of your people we pray for those who could not be with us and for the work of their hands"
+)
+
+
+def test_a_prayer_takes_the_words_off_and_brings_no_slide_back_even_when_it_quotes_the_song():
+    parts = [(GRACE[0], 800), (GRACE[1], 800), (PRAYER, 3000)]
+    shown, began = follow(Song(GRACE, [0, 1]), parts)
+    assert [slide for _, slide in shown] == [1, None]
+    assert began[2] < shown[-1][0] < began[2] + 12_000
+
+
+def test_the_words_come_back_when_the_singing_does():
+    texts = {0: GRACE[0], 1: GRACE[1] + " " + GRACE[3], 2: GRACE[2]}
+    parts = [(texts[0], 800), (PRAYER, 3000), (texts[1], 800), (texts[2], 800)]
+    shown, began = follow(Song(texts, [0, 1, 2]), parts)
+    after = [(at, slide) for at, slide in shown if at > began[2]]
+    assert None in [slide for _, slide in shown]
+    assert after[0][1] == 1 and after[0][0] < began[2] + 6000
+    assert after[-1][1] == 2
+
+
+def over(parts, order=(0, 1, 2)):
+    scores, began = sing([*parts, ("", 8000)])
+    session = Session(Song(GRACE, list(order)), 0)
+    said = [t for t, rows in windows(scores) if (step := session.hear(t, rows)) and step.over]
+    return said, began
+
+
+def test_the_song_is_over_a_moment_after_its_last_slide_and_not_before():
+    parts = [(GRACE[k], 800) for k in (0, 1, 2)]
+    said, began = over(parts)
+    end = began[2] + len(clean(GRACE[2]).split()) * WORD_MS
+    assert said and end + 2000 < said[0] < end + 6000
+
+
+def test_the_song_is_not_over_when_its_end_is_sung_again():
+    said, began = over([(GRACE[k], 800) for k in (0, 1, 2, 2)])
+    assert said and said[0] > began[3]
