@@ -24,6 +24,8 @@ export interface EarsStep {
   sure: number;
   off: number;
   inSong: boolean;
+  /** The last slide was sung to its end. */
+  over?: boolean;
   /** The length of a measure, ms, once known. */
   measure: number | null;
   due: { at: number; slide: number | null; why: string; after: number | null }[];
@@ -38,7 +40,7 @@ export type EarsAnswer =
   | { type: 'gone'; message: string };
 
 export type EarsOrder =
-  | ({ type: 'start'; song: number; shown: number | null } & EarsSong)
+  | ({ type: 'start'; song: number; shown: number | null; next: string[] } & EarsSong)
   | { type: 'moved' | 'screen'; slide: number }
   | { type: 'stop' };
 

@@ -389,21 +389,35 @@ export class OrdoPresenter implements Presenter {
     const mirror = this.#mirror;
     const cue = mirror?.live === undefined ? undefined : mirror.cues[mirror.live];
     if (!mirror || !cue) return null;
-    const slides = itemSlides(mirror, cue.itemId);
-    const keys = slideKeys(slides);
-    const title = itemTitle(mirror, cue.itemId);
-    const deck: Deck = {
-      ref: { driver: this.driver, id: cue.itemId, name: title },
-      title,
-      slides: slides.map((slideCue, index) => deckSlide(index, slideCue, storedSlide(mirror, slideCue))),
-      currentIndex: cue.kind === 'slide' ? found(slides.indexOf(cue)) : null,
-    };
-    // From here an index into this deck means these slides, whatever ordo does to its cue numbers afterwards.
-    this.#known.delete(cue.itemId);
-    this.#known.set(cue.itemId, keys);
-    if (this.#known.size > KNOWN_DECKS_MAX) this.#known.delete(this.#known.keys().next().value!);
+    const deck = this.#deck(mirror, cue.itemId, cue);
     this.#lastReported = this.#position(mirror);
     return deck;
+  }
+
+  async deckAfter(deck: DeckRef): Promise<Deck | null> {
+    this.#assertUp();
+    await this.#until(() => this.#synced, 'send its state');
+    const mirror = this.#mirror;
+    if (!mirror || deck.driver !== this.driver) return null;
+    // By the cue list: headers have no cues, and what is skipped for this service is passed over, as ordo's Next does.
+    const last = mirror.cues.findLastIndex((cue) => cue.itemId === deck.id);
+    const next = last < 0 ? undefined : mirror.cues.slice(last + 1).find((cue) => cue.skipped !== true);
+    return next ? this.#deck(mirror, next.itemId) : null;
+  }
+
+  #deck(mirror: Mirror, itemId: string, live?: OrdoCue): Deck {
+    const slides = itemSlides(mirror, itemId);
+    const title = itemTitle(mirror, itemId);
+    // From here an index into this deck means these slides, whatever ordo does to its cue numbers afterwards.
+    this.#known.delete(itemId);
+    this.#known.set(itemId, slideKeys(slides));
+    if (this.#known.size > KNOWN_DECKS_MAX) this.#known.delete(this.#known.keys().next().value!);
+    return {
+      ref: { driver: this.driver, id: itemId, name: title },
+      title,
+      slides: slides.map((cue, index) => deckSlide(index, cue, storedSlide(mirror, cue))),
+      currentIndex: live?.kind === 'slide' ? found(slides.indexOf(live)) : null,
+    };
   }
 
   async currentIndex(deck: DeckRef): Promise<number | null> {

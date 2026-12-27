@@ -1502,6 +1502,26 @@ describe('OrdoPresenter: reading the service', () => {
   });
 });
 
+describe('OrdoPresenter: what comes next', () => {
+  it('gives the item after a deck without changing anything, and goTo takes it', async () => {
+    const { hub, driver } = await connected();
+    const next = await driver.deckAfter(DECK_A);
+    expect(next).toMatchObject({ title: 'pic', slides: [] }); // a picture has no slides
+    const after = await driver.deckAfter(next!.ref);
+    expect(after).toMatchObject({ ref: DECK_B, currentIndex: null });
+    expect(after!.slides.length).toBeGreaterThan(1);
+    expect(hub.got('live.event')).toEqual([]);
+    await driver.goTo(after!.ref, 0);
+    expect(await driver.currentIndex(DECK_B)).toBe(0);
+  });
+
+  it('says so when nothing comes after, or the deck is not in the playlist', async () => {
+    const { driver } = await connected();
+    expect(await driver.deckAfter({ driver: 'ordo', id: 'item-action' })).toBeNull();
+    expect(await driver.deckAfter({ driver: 'ordo', id: 'gone' })).toBeNull();
+  });
+});
+
 describe('OrdoPresenter: showing a slide', () => {
   it('sends one absolute go with a fresh id and the hub time, and resolves when the hub confirms', async () => {
     const { hub, driver } = await connected();

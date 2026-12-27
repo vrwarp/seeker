@@ -235,6 +235,12 @@ export interface Presenter {
    */
   blank?(deck: DeckRef): Promise<void>;
   /**
+   * What comes after `deck` in the service, or null when nothing does or it cannot say. A video or a timer comes back
+   * as a deck without slides. Changes nothing. `goTo` takes the deck it gives. Optional: without it, people open every
+   * song themselves.
+   */
+  deckAfter?(deck: DeckRef): Promise<Deck | null>;
+  /**
    * The words on the slide that is on screen right now. Null when nothing with words is showing or the presenter
    * cannot say. Optional: Seeker uses it only to check that a slide number means the slide it expects.
    */
@@ -254,6 +260,8 @@ export interface BrainContext {
   currentIndex: number | null;
   /** True when Seeker is resuming this item after an interruption rather than starting it. */
   resuming: boolean;
+  /** The song after this one, when that is what comes next: hearing it means that this one is over. */
+  next?: Item;
 }
 
 export type BrainStatus = 'idle' | 'connecting' | 'listening' | 'reconnecting' | 'closed' | 'failed';
@@ -298,6 +306,8 @@ export type BrainEvent =
    * the sound's own clock. Answered through `Brain.screenIs` when it does not come about.
    */
   | { type: 'due'; index: number | null; atMs: number; reason: string; sure: number }
+  /** The item was sung to its end. A brain with `keepsPlace` says so once a second for as long as it is true. */
+  | { type: 'over' }
   /** The model wants a cue on screen. Answer with `Brain.resolve()`. */
   | { type: 'proposal'; index: number; callId: string; reason?: string; label?: string }
   | { type: 'usage'; usage: BrainUsage }

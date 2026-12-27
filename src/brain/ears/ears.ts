@@ -27,6 +27,7 @@ const REASONS: Record<string, string> = {
   end: 'the last word was sung',
   measures: 'on the measure',
   pace: 'near the last word',
+  talk: 'somebody is talking',
   break: 'break',
   heard: 'its words are sung',
   waited: 'the slide before is over',
@@ -129,6 +130,7 @@ export class EarsBrain implements Brain {
       type: 'start',
       song: this.#song,
       shown: this.#shown,
+      next: (this.#context.next?.cues ?? []).map((cue) => cue.text),
       ...earsSong(this.#context.item),
     });
     this.#listening = true;
@@ -174,6 +176,7 @@ export class EarsBrain implements Brain {
         sure: step.sure,
       });
     }
+    if (step.over) this.#emit({ type: 'over' });
     this.#slow = step.took > SLOW_MS || step.behind > 0 ? this.#slow + 1 : 0;
     if (this.#slow === 5) {
       const message = `This computer is not keeping up: listening to one second takes ${step.took} ms. Slides will be late.`;

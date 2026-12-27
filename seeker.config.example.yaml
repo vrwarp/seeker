@@ -76,6 +76,9 @@ engine:
   # does, rather than a couple of seconds into the next line. Words that go elsewhere still correct it, and
   # after that only the rest of a section is shown early until the plan is seen to hold again.
   advanceAtSlideEnd: true
+  # When a song has been sung to its end, open the next item of the playlist: a song at once, anything else only when it
+  # is named aloud ("a time of offering"). Needs `kind: ears` above and ordo; only while armed.
+  nextSong: true
   # Follow the presenter from deck to deck.
   followPresenter: true
   # A hard stop: sessions are billed by the minute.

@@ -76,6 +76,9 @@ class Evidence:
         """The letters heard from `since` on: when, which, and how sure that is. Without the spaces."""
         return [heard for heard in self._heard if heard[0] > since and heard[1] != " "]
 
+    def quiet_since(self) -> int:
+        return self._heard[-1][0] if self._heard else 0
+
     def text(self, since: int) -> str:
         """What was heard from `since` on, as it was heard."""
         return "".join(c for at, c, _ in self._heard if at >= since)

@@ -10,12 +10,15 @@ import numpy as np
 
 from .checks import InSong, Proof, Talk
 from .follower import STEP_MS, Follower, Report
-from .letters import Evidence, clean
+from .letters import Evidence, clean, longest_run, packed
 from .tempo import Tempo
 from .timekeeper import Due, Timekeeper
 
-OVER_MS = 3000
-"""How long after its last word a song is over."""
+QUIET_MS = 4000
+"""How long after its last letter a song is over."""
+NEXT_MS = 8000
+NEXT_RUN = 14
+"""Letters in a row of the next song that count as hearing it. While a song is sung it never led by more than 8."""
 
 
 @dataclass
@@ -26,6 +29,8 @@ class Song:
     """The slides in the order planned, repeats included."""
     breaks: dict[tuple[int, int], int] = field(default_factory=dict)
     """Between a slide and the next planned one: how many times four measures nobody sings."""
+    next: list[str] = field(default_factory=list)
+    """The words of the song after this one, where it is known."""
 
 
 @dataclass
@@ -70,7 +75,10 @@ class Session:
         self._nothing_shown = shown is None
         self._blanks: list[Due] = []
         self._singing_shown = False
+        self._next = packed("|".join(clean(text) for text in song.next)) if song.next else None
         self.talk = Talk()
+        self._seen: set[int | None] = set()
+        """The slides that have been up."""
         self._talked = False
 
     def _tell(self, slide: int) -> None:
@@ -158,8 +166,8 @@ class Session:
             self._nothing_shown = True
             self._talked = True
             self._blanks = [Due(now, None, "talk", after=self.in_song.shown)]
-        # After talk, most of the words being the song's is proof enough: rough singing seldom has nine letters right.
-        back = self.in_song.open or (self._talked and self.talk.singing)
+        # With nothing up, most words being the song's is proof enough: rough singing seldom has nine letters right.
+        back = self.in_song.open or self.talk.singing
         if self._nothing_shown and not shows and back and report.sure > 0.7:
             if report.slide == self.in_song.shown:
                 shows = [Due(now, report.slide, "heard")]
@@ -178,13 +186,29 @@ class Session:
         return Step(report, due, self.in_song.open, self._over(now), measure)
 
     def _over(self, now: int) -> bool:
-        """Once the last planned slide was sung to its end: when somebody talks, or when it is the last by the count too
-        and a moment has passed. A chorus that is taken once more begins sooner than that."""
-        ended = self.timekeeper.ended(self._same[self._deck_order[-1]])
-        if ended is None:
+        """The song is over when the next one is heard, or when its last slide was sung to its end and then it is quiet
+        or somebody talks. A chorus that is taken once more begins sooner than that.
+
+        The place alone does not prove the end: a last chorus sounds like the first. Nearly every slide must have been
+        up too. Opening the next song in the middle of this one is far worse than opening it late."""
+        self._seen.add(self.in_song.shown)
+        last = self._same[self._deck_order[-1]]
+        if self._next is not None:
+            heard = "".join(letter for _, letter, _ in self.evidence.letters(now - NEXT_MS))
+            run = longest_run(heard, self.evidence.song)
+            other = longest_run(heard, self._next)
+            if other >= max(NEXT_RUN, run + 3):
+                return True
+        if self.in_song.shown != last or self.timekeeper.ended(last) is None:
             return False
-        at_last = self._place == len(self._deck_order) - 1
-        return self.talk.on or (at_last and now > ended + OVER_MS)
+        planned = {self._same[k] for k in self._deck_order}
+        if 8 * len(planned - self._seen) > len(planned):
+            return False
+        ahead = self._deck_order[self._place + 1 :]
+        if any(self._same[k] != last for k in self._deck_order[self._place :]):
+            return False
+        # A last slide planned twice in a row may be sung once, but it gets the time to come again.
+        return self.talk.on or self.evidence.quiet_since() < now - QUIET_MS * (2 if ahead else 1)
 
     def _with_blanks(self, now: int, shows: list[Due]) -> list[Due]:
         """Blanks wait for their time, and lapse when their slide has left the screen by then."""

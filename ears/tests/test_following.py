@@ -192,3 +192,17 @@ def test_the_song_is_over_a_moment_after_its_last_slide_and_not_before():
 def test_the_song_is_not_over_when_its_end_is_sung_again():
     said, began = over([(GRACE[k], 800) for k in (0, 1, 2, 2)])
     assert said and said[0] > began[3]
+
+
+def test_a_last_slide_that_is_also_the_first_chorus_does_not_end_the_song_early():
+    # The chorus is sung and then the band plays for ten seconds: the rest was never up, so this is not the end.
+    said, _ = over([(GRACE[0], 800), (GRACE[1], 10_000)], order=(0, 1, 2, 1))
+    assert said == []
+
+
+def test_hearing_the_next_song_ends_this_one_whatever_slide_is_up():
+    following = "what a friend we have in jesus all our sins and griefs to bear"
+    song = Song(GRACE, [0, 1, 2], next=[following])
+    scores, _ = sing([(GRACE[0], 800), (following, 800)])
+    session = Session(song, 0)
+    assert any(step.over for t, rows in windows(scores) if (step := session.hear(t, rows)))
