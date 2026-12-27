@@ -197,6 +197,96 @@ function armedWords(event) {
 }
 
 // ---------------------------------------------------------------------------------------------------------
+// Listening along: the sound Seeker hears, on this device
+// ---------------------------------------------------------------------------------------------------------
+
+const SOUND_RATE = 16_000;
+/** Sound kept ready, seconds, so that an uneven network is not heard; and the most, before it is thrown away. */
+const SOUND_READY = 0.12;
+const SOUND_MOST = 0.6;
+/** Seeker passes sound on in pieces of this many seconds, each once it is over. */
+const SOUND_PIECE = 0.1;
+
+const listening = { on: false, stop: null };
+
+function listenWords(note) {
+  const button = $('listen');
+  setAttr(button, 'aria-pressed', String(listening.on));
+  setText(button, listening.on ? 'Listening' : 'Listen');
+  setText($('listen-note'), note);
+}
+
+/** Play what comes until it ends. The sound is behind the slides by the time it takes to get here: say how much. */
+async function playSound(context, signal) {
+  const response = await fetch('/api/sound', { cache: 'no-store', signal });
+  if (!response.ok || !response.body) throw new Error('no sound');
+  listenWords('waiting for sound');
+  const reader = response.body.getReader();
+  let rest = new Uint8Array(0);
+  let next = 0;
+  let told = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    const bytes = new Uint8Array(rest.length + value.length);
+    bytes.set(rest);
+    bytes.set(value, rest.length);
+    const count = bytes.length >> 1;
+    rest = bytes.slice(count * 2);
+    if (count === 0) continue;
+    const view = new DataView(bytes.buffer);
+    const buffer = context.createBuffer(1, count, SOUND_RATE);
+    const samples = buffer.getChannelData(0);
+    for (let i = 0; i < count; i += 1) samples[i] = view.getInt16(2 * i, true) / 32768;
+    const now = context.currentTime;
+    if (next > now + SOUND_MOST) continue; // too far behind: leave this piece out
+    if (next < now) next = now + SOUND_READY;
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(context.destination);
+    source.start(next);
+    const late = SOUND_PIECE + next - now + (context.outputLatency || context.baseLatency || 0);
+    next += buffer.duration;
+    if (now - told > 2 || told === 0) {
+      told = now;
+      listenWords(`${late.toFixed(1)} s behind the slides`);
+    }
+  }
+}
+
+function listenAlong() {
+  if (listening.on) {
+    listening.on = false;
+    listening.stop?.();
+    listenWords('');
+    return;
+  }
+  const context = new AudioContext();
+  const controller = new AbortController();
+  listening.on = true;
+  listening.stop = () => {
+    controller.abort();
+    void context.close();
+  };
+  listenWords('connecting');
+  const keep = async () => {
+    // A service that ends and starts again is picked up again, until the button is pressed.
+    while (!controller.signal.aborted) {
+      try {
+        await playSound(context, controller.signal);
+      } catch {
+        // said below
+      }
+      if (controller.signal.aborted) return;
+      listenWords('no sound, trying again');
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  };
+  void context.resume();
+  void keep();
+}
+
+// ---------------------------------------------------------------------------------------------------------
 // Talking to the server
 // ---------------------------------------------------------------------------------------------------------
 
@@ -1621,6 +1711,7 @@ function wireControls() {
     });
   }
 
+  $('listen').addEventListener('click', listenAlong);
   $('blank').addEventListener('click', () => {
     void act($('step-result'), async () => {
       const { result } = (await post('/api/blank', {})).body;

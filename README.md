@@ -171,6 +171,9 @@ items:
 cost, and a drawer with every event. It listens on the loopback address only; to reach it from a tablet set
 `console.host` and a `console.token`.
 
+**Listen**, above the captions, plays the sound Seeker hears on the device the console is open on, to judge the slides
+by ear. It is off until pressed, and says how far the sound is behind the slides. In the room, use headphones.
+
 With `copilot.model` set, the console has a text box: "why did that slide come up early?", "go back one",
 "stop changing slides for a minute". The copilot answers from the record and acts through the same arbiter
 as everything else.

@@ -14,9 +14,12 @@ import { readFile } from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join } from 'node:path';
-import type { DeckSlide, Plan, SeekerEvent } from '../core/types.ts';
+import type { AudioFrame, DeckSlide, Plan, SeekerEvent } from '../core/types.ts';
 import type { Engine, EngineStatus } from '../engine/engine.ts';
 import type { RecordData, ServiceState } from '../harness/records.ts';
+
+/** A listener this far behind (two seconds of sound, in bytes) misses some rather than hear it ever later. */
+const SOUND_BACKLOG = 2 * 32_000;
 
 /** What the console needs from the program around it. Everything is optional except the engine accessor. */
 export interface ConsoleDeps {
@@ -78,6 +81,8 @@ export class ConsoleServer {
   readonly #clients = new Set<{ response: http.ServerResponse; wire: boolean }>();
   /** Recent events under the console's own numbering, which keeps counting across engines. */
   readonly #recent: { id: number; event: SeekerEvent }[] = [];
+  /** Browsers listening along. */
+  readonly #ears = new Set<http.ServerResponse>();
   #nextId = 1;
   #detach: (() => void) | null = null;
   #heartbeat: NodeJS.Timeout | null = null;
@@ -122,7 +127,12 @@ export class ConsoleServer {
     if (!engine) return;
     // What the engine did before the console was listening still belongs on the screen.
     for (const event of engine.log.recent()) this.#publish(event);
-    this.#detach = engine.on((event) => this.#publish(event));
+    const events = engine.on((event) => this.#publish(event));
+    const sound = engine.onSound((frame) => this.#play(frame));
+    this.#detach = () => {
+      events();
+      sound();
+    };
   }
 
   async close(): Promise<void> {
@@ -130,8 +140,16 @@ export class ConsoleServer {
     if (this.#heartbeat) clearInterval(this.#heartbeat);
     for (const client of this.#clients) client.response.end();
     this.#clients.clear();
+    for (const response of this.#ears) response.end();
+    this.#ears.clear();
     this.#server.closeAllConnections();
     await new Promise<void>((resolve) => this.#server.close(() => resolve()));
+  }
+
+  #play(frame: AudioFrame): void {
+    for (const response of this.#ears) {
+      if (response.writableLength < SOUND_BACKLOG) response.write(frame.pcm);
+    }
   }
 
   #publish(event: SeekerEvent): void {
@@ -209,6 +227,19 @@ export class ConsoleServer {
     }
     if (route === 'GET /api/events') {
       this.#stream(request, response, url);
+      return;
+    }
+    if (route === 'GET /api/sound') {
+      // It is what the microphones in the room pick up: for the console's own page, not for one elsewhere.
+      if (!sameOrigin(request) || request.headers['sec-fetch-site'] === 'cross-site') {
+        sendJson(response, 403, { error: 'Requests from other sites are refused.' });
+        return;
+      }
+      // Raw sound from this moment on: 16 kHz, one channel, 16 bits, little-endian.
+      response.writeHead(200, { 'content-type': 'application/octet-stream', 'x-accel-buffering': 'no' });
+      response.flushHeaders();
+      this.#ears.add(response);
+      response.on('close', () => this.#ears.delete(response));
       return;
     }
 

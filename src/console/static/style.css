@@ -948,6 +948,7 @@ main {
 }
 
 .step {
+  flex-wrap: wrap;
   flex: none;
   display: flex;
   align-items: center;
@@ -1121,6 +1122,14 @@ main {
 }
 
 /* Captions */
+
+.hears .panel-head {
+  flex-wrap: wrap;
+}
+
+#listen {
+  margin-left: auto;
+}
 
 .legend .who,
 .line .who {
