@@ -27,13 +27,13 @@ brain:
 Once a second it takes the last ten seconds of sound and goes through these steps. Each is one file and knows nothing of
 those after it.
 
-| Step       | File                                                         | What it does                                                                                                                                                         |
-| ---------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Listener   | [`listener.py`](seeker_ears/listener.py)                     | How well does each 20 ms fit each letter? It guesses no words.                                                                                                       |
-| Follower   | [`follower.py`](seeker_ears/follower.py)                     | Where in the lyrics are we? A belief over every letter of every slide, in the planned order, with room for leaving the plan and for not being in the song at all.    |
-| Tempo      | [`tempo.py`](seeker_ears/tempo.py)                           | How long is a measure now?                                                                                                                                           |
-| Timekeeper | [`timekeeper.py`](seeker_ears/timekeeper.py)                 | When will the next slide's first word be sung? It should be up 0.6 s before.                                                                                         |
-| Checks     | [`checks.py`](seeker_ears/checks.py)                         | A move nobody planned waits for nine letters in a row of that slide. Nothing moves while the song's words have not been heard for half a minute, as during a prayer. |
+| Step       | File                                         | What it does                                                                                                                                                         |
+| ---------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Listener   | [`listener.py`](seeker_ears/listener.py)     | How well does each 20 ms fit each letter? It guesses no words.                                                                                                       |
+| Follower   | [`follower.py`](seeker_ears/follower.py)     | Where in the lyrics are we? A belief over every letter of every slide, in the planned order, with room for leaving the plan and for not being in the song at all.    |
+| Tempo      | [`tempo.py`](seeker_ears/tempo.py)           | How long is a measure now?                                                                                                                                           |
+| Timekeeper | [`timekeeper.py`](seeker_ears/timekeeper.py) | When will the next slide's first word be sung? It should be up 0.6 s before.                                                                                         |
+| Checks     | [`checks.py`](seeker_ears/checks.py)         | A move nobody planned waits for nine letters in a row of that slide. Nothing moves while the song's words have not been heard for half a minute, as during a prayer. |
 
 `session.py` puts them together and `serve.py` is the conversation with Seeker.
 
@@ -51,10 +51,10 @@ those after it.
 Measured on 15 songs of three services of one church, with the plan matching what was sung. "In time" is from 1.1 to
 0.1 s before the first word.
 
-|                                       | Nine songs its settings were made on | Six songs it had not seen | The operator, on those six |
-| ------------------------------------- | -----------------------------------: | ------------------------: | -------------------------: |
-| Slides in time                        |                                  61% |                       52% |                        70% |
-| Wrong slides over the six songs       |                                      |                       5.3 |                          2 |
+|                                 | Nine songs its settings were made on | Six songs it had not seen | The operator, on those six |
+| ------------------------------- | -----------------------------------: | ------------------------: | -------------------------: |
+| Slides in time                  |                                  61% |                       52% |                        70% |
+| Wrong slides over the six songs |                                      |                       5.3 |                          2 |
 
 So it is **not yet as good as a person**. Start with `engine.armed: false` and watch it first.
 
