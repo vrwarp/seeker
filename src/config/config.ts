@@ -75,6 +75,8 @@ const brain = z.discriminatedUnion('kind', [
     python: z.string().optional(),
     /** The folder with the model, when it is not where `seeker-ears --download` puts it. */
     model: z.string().optional(),
+    /** `false`: keep nothing of the songs heard. Otherwise they are followed better the next time they are sung. */
+    remember: z.boolean().optional(),
   }),
   z.strictObject({
     kind: z.literal('scripted'),

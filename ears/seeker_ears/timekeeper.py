@@ -1,13 +1,15 @@
 """When is the next slide due? Shortly before its first word: a slide that comes with its words is late.
 
-In order of trust: the same slide led to the same next one before, so it will take as long again; the slide's last
-letter was heard, and the next begins after the usual gap; its last words are near, at the pace of the singing. All
-but the first are then put on a whole number of measures from where the slide began, because songs are built that way.
+In order of trust: an earlier recording of the song says so, which is believed even before the slide's end is near; the
+same slide led to the same next one before, so it will take as long again; the slide's last letter was heard, and the
+next begins after the usual gap; its last words are near, at the pace of the singing. The last two are then put on a
+whole number of measures from where the slide began, because songs are built that way.
 
 A break marked in the plan (a turnaround, an instrumental) takes the words off the screen, and the next slide comes
 after so many measures.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from statistics import median
 
@@ -81,10 +83,13 @@ class Timekeeper:
         breaks: dict[int, int] | None = None,
         shown: int | None = None,
         settings: Settings | None = None,
+        earlier: Callable[[float, int, int, int], float | None] | None = None,
     ):
-        """`breaks`: after which places of the plan nobody sings, and for how many times four measures."""
+        """`breaks`: after which places of the plan nobody sings, and for how many times four measures.
+        `earlier`: asks an earlier recording of the song when a slide begins; see `earlier.py`."""
         self.s = settings or Settings()
         self.chain, self.planned, self.words, self.breaks = chain, planned, words, breaks or {}
+        self._earlier = earlier
         self.shown = chain[0] if shown is None else shown
         self._visits: list[Visit] = []
         self._count = 0
@@ -203,6 +208,10 @@ class Timekeeper:
             if measure and furthest >= count - 3:
                 return self._last_word(visit, count) + self._break_length(times, measure), "break"
             return None, ""
+        if self._earlier and to != self.shown:
+            at = self._earlier(now, visit.number, self.shown, to)
+            if at is not None:
+                return at, "earlier"
         again = [
             at + ended - before[w]
             for before, ended in self._pairs.get((self.shown, to), [])[-2:]
@@ -305,6 +314,11 @@ class Timekeeper:
 
         if self._break:
             self._in_break(now, end, heard)
+        elif due is not None and why == "earlier":
+            if self._led is not visit and due - AHEAD_MS < end:
+                self._show(max(now, due - AHEAD_MS), to, why)
+                self._waiting = None
+                self._led = visit
         elif self._waiting and self._waiting[0] == to and due is not None:
             slide, asked = self._waiting
             if after_break and not any(abs(at - asked) < 8000 for at in self._blanks):

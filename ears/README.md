@@ -32,10 +32,27 @@ those after it.
 | Listener   | [`listener.py`](seeker_ears/listener.py)     | How well does each 20 ms fit each letter? It guesses no words.                                                                                                                                                                                     |
 | Follower   | [`follower.py`](seeker_ears/follower.py)     | Where in the lyrics are we? A belief over every letter of every slide, in the planned order, with room for leaving the plan and for not being in the song at all.                                                                                  |
 | Tempo      | [`tempo.py`](seeker_ears/tempo.py)           | How long is a measure now?                                                                                                                                                                                                                         |
+| Earlier    | [`earlier.py`](seeker_ears/earlier.py)       | The same song on another day: when did the next slide begin after a moment that sounded like this one?                                                                                                                                             |
 | Timekeeper | [`timekeeper.py`](seeker_ears/timekeeper.py) | When will the next slide's first word be sung? It should be up 0.6 s before.                                                                                                                                                                       |
 | Checks     | [`checks.py`](seeker_ears/checks.py)         | A move nobody planned waits for nine letters in a row of that slide. Nothing moves while the song's words have not been heard for half a minute. While somebody prays or talks the words come off, and nothing moves until the song is sung again. |
 
 `session.py` puts them together and `serve.py` is the conversation with Seeker.
+
+## It remembers songs
+
+What the listener hears of a song is kept in `songs/` in Seeker's data folder, about 250 KB a song: what the band played
+as chord colours, and when each slide began, which [`afterwards.py`](seeker_ears/afterwards.py) works out once the song is over.
+**No sound is kept, but the words of the slides are**, so do not publish the folder. The next time a song with the same words
+is opened, its three newest recordings tell when each slide is due, also in another key, and also for a slide that has
+not been sung yet that day. When the band plays something else, they are not believed. `remember: false` under `brain`
+turns it off.
+
+A library can be started from services that were already taken from their videos
+([golden](../golden/README.md)), at about a minute a song:
+
+```bash
+ears/.venv/bin/seeker-ears --library .seeker/songs --learn golden-data/*/*/
+```
 
 ## What it needs from the plan
 
@@ -76,6 +93,9 @@ Measured on 15 songs of three services of one church, with the plan matching wha
 
 So it is **not yet as good as a person**. Start with `engine.armed: false` and watch it first.
 
+- **With an earlier recording of the song, 91% of slides are in time instead of 71%** (eight songs of five services, each
+  followed with what Seeker itself had kept of the same song on another day). All eight got better. The settings were
+  made while looking at some of these songs.
 - It takes about a third of the time of a second of sound on an M4. Seeker says so when a computer does not keep up.
 - On the recordings, all nine changes from one song straight to another were made, none of them while a song was still
   being sung except for a last line repeated once. The first slide of the new song came 2 to 5 s after its first word, and in two

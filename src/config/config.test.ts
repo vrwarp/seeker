@@ -211,6 +211,11 @@ describe('listening on this computer', () => {
     expect(config.brain).toEqual({ kind: 'ears' });
   });
 
+  it('remembers songs unless told not to', () => {
+    const config = parseConfig({ brain: { kind: 'ears', remember: false } }, '/etc/seeker', {});
+    expect(config.brain).toEqual({ kind: 'ears', remember: false });
+  });
+
   it('takes paths from the configuration file, and a bare python from the PATH', () => {
     const paths = (python: string, model: string) =>
       parseConfig({ brain: { kind: 'ears', python, model } }, '/etc/seeker', {}).brain;

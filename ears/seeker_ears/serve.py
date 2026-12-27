@@ -18,11 +18,15 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
+from pathlib import Path
 from typing import BinaryIO, TextIO
 
 import numpy as np
 
+from .afterwards import Keeper, settle_later
+from .earlier import find as find_earlier
 from .follower import STEP_MS
+from .learn import learn
 from .session import Session, Song
 
 RATE = 16_000
@@ -53,8 +57,16 @@ class Sound:
 
 
 class Server:
-    def __init__(self, hear: Callable[[np.ndarray], np.ndarray], send: Callable[[dict], None]):
-        self._hear, self._send = hear, send
+    def __init__(
+        self,
+        hear: Callable[[np.ndarray], np.ndarray],
+        send: Callable[[dict], None],
+        library: Path | None = None,
+        settle: Callable[[Path], object] = settle_later,
+    ):
+        """`library`: the folder with what was heard of songs on other days."""
+        self._hear, self._send, self._library, self._settle = hear, send, library, settle
+        self._keeper: Keeper | None = None
         self._session: Session | None = None
         self._song = None
         self._sound = Sound()
@@ -65,6 +77,8 @@ class Server:
 
     def order(self, message: dict) -> None:
         kind = message.get("type")
+        if kind in ("start", "stop"):
+            self.keep()
         if kind == "start":
             song = Song(
                 {int(k): text for k, text in message["slides"].items()},
@@ -72,15 +86,26 @@ class Server:
                 {(int(a), int(b)): int(times) for a, b, times in message.get("breaks", [])},
                 message.get("next", []),
             )
+            if self._library:
+                song.earlier = find_earlier(self._library, list(song.texts.values()))
             self._session = Session(song, message.get("shown"))
+            if self._library:
+                self._keeper = Keeper(self._library, song.texts, song.order, self._session.chords)
             self._song, self._origin, self._next, self._sent = message.get("song"), None, STEP_MS, 0
-            self._send({"type": "started", "song": self._song})
+            self._send({"type": "started", "song": self._song, "earlier": len(song.earlier)})
         elif kind == "stop":
             self._session = None
         elif self._session and kind == "moved":
             self._session.moved(int(message["slide"]))
         elif self._session and kind == "screen":
             self._session.screen_is(int(message["slide"]))
+
+    def keep(self) -> None:
+        """The song is over: write down what was heard of it."""
+        keeper, self._keeper = self._keeper, None
+        saved = keeper.save() if keeper else None
+        if saved:
+            self._settle(saved)
 
     def sound(self, at: float, samples: np.ndarray) -> None:
         if self._session is None:
@@ -107,6 +132,8 @@ class Server:
         rows = self._hear(self._sound.window)
         fresh, self._sound.fresh = np.concatenate(self._sound.fresh), []
         step = self._session.hear(t, rows, fresh)
+        if self._keeper:
+            self._keeper.hear(t, rows)
         self._next += STEP_MS
         if self._next <= t:  # the seconds missed in a stall are not made up: the present is what counts
             self._next = t + STEP_MS
@@ -146,14 +173,14 @@ def read(stream: BinaryIO, take: Callable[[bytes, bytes], None]) -> None:
         take(kind, body)
 
 
-def serve(hear: Callable[[np.ndarray], np.ndarray], source: BinaryIO, out: TextIO) -> None:
+def serve(hear: Callable[[np.ndarray], np.ndarray], source: BinaryIO, out: TextIO, library: Path | None = None) -> None:
     """Until the input ends, which is how Seeker says goodbye, even when it crashes."""
 
     def send(message: dict) -> None:
         out.write(json.dumps(message) + "\n")
         out.flush()
 
-    server = Server(hear, send)
+    server = Server(hear, send, library)
     waiting: deque[tuple[bytes, bytes]] = deque()
     came = threading.Condition()
     over = False
@@ -175,7 +202,7 @@ def serve(hear: Callable[[np.ndarray], np.ndarray], source: BinaryIO, out: TextI
         with came:
             came.wait_for(lambda: waiting or over)
             if not waiting:
-                return
+                break
             batch = list(waiting)
             waiting.clear()
         for kind, body in batch:
@@ -194,6 +221,7 @@ def serve(hear: Callable[[np.ndarray], np.ndarray], source: BinaryIO, out: TextI
                 server.step(100.0 * len(batch))
             except Exception as error:
                 send({"type": "error", "message": f"{type(error).__name__}: {error}"})
+    server.keep()
 
 
 def main() -> None:
@@ -203,7 +231,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="seeker-ears", description=__doc__.split("\n")[0])
     parser.add_argument("--model", help="the folder with the model, when it is not in its usual place")
     parser.add_argument("--download", action="store_true", help="fetch the model (2.3 GB) if it is not here, then stop")
+    parser.add_argument("--library", type=Path, help="the folder to keep what was heard of songs in, for the next time")
+    parser.add_argument("--learn", type=Path, nargs="+", help="songs seeker-golden took from videos, for the library")
     args = parser.parse_args()
+    if args.learn and not args.library:
+        parser.error("--learn needs a --library to put them in")
     # What the libraries print must not land between the answers.
     out = os.fdopen(os.dup(1), "w")
     os.dup2(2, 1)
@@ -218,12 +250,17 @@ def main() -> None:
         return
     began = time.monotonic()
     listener = Listener(folder)
+    if args.learn:
+        for folder in args.learn:
+            learned = learn(folder, args.library, listener.hear)
+            print(f"{folder.name}: {'learned' if learned else 'nothing new to learn'}", file=sys.stderr, flush=True)
+        return
     out.write(
         json.dumps({"type": "ready", "device": listener.device, "loadMs": round(1000 * (time.monotonic() - began))})
         + "\n"
     )
     out.flush()
-    serve(listener.hear, sys.stdin.buffer, out)
+    serve(listener.hear, sys.stdin.buffer, out, args.library)
 
 
 if __name__ == "__main__":
