@@ -61,6 +61,21 @@ describe('itemFromDeck', () => {
     expect(item.arrangement).toBeUndefined();
   });
 
+  it('remembers where the empty slides of a song are, and leaves out those switched off', () => {
+    const slide = (index: number, text: string, enabled = true) => ({
+      index,
+      text,
+      label: 'Verse 1',
+      enabled,
+    });
+    const deck: Deck = {
+      ...songDeck,
+      slides: [slide(0, ''), slide(1, 'a'), slide(2, ' '), slide(3, '', false), slide(4, 'b')],
+    };
+    expect(itemFromDeck(deck)).toMatchObject({ empty: [0, 2], cues: [{ index: 1 }, { index: 4 }] });
+    expect(itemFromDeck(deck, { kind: 'other' }).empty).toBeUndefined();
+  });
+
   it('guesses a song from its section names and anything else as other', () => {
     expect(itemFromDeck(songDeck).kind).toBe('song');
     expect(itemFromDeck(sermonDeck).kind).toBe('other');

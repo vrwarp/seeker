@@ -48,7 +48,8 @@ class Session:
             self._copies.setdefault(first, []).append(k)
         order = [self._same[k] for k in self._deck_order]
         texts = {k: text for k, text in texts.items() if self._same[k] == k}
-        breaks = {(self._same.get(a, a), self._same.get(b, b)): times for (a, b), times in song.breaks.items()}
+        pairs = zip(self._deck_order, self._deck_order[1:])
+        breaks = {q: song.breaks[pair] for q, pair in enumerate(pairs) if pair in song.breaks}
         self._place = self._deck_order.index(shown) if shown in self._deck_order else 0
         self.screen = shown
         """The slide on screen, by its number in the deck, as far as is known here."""
@@ -63,6 +64,7 @@ class Session:
         self.tempo = Tempo()
         self._nothing_shown = shown is None
         self._blanks: list[Due] = []
+        self._singing_shown = False
 
     def _tell(self, slide: int) -> None:
         self.timekeeper.moved(slide)
@@ -74,8 +76,11 @@ class Session:
         self._blanks = []
         self.screen = slide
         same = self._same.get(slide)
-        self._nothing_shown = same is None
+        self._nothing_shown = False
         if same is None:
+            # An empty slide, or none. In the middle of a slide it is a break: what is still heard of that slide does
+            # not bring it back. Before a slide is sung, it is only a wait for it.
+            self._nothing_shown = not self._singing_shown
             return
         order = self._deck_order
         later = [q for q, k in enumerate(order) if k == slide and q >= self._place]
@@ -122,6 +127,7 @@ class Session:
         if report is None:
             return None
         now = report.now
+        self._singing_shown = report.sure > 0.7 and report.slide == self.in_song.shown
         measure = self.tempo.measure(now)
         wanted = self.timekeeper.decide(report, measure, heard)
         self._blanks += [due for due in wanted if due.slide is None]

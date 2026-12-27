@@ -75,6 +75,19 @@ describe('what the listener is told of a song', () => {
     expect(earsSong(song)).toMatchObject({ order: [0, 1, 2], breaks: [] });
     expect(earsSong({ ...song, arrangement: ['Bridge', 'Turnaround'] })).toMatchObject({ order: [0, 1, 2] });
   });
+
+  it('takes an empty slide between two sections for a break when nobody wrote an arrangement', () => {
+    const cues = [cue(1, 'V', 'one'), cue(2, 'V', 'two'), cue(5, 'C', 'three'), cue(7, 'C', 'three')];
+    expect(earsSong({ ...song, arrangement: undefined, cues, empty: [0, 3, 4, 6, 8] })).toMatchObject({
+      order: [1, 2, 5, 7],
+      breaks: [[2, 5, 1]],
+    });
+  });
+
+  it('keeps to the arrangement when there is one, whatever slides are empty', () => {
+    const cues = [cue(1, 'V', 'one'), cue(3, 'C', 'two')];
+    expect(earsSong({ ...song, arrangement: ['V', 'C'], cues, empty: [2] }).breaks).toEqual([]);
+  });
 });
 
 describe('listening on this computer', () => {

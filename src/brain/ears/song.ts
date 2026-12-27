@@ -17,8 +17,8 @@ const BREAK =
   /^(turn\s*around|instrumental|interlude|intro|re-?intro|solo|music(al)? (break|interlude)|break)\b/i;
 
 /**
- * Lay an item out for the listener. Without an arrangement, or with one that names no slide, the order is the deck's.
- * A break before the first slide or after the last needs nothing: no slide is waiting for it to end.
+ * Lay an item out for the listener. Without an arrangement, or with one that names no slide, the order is the deck's,
+ * and its empty slides are the breaks. A break before the first slide or after the last needs nothing: no slide is waiting for it to end.
  */
 export function earsSong(item: Item): EarsSong {
   const slides: Record<string, string> = {};
@@ -37,7 +37,20 @@ export function earsSong(item: Item): EarsSong {
     times = 0;
     order.push(...part.indices);
   }
-  return order.length > 0
-    ? { slides, order, breaks }
-    : { slides, order: item.cues.map((cue) => cue.index), breaks: [] };
+  return order.length > 0 ? { slides, order, breaks } : { slides, ...deckOrder(item) };
+}
+
+/**
+ * The deck as it stands. Singing stops at an empty slide between two different sections. Between two rounds of the same
+ * section the band goes straight on, and a blank would hide the first words.
+ */
+function deckOrder(item: Item): Pick<EarsSong, 'order' | 'breaks'> {
+  const breaks: EarsSong['breaks'] = [];
+  for (const [at, to] of item.cues.entries()) {
+    const from = item.cues[at - 1];
+    if (!from || (to.label !== '' && to.label === from.label)) continue;
+    const empty = (item.empty ?? []).some((index) => index > from.index && index < to.index);
+    if (empty) breaks.push([from.index, to.index, 1]);
+  }
+  return { order: item.cues.map((cue) => cue.index), breaks };
 }

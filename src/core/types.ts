@@ -55,6 +55,11 @@ export interface Item {
   cues: Cue[];
   /** Section labels in the expected order of performance. A plan, never a guarantee. */
   arrangement?: string[];
+  /**
+   * Slides of the deck with no words on them, by index. They are no cues: in a song they stand where the band plays
+   * alone.
+   */
+  empty?: number[];
   /** Guidance for the whole item, in plain words. */
   notes?: string;
   deck?: DeckRef;

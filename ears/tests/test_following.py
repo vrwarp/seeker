@@ -132,3 +132,21 @@ def test_tempo_finds_the_beat(beat):
         tempo.hear(sound[at : at + 16_000])
     assert tempo.measure(30_000) == pytest.approx(4 * beat, rel=0.02)
     assert tempo.measure(5000) is None
+
+
+def test_a_break_belongs_to_its_place_and_not_to_every_time_the_two_slides_meet():
+    # Verse and chorus twice; the band plays alone only the second time between them.
+    texts = {0: GRACE[0], 1: GRACE[1], 2: GRACE[0], 4: GRACE[1]}
+    parts = [(GRACE[0], 800), (GRACE[1], 800), (GRACE[0], 800), (GRACE[1], 8000)]
+    shown, _ = follow(Song(texts, [0, 1, 2, 4], {(2, 4): 1}), parts, measure=2000)
+    assert [slide for _, slide in shown] == [1, 2, None, 4]
+
+
+def test_an_empty_slide_put_up_by_a_person_during_a_slide_does_not_bring_its_words_back():
+    def during(session, t):
+        if t == 8000:
+            session.moved(9)
+
+    shown, _ = follow(Song(GRACE, [0, 1, 2, 3]), [(GRACE[0], 800), (GRACE[1], 800)], during=during)
+    assert [slide for _, slide in shown].count(1) == 1
+    assert [slide for _, slide in shown] == [1, 2]
