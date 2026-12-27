@@ -12,6 +12,7 @@ from .checks import InSong, Proof, Talk
 from .chords import Chords
 from .earlier import Earlier, Recording
 from .follower import STEP_MS, Follower, Report
+from .learned import Learned
 from .letters import Evidence, clean, longest_run, packed
 from .tempo import Tempo
 from .timekeeper import Due, Timekeeper
@@ -75,7 +76,8 @@ class Session:
         self.chords = Chords()
         self._earlier = Earlier(song.earlier, texts) if song.earlier else None
         when = self._earlier.when if self._earlier else None
-        self.timekeeper = Timekeeper(self.follower.chain, len(order), words, breaks, first, earlier=when)
+        learned = Learned(lambda: self.chords.rows)
+        self.timekeeper = Timekeeper(self.follower.chain, len(order), words, breaks, first, None, when, learned)
         self.proof = Proof(order, {k: len(text.replace(" ", "")) for k, text in texts.items()}, first)
         self.in_song = InSong(order, first)
         self.tempo = Tempo()

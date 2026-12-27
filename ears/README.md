@@ -49,6 +49,10 @@ is plainly the same and what it said of the last slides came true: with another 
 well as with no recording. `remember: false` under `brain`
 turns it off.
 
+Without such a recording, a small learned model (`learned.py`, 80 KB, numpy only) weighs every hint: the last words, the pace, whole
+measures, how long slides take in this song, and where the music sounds as it did earlier in the song. Below 40% sure it does not
+move a slide by itself.
+
 A library can be started from services that were already taken from their videos
 ([golden](../golden/README.md)), at about a minute a song:
 

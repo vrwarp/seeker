@@ -5,6 +5,9 @@ same slide led to the same next one before, so it will take as long again; the s
 next begins after the usual gap; its last words are near, at the pace of the singing. The last two are then put on a
 whole number of measures from where the slide began, because songs are built that way.
 
+When no earlier recording is sure, all of these are weighed together by a small learned model (`learned.py`), with where
+the music sounds as it did earlier in the song. When it is sure enough, it moves the slide by itself.
+
 A break marked in the plan (a turnaround, an instrumental) takes the words off the screen, and the next slide comes
 after so many measures.
 """
@@ -14,6 +17,7 @@ from dataclasses import dataclass, field
 from statistics import median
 
 from .follower import SLIDE_END, STEP_MS, Report
+from .learned import Heard, Learned
 
 AHEAD_MS = 600
 """How long before its first word a slide should be up."""
@@ -37,6 +41,8 @@ class Settings:
     proof: int = 9
     other: int = 15
     """Letters in a row that end a long break: for the slide after it, and for any other."""
+    sure: float = 0.4
+    """How likely in time a slide must be for the learned timing to show it by itself."""
     blank_after: int = 1700
     """How long the last words stay when a break begins."""
 
@@ -84,12 +90,15 @@ class Timekeeper:
         shown: int | None = None,
         settings: Settings | None = None,
         earlier: Callable[[float, int, float | None, int, int], float | None] | None = None,
+        learned: Learned | None = None,
     ):
         """`breaks`: after which places of the plan nobody sings, and for how many times four measures.
         `earlier`: asks an earlier recording of the song when a slide begins; see `earlier.py`."""
         self.s = settings or Settings()
         self.chain, self.planned, self.words, self.breaks = chain, planned, words, breaks or {}
         self._earlier = earlier
+        self._learned_timing = learned
+        self._sure = 0.0
         self.shown = chain[0] if shown is None else shown
         self._visits: list[Visit] = []
         self._count = 0
@@ -212,15 +221,10 @@ class Timekeeper:
             at = self._earlier(now, visit.number, self._began(visit), self.shown, to)
             if at is not None:
                 return at, "earlier"
-        again = [
-            at + ended - before[w]
-            for before, ended in self._pairs.get((self.shown, to), [])[-2:]
-            for w, at in words.items()
-            if w in before and w != SLIDE_END
-        ]
+        again = self._as_before(visit, to)
         if len(again) >= 2:
             return median(again), "again"
-        gap = median(self._gaps[-8:]) if len(self._gaps) >= 3 else self.s.gap
+        gap = self._gap
         if SLIDE_END in words:
             due, why = words[SLIDE_END] + gap, "end"
         elif furthest >= count - 3:
@@ -233,6 +237,52 @@ class Timekeeper:
             if whole is not None:
                 return whole, "measures"
         return due, why
+
+    def _weighed(
+        self, now: int, visit: Visit, to: int, measure: float | None, rule: float | None, why: str
+    ) -> tuple[float | None, str]:
+        """The rules' estimate and all other hints, weighed by the learned model."""
+        began = self._began(visit)
+        if began is None:
+            return rule, why
+        words = visit.words
+        furthest = max(w for w in words if w != SLIDE_END)
+        starts = [self._began(v) for v in self._visits if self._real(v)]
+        found = self._learned_timing.when(
+            Heard(
+                now=now,
+                began=began,
+                count=self.words.get(self.shown, 1),
+                furthest=furthest,
+                last=max(words.values()),
+                ended=words.get(SLIDE_END),
+                at_furthest=words[furthest],
+                gap=self._gap,
+                pace=self._pace,
+                measure=measure,
+                lengths=self._lengths,
+                again=self._as_before(visit, to),
+                rule=rule,
+                starts=sorted(at for at in starts if at is not None),
+            )
+        )
+        if found is None:
+            return None, ""
+        up, self._sure = found
+        return up + AHEAD_MS, "learned"
+
+    @property
+    def _gap(self) -> float:
+        return median(self._gaps[-8:]) if len(self._gaps) >= 3 else self.s.gap
+
+    def _as_before(self, visit: Visit, to: int) -> list[float]:
+        """When `to` begins if this time goes as the last two times went."""
+        return [
+            at + ended - before[w]
+            for before, ended in self._pairs.get((self.shown, to), [])[-2:]
+            for w, at in visit.words.items()
+            if w in before and w != SLIDE_END
+        ]
 
     def _whole_measures(self, now: int, began: float, due: float, measure: float) -> float | None:
         lengths = [m * measure for m in range(1, 13) if began + m * measure > now - 500]
@@ -279,6 +329,8 @@ class Timekeeper:
         if visit and self.chain[visit.place] == self.shown and visit.place + 1 < self.planned:
             to = self.chain[visit.place + 1]
             due, why = self._estimate(now, visit, to, measure)
+            if self._learned_timing and why != "earlier" and not self._times(visit, to):
+                due, why = self._weighed(now, visit, to, measure, due, why)
             if to == self.shown:
                 due = None
         after_break = why == "break"
@@ -315,6 +367,11 @@ class Timekeeper:
         if self._break:
             self._in_break(now, end, heard)
         elif due is not None and why == "earlier":
+            if self._led is not visit and due - AHEAD_MS < end:
+                self._show(max(now, due - AHEAD_MS), to, why)
+                self._waiting = None
+                self._led = visit
+        elif due is not None and why == "learned" and self._sure >= self.s.sure:
             if self._led is not visit and due - AHEAD_MS < end:
                 self._show(max(now, due - AHEAD_MS), to, why)
                 self._waiting = None
