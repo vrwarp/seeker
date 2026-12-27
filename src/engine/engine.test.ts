@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ScriptedBrain, type ScriptStep } from '../brain/scripted.ts';
 import { ManualClock } from '../core/clock.ts';
 import {
+  type Deck,
   AUDIO_FRAME_BYTES,
   type AudioFrame,
   type AudioSource,
@@ -13,6 +14,7 @@ import {
   type Plan,
   type SeekerEvent,
 } from '../core/types.ts';
+import { itemFromDeck } from '../plan/deck.ts';
 import { MemoryPresenter } from '../presenter/memory.ts';
 import { Engine, type EnginePolicy, eventsOf } from './engine.ts';
 
@@ -164,6 +166,8 @@ function rig(options: {
   presenter?: MemoryPresenter;
   createBrain?: (item: Item) => Brain;
   adoptDeck?: boolean;
+  /** Another way to make an item of a deck. */
+  adopt?: (deck: Deck) => Item | null;
   startItemId?: string;
   resuming?: boolean;
 }): Rig {
@@ -194,6 +198,7 @@ function rig(options: {
         brains.push(brain);
         return brain;
       }),
+    ...(options.adopt ? { adoptDeck: options.adopt } : {}),
     ...(options.adoptDeck
       ? {
           adoptDeck: (deck) => ({
@@ -1075,6 +1080,132 @@ describe('a brain that keeps the place itself', () => {
     await r.clock.advance(100);
     await settle();
     expect(decisions(r.events)).toEqual([]);
+  });
+});
+
+describe('the end of a song', () => {
+  class EndBrain extends ScriptedBrain {
+    readonly keepsPlace = true;
+    emit: (event: BrainEvent) => void = () => undefined;
+    override on(listener: (event: BrainEvent) => void): () => void {
+      this.emit = listener;
+      return super.on(listener);
+    }
+    says(text: string): void {
+      this.emit({ type: 'transcript', source: 'room', text, final: true, streamId: 's' });
+    }
+  }
+  type Slides = { text: string; label?: string }[];
+  const offering = {
+    id: 'offering',
+    title: 'Offering Slide (Animated) 2',
+    slides: [{ text: 'Offering' }, { text: 'Offering\nexample.org/give' }],
+  };
+  const nextSong = (slides: Slides) => ({ id: 'next', title: 'Next Song', slides });
+  const verses: Slides = [
+    { text: 'Holy, holy, holy', label: 'Verse 1' },
+    { text: 'Early in the morning', label: 'Chorus' },
+  ];
+
+  async function begin(
+    decks: { id: string; title: string; slides: Slides }[],
+    policy: Partial<EnginePolicy> = {},
+  ) {
+    const presenter = MemoryPresenter.fromItems([song]);
+    for (const deck of decks) presenter.addDeck(deck);
+    const brains: EndBrain[] = [];
+    const r = rig({
+      items: [song],
+      presenter,
+      policy,
+      createBrain: () => {
+        const brain = new EndBrain([]);
+        brains.push(brain);
+        return brain;
+      },
+      adopt: itemFromDeck,
+    });
+    await presenter.connect();
+    presenter.operatorGoTo(2);
+    await r.engine.start();
+    await r.play(100);
+    const over = async () => {
+      brains[0]!.emit({ type: 'over' });
+      brains[0]!.emit({ type: 'over' });
+      await settle();
+    };
+    const titles = () => r.engine.status().item?.title;
+    return { ...r, brains, over, titles };
+  }
+
+  it('opens the next song on its empty first slide, once', async () => {
+    const r = await begin([nextSong([{ text: '' }, ...verses])]);
+    await r.over();
+    expect(r.presenter.commands).toEqual([{ deckId: 'next', index: 0 }]);
+    expect(r.titles()).toBe('Next Song');
+    await r.reconcile();
+    await settle();
+    expect(r.titles()).toBe('Next Song');
+  });
+
+  it('waits behind the last song, with no words up, when the next has no empty slide', async () => {
+    const r = await begin([nextSong(verses)]);
+    await r.over();
+    expect(r.presenter.commands).toEqual([]);
+    expect(r.presenter.blanks).toBe(1);
+    await r.reconcile(); // the last song is still what is live: that is no reason to go back to it
+    await settle();
+    expect(r.titles()).toBe('Next Song');
+    r.brains[1]!.emit({ type: 'due', atMs: 0, index: 0, reason: 'heard', sure: 0.9 });
+    await r.clock.advance(100);
+    await settle();
+    expect(r.presenter.commands).toEqual([{ deckId: 'next', index: 0 }]);
+  });
+
+  it('opens something else only when it is named, and listens for the song after it', async () => {
+    const r = await begin([offering, nextSong([{ text: '' }, ...verses])]);
+    await r.over();
+    expect(r.presenter.commands).toEqual([]);
+    expect(r.presenter.blanks).toBe(1);
+    r.brains[0]!.says('now we are moving to a time of off');
+    await settle();
+    expect(r.presenter.commands).toEqual([]);
+    r.brains[0]!.says('ering this is a chance');
+    await settle();
+    expect(r.presenter.commands).toEqual([{ deckId: 'offering', index: 1 }]); // the finished slide of the two
+    await r.reconcile();
+    await settle();
+    expect(r.titles()).toBe('Next Song');
+    expect(r.presenter.commands).toHaveLength(1); // the offering stays up until the song is sung
+  });
+
+  it('leaves alone what has no name to hear, such as a trigger for the lights', async () => {
+    const r = await begin([
+      { id: 'lights', title: 'Light Trigger', slides: [{ text: '' }] },
+      nextSong(verses),
+    ]);
+    await r.over();
+    r.brains[0]!.says('the light of the world trigger next song');
+    await settle();
+    expect(r.presenter.commands).toEqual([]);
+    expect(r.titles()).toBe('Amazing Grace');
+  });
+
+  it('does nothing while it only watches, when switched off, or just after a person moved', async () => {
+    for (const policy of [{ armed: false }, { nextSong: false }]) {
+      const r = await begin([nextSong([{ text: '' }, ...verses])], policy);
+      await r.over();
+      expect(r.presenter.commands).toEqual([]);
+      await r.engine.stop();
+    }
+    const r = await begin([nextSong([{ text: '' }, ...verses])]);
+    r.presenter.operatorGoTo(1);
+    await r.reconcile();
+    await r.over();
+    expect(r.presenter.commands).toEqual([]);
+    await r.clock.advance(6000);
+    await r.over();
+    expect(r.presenter.commands).toEqual([{ deckId: 'next', index: 0 }]);
   });
 });
 

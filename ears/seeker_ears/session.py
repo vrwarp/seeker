@@ -1,4 +1,4 @@
-"""One song, from letter scores to slides: evidence, follower, timekeeper, and the two checks.
+"""One song, from letter scores to slides: evidence, follower, timekeeper, and the checks.
 
 A deck that repeats its chorus has the same words on several slides. In here they are one slide, known by the first of
 them; which of them to show is settled last, by the place in the order.
@@ -8,11 +8,17 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .checks import InSong, Proof
+from .checks import InSong, Proof, Talk
 from .follower import STEP_MS, Follower, Report
-from .letters import Evidence, clean
+from .letters import Evidence, clean, longest_run, packed
 from .tempo import Tempo
 from .timekeeper import Due, Timekeeper
+
+QUIET_MS = 4000
+"""How long after its last letter a song is over."""
+NEXT_MS = 8000
+NEXT_RUN = 14
+"""Letters in a row of the next song that count as hearing it. While a song is sung it never led by more than 8."""
 
 
 @dataclass
@@ -23,6 +29,8 @@ class Song:
     """The slides in the order planned, repeats included."""
     breaks: dict[tuple[int, int], int] = field(default_factory=dict)
     """Between a slide and the next planned one: how many times four measures nobody sings."""
+    next: list[str] = field(default_factory=list)
+    """The words of the song after this one, where it is known."""
 
 
 @dataclass
@@ -31,6 +39,8 @@ class Step:
     due: list[Due]
     """What to show from now on until the next step, in order. A `slide` of None takes the words off."""
     in_song: bool
+    over: bool
+    """The last slide of the plan was sung to its end, and nothing of the song came after it."""
     measure: float | None
 
 
@@ -65,6 +75,11 @@ class Session:
         self._nothing_shown = shown is None
         self._blanks: list[Due] = []
         self._singing_shown = False
+        self._next = packed("|".join(clean(text) for text in song.next)) if song.next else None
+        self.talk = Talk()
+        self._seen: set[int | None] = set()
+        """The slides that have been up."""
+        self._talked = False
 
     def _tell(self, slide: int) -> None:
         self.timekeeper.moved(slide)
@@ -129,7 +144,10 @@ class Session:
         now = report.now
         self._singing_shown = report.sure > 0.7 and report.slide == self.in_song.shown
         measure = self.tempo.measure(now)
-        wanted = self.timekeeper.decide(report, measure, heard)
+        self.talk.hear(t, self.evidence)
+        self.in_song.closed = self.talk.doubt >= 2
+        # Talk teaches nothing about the song, and moves nothing.
+        wanted = [] if self.talk.on else self.timekeeper.decide(report, measure, heard)
         self._blanks += [due for due in wanted if due.slide is None]
         wanted = [due for due in wanted if due.slide is not None]
         proven: list[Due] = []
@@ -144,19 +162,53 @@ class Session:
         shows += self.in_song.hear(now, run)
         for due in [d for d in proven if d.at > now]:
             shows += self.in_song.want(due)
-        if self._nothing_shown and not shows and self.in_song.open and report.sure > 0.7:
+        if self.talk.on and not self._nothing_shown:
+            self._nothing_shown = True
+            self._talked = True
+            self._blanks = [Due(now, None, "talk", after=self.in_song.shown)]
+        # With nothing up, most words being the song's is proof enough: rough singing seldom has nine letters right.
+        back = self.in_song.open or self.talk.singing
+        if self._nothing_shown and not shows and back and report.sure > 0.7:
             if report.slide == self.in_song.shown:
                 shows = [Due(now, report.slide, "heard")]
                 self._place -= 1  # not the next of its kind: this one
+            elif self._talked:  # they sing on from wherever they like
+                self._tell(report.slide)
+                shows = [Due(now, report.slide, "heard")]
         if shows:
-            self._nothing_shown = False
+            self._nothing_shown = self._talked = False
         due = self._with_blanks(now, shows)
         for each in due:
             if each.slide is not None:
                 each.slide = self.screen = self._in_deck(each.slide)
             else:
                 each.after = self.screen
-        return Step(report, due, self.in_song.open, measure)
+        return Step(report, due, self.in_song.open, self._over(now), measure)
+
+    def _over(self, now: int) -> bool:
+        """The song is over when the next one is heard, or when its last slide was sung to its end and then it is quiet
+        or somebody talks. A chorus that is taken once more begins sooner than that.
+
+        The place alone does not prove the end: a last chorus sounds like the first. Nearly every slide must have been
+        up too. Opening the next song in the middle of this one is far worse than opening it late."""
+        self._seen.add(self.in_song.shown)
+        last = self._same[self._deck_order[-1]]
+        if self._next is not None:
+            heard = "".join(letter for _, letter, _ in self.evidence.letters(now - NEXT_MS))
+            run = longest_run(heard, self.evidence.song)
+            other = longest_run(heard, self._next)
+            if other >= max(NEXT_RUN, run + 3):
+                return True
+        if self.in_song.shown != last or self.timekeeper.ended(last) is None:
+            return False
+        planned = {self._same[k] for k in self._deck_order}
+        if 8 * len(planned - self._seen) > len(planned):
+            return False
+        ahead = self._deck_order[self._place + 1 :]
+        if any(self._same[k] != last for k in self._deck_order[self._place :]):
+            return False
+        # A last slide planned twice in a row may be sung once, but it gets the time to come again.
+        return self.talk.on or self.evidence.quiet_since() < now - QUIET_MS * (2 if ahead else 1)
 
     def _with_blanks(self, now: int, shows: list[Due]) -> list[Due]:
         """Blanks wait for their time, and lapse when their slide has left the screen by then."""

@@ -84,6 +84,11 @@ describe('what the listener is told of a song', () => {
     });
   });
 
+  it('does not expect a slide called Blank to be sung, whatever small print is on it', () => {
+    const cues = [cue(1, 'V', 'one'), cue(2, 'C', 'two'), cue(3, 'Blank', 'made for Sunday')];
+    expect(earsSong({ ...song, arrangement: undefined, cues }).order).toEqual([1, 2]);
+  });
+
   it('keeps to the arrangement when there is one, whatever slides are empty', () => {
     const cues = [cue(1, 'V', 'one'), cue(3, 'C', 'two')];
     expect(earsSong({ ...song, arrangement: ['V', 'C'], cues, empty: [2] }).breaks).toEqual([]);
@@ -97,7 +102,9 @@ describe('listening on this computer', () => {
     expect(r.of('status').map((event) => event.status)).toEqual(['connecting', 'listening']);
     r.second();
     await vi.waitFor(() => expect(r.of('due')).toHaveLength(2));
-    expect(r.told()).toEqual([{ type: 'start', song: expect.any(Number), shown: 0, ...earsSong(song) }]);
+    expect(r.told()).toEqual([
+      { type: 'start', song: expect.any(Number), shown: 0, next: [], ...earsSong(song) },
+    ]);
     expect(r.of('place')).toEqual([{ type: 'place', index: 0, word: 3, sure: 0.9, inSong: true }]);
     expect(r.of('due')).toEqual([
       { type: 'due', index: 1, atMs: 1250, reason: 'on the measure', sure: 0.9 },

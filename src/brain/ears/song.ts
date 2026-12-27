@@ -18,7 +18,8 @@ const BREAK =
 
 /**
  * Lay an item out for the listener. Without an arrangement, or with one that names no slide, the order is the deck's,
- * and its empty slides are the breaks. A break before the first slide or after the last needs nothing: no slide is waiting for it to end.
+ * and its empty slides are the breaks. A break before the first slide or after the last needs
+ * nothing: no slide is waiting for it to end.
  */
 export function earsSong(item: Item): EarsSong {
   const slides: Record<string, string> = {};
@@ -45,12 +46,16 @@ export function earsSong(item: Item): EarsSong {
  * section the band goes straight on, and a blank would hide the first words.
  */
 function deckOrder(item: Item): Pick<EarsSong, 'order' | 'breaks'> {
+  // A slide called "Blank" is one, whatever small print is on it.
+  const blank = (cue: Item['cues'][number]) => /^blank$/i.test(cue.label.trim());
+  const sung = item.cues.filter((cue) => !blank(cue));
+  if (sung.length === 0) return { order: item.cues.map((cue) => cue.index), breaks: [] };
+  const empty = [...(item.empty ?? []), ...item.cues.filter(blank).map((cue) => cue.index)];
   const breaks: EarsSong['breaks'] = [];
-  for (const [at, to] of item.cues.entries()) {
-    const from = item.cues[at - 1];
+  for (const [at, to] of sung.entries()) {
+    const from = sung[at - 1];
     if (!from || (to.label !== '' && to.label === from.label)) continue;
-    const empty = (item.empty ?? []).some((index) => index > from.index && index < to.index);
-    if (empty) breaks.push([from.index, to.index, 1]);
+    if (empty.some((index) => index > from.index && index < to.index)) breaks.push([from.index, to.index, 1]);
   }
-  return { order: item.cues.map((cue) => cue.index), breaks };
+  return { order: sung.map((cue) => cue.index), breaks };
 }

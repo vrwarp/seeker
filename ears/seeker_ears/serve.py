@@ -1,7 +1,8 @@
 """Seeker's side door: sound and orders come in on standard input, what to show goes out on standard output.
 
 In, one after another: a byte for the kind, four for the length (little-endian), then so many bytes.
-  `J`: JSON. {"type": "start", "song": N, "slides": {"0": "words"}, "order": [0, 1], "breaks": [[1, 2, 1]], "shown": 0}
+  `J`: JSON. {"type": "start", "song": N, "slides": {"0": "words"}, "order": [0, 1], "breaks": [[1, 2, 1]], "shown": 0,
+        "next": ["words of the song after it"]}
        {"type": "moved", "slide": 3}: a person changed the slide. {"type": "screen", "slide": 3}: slide 3 is still up.
        {"type": "stop"}
   `A`: eight bytes, the time of its first sample on the sound's clock in ms (a double), then 16 kHz mono PCM16.
@@ -26,6 +27,8 @@ from .session import Session, Song
 
 RATE = 16_000
 WINDOW = 10 * RATE
+BEFORE_MS = 4000
+"""How much of what was heard just before a song was opened belongs to it: people do not wait for that to sing."""
 
 
 class Sound:
@@ -67,15 +70,10 @@ class Server:
                 {int(k): text for k, text in message["slides"].items()},
                 [int(k) for k in message["order"]],
                 {(int(a), int(b)): int(times) for a, b, times in message.get("breaks", [])},
+                message.get("next", []),
             )
             self._session = Session(song, message.get("shown"))
-            self._song, self._sound, self._origin, self._next, self._sent = (
-                message.get("song"),
-                Sound(),
-                None,
-                STEP_MS,
-                0,
-            )
+            self._song, self._origin, self._next, self._sent = message.get("song"), None, STEP_MS, 0
             self._send({"type": "started", "song": self._song})
         elif kind == "stop":
             self._session = None
@@ -88,7 +86,14 @@ class Server:
         if self._session is None:
             return
         if self._origin is None:
-            self._origin = at
+            before = self._sound.end
+            if before is not None and 0 <= at - before < 2000:
+                self._origin = at - BEFORE_MS
+                self._next = BEFORE_MS + STEP_MS
+                self._sent = BEFORE_MS
+                self._sound.fresh = []
+            else:
+                self._sound, self._origin = Sound(), at
         self._sound.add(at, samples)
 
     def step(self, waiting_ms: float = 0) -> None:
@@ -123,6 +128,7 @@ class Server:
                 "sure": report.sure,
                 "off": report.off,
                 "inSong": step.in_song,
+                "over": step.over,
                 "measure": None if step.measure is None else round(step.measure),
                 "due": [
                     {"at": self._origin + d.at, "slide": d.slide, "why": d.why, "after": d.after} for d in step.due

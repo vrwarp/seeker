@@ -33,6 +33,7 @@ describe('parseConfig', () => {
         trackerConfidence: 0.9,
         trackerMargin: 0.08,
         advanceAtSlideEnd: true,
+        nextSong: true,
         followPresenter: true,
         maxSessionMinutes: 180,
       },

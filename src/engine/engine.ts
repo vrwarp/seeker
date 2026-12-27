@@ -51,6 +51,7 @@ import {
   type BrainUsage,
   type Deck,
   type DeckRef,
+  type DeckSlide,
   type Decision,
   type DecisionReason,
   DeskInChargeError,
@@ -93,6 +94,11 @@ export interface EnginePolicy {
    * instead of waiting for the first words of the next. Words that go somewhere else still correct it.
    */
   advanceAtSlideEnd: boolean;
+  /**
+   * When an item has been sung to its end, open the next one the presenter has: a song at once, anything else once its
+   * name is spoken. Only while armed.
+   */
+  nextSong: boolean;
   /** Follow the presenter from deck to deck. Off: stay on the item given, whatever the presenter shows. */
   followPresenter: boolean;
   /** A hard stop. Sessions are billed by the minute and Duplex 1 is not meant to listen forever. */
@@ -110,6 +116,7 @@ export const DEFAULT_ENGINE_POLICY: EnginePolicy = {
   trackerConfidence: 0.9,
   trackerMargin: 0.08,
   advanceAtSlideEnd: true,
+  nextSong: true,
   followPresenter: true,
   maxSessionMs: 3 * 60 * 60_000,
   presenterTimeoutMs: 3000,
@@ -189,6 +196,8 @@ interface Following {
   chosenOver: DeckRef | null;
   /** The timekeeper's last request and when it was made, so that the next few words do not each repeat it. */
   trackerAsked: { move: string; at: number } | null;
+  /** What comes after this item, once it is over: null before that. `next` is opened when it is named aloud. */
+  over: { next: Deck | null; heard: string } | null;
 }
 
 /** How long the timekeeper keeps quiet about a slide it has just asked for, when Seeker is changing slides. */
@@ -513,6 +522,7 @@ export class Engine {
       numbering: 'unchecked',
       chosenOver: null,
       trackerAsked: null,
+      over: null,
     };
     following.unsubscribe = brain.on((event) => this.#onBrain(following, event));
     this.#following = following;
@@ -525,7 +535,14 @@ export class Engine {
       ...(resolved.deck ? { deck: resolved.deck } : {}),
     });
     try {
-      await brain.start({ plan: this.#plan, item: resolved, currentIndex: tracking.currentIndex, resuming });
+      const next = brain.keepsPlace && resolved.deck ? await this.#songAfter(resolved.deck) : null;
+      await brain.start({
+        plan: this.#plan,
+        item: resolved,
+        currentIndex: tracking.currentIndex,
+        resuming,
+        ...(next ? { next } : {}),
+      });
     } catch (error) {
       following.unsubscribe();
       this.#following = null;
@@ -595,6 +612,7 @@ export class Engine {
           streamId: event.streamId,
           ...(event.sung ? { sung: event.sung } : {}),
         });
+        if (event.source === 'room' && event.final) this.#listenForNext(following, event.text);
         if (event.source === 'room' && event.final && event.text.trim() !== '' && !following.brain.keepsPlace)
           this.#heard(following, event.text, event.sung);
         return;
@@ -620,6 +638,10 @@ export class Engine {
       }
       case 'due': {
         if (this.#policy.trackerAutofire) void this.#keepDue(following, event);
+        return;
+      }
+      case 'over': {
+        void this.#songOver(following);
         return;
       }
       case 'proposal': {
@@ -650,6 +672,103 @@ export class Engine {
         return;
       }
     }
+  }
+
+  /** Sung to its end: go on to the next song, or wait to hear what comes instead. */
+  async #songOver(following: Following): Promise<void> {
+    const presenter = this.#options.presenter;
+    if (!this.#policy.nextSong || !this.#armed || following.over || this.#switching) return;
+    if (!following.deck || !presenter.deckAfter) return;
+    // A person who has just moved knows better. It is said again in a second.
+    if (isYielding(following.tracking, following.policy, this.#clock.now())) return;
+    const over = { next: null as Deck | null, heard: '' };
+    following.over = over;
+    try {
+      const next = await presenter.deckAfter(following.deck);
+      if (following !== this.#following || !next) return;
+      if (this.#songOf(next)) {
+        await this.#open(following, next);
+        return;
+      }
+      over.next = next;
+      await this.blank('tracker');
+      const named =
+        nameWords(next).length > 0 ? ' It opens when it is named, or by hand.' : ' Open it by hand.';
+      this.log.emit({
+        type: 'note',
+        text: `"${following.item.title}" is over. Next is "${next.title}", which is no song.${named}`,
+      });
+    } catch (error) {
+      following.over = null;
+      this.log.emit({ type: 'error', where: 'next song', message: (error as Error).message });
+    }
+  }
+
+  /** After a song, before something that is no song: "now we move into a time of offering". */
+  #listenForNext(following: Following, text: string): void {
+    const over = following.over;
+    if (!over?.next || !this.#armed) return;
+    // The words come in pieces that may break anywhere.
+    over.heard = (over.heard + letters(text)).slice(-200);
+    const next = over.next;
+    if (!nameWords(next).some((word) => over.heard.includes(word))) return;
+    over.next = null;
+    void this.#open(following, next).catch((error: Error) =>
+      this.log.emit({ type: 'error', where: 'next song', message: error.message }),
+    );
+  }
+
+  async #songAfter(ref: DeckRef): Promise<Item | null> {
+    if (!this.#policy.nextSong) return null;
+    const deck = await this.#options.presenter.deckAfter?.(ref).catch(() => null);
+    return deck ? this.#songOf(deck) : null;
+  }
+
+  #songOf(deck: Deck): Item | null {
+    const item = this.#itemFor(deck);
+    return item?.kind === 'song' && this.#canBegin(item, deck) ? item : null;
+  }
+
+  /**
+   * Open what comes next. A song shows no words yet: its empty first slide, or none. Anything else shows its slide, and
+   * the song after it is listened for behind it: its first slide comes up when it is sung.
+   */
+  async #open(following: Following, next: Deck): Promise<void> {
+    await this.#queue.catch(() => undefined);
+    if (following !== this.#following || !this.#armed) return;
+    const show = async (deck: Deck, index: number) => {
+      await withTimeout(
+        this.#options.presenter.goTo(deck.ref, index),
+        this.#policy.presenterTimeoutMs,
+        'The presenter did not answer in time',
+      );
+      deck.currentIndex = index;
+    };
+    const slides = next.slides.filter((slide) => slide.enabled);
+    const first = slides[0];
+    let item = this.#songOf(next);
+    let deck = next;
+    let live: DeckRef | null = following.deck;
+    this.log.emit({ type: 'note', text: `"${following.item.title}" is over: opening "${next.title}"` });
+    try {
+      if (item) {
+        if (first && first.text.trim() === '') await show(next, first.index);
+        else await this.#blank('tracker', following);
+      } else if (first) {
+        await show(next, builtUp(slides).index);
+        live = next.ref;
+        const after = await this.#options.presenter.deckAfter?.(next.ref);
+        item = after ? this.#songOf(after) : null;
+        if (after && item) deck = after;
+      }
+    } catch (error) {
+      this.#presenterRefused(error as Error);
+      following.over = null; // tried again in a second
+      return;
+    }
+    if (!item || following !== this.#following) return;
+    await this.#switchTo(item, deck, 'the song is over');
+    if (this.#following && sameDeck(this.#following.deck, deck.ref)) this.#following.chosenOver = live;
   }
 
   /** Words heard in the room: the follower says where that puts us, and the timekeeper what to do about it. */
@@ -1218,4 +1337,20 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
       },
     );
   });
+}
+
+const letters = (text: string): string => text.toLowerCase().replace(/[^\p{L}]/gu, '');
+
+/** The words by which people announce a deck: long ones that are both in its name and on its slides. */
+function nameWords(deck: Deck): string[] {
+  const shown = deck.slides.map((slide) => letters(slide.text)).join(' ');
+  const words = deck.title.split(/[^\p{L}]+/u).map(letters);
+  return words.filter((word) => word.length >= 6 && shown.includes(word));
+}
+
+/** The last of a run of slides that each add to the one before: an animation, of which the end says everything. */
+function builtUp(slides: DeckSlide[]): DeckSlide {
+  let at = 0;
+  while (slides[at + 1] && letters(slides[at + 1]!.text).startsWith(letters(slides[at]!.text))) at += 1;
+  return slides[at]!;
 }

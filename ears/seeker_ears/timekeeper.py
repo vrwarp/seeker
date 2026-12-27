@@ -134,11 +134,12 @@ class Timekeeper:
                 continue
             visit.words.setdefault(word, at)
         self._visits = [v for v in self._visits if v.words or v is self._visits[-1]]
-        return [
-            v
-            for v in self._visits
-            if len([w for w in v.words if w != SLIDE_END]) >= min(3, self.words.get(self.chain[v.place], 3))
-        ]
+        return [v for v in self._visits if self._real(v)]
+
+    def _real(self, visit: Visit) -> bool:
+        """More than a stray letter in the silence."""
+        words = [w for w in visit.words if w != SLIDE_END]
+        return len(words) >= min(3, self.words.get(self.chain[visit.place], 3))
 
     @staticmethod
     def _starts_again(visit: Visit, word: int, at: int) -> bool:
@@ -181,6 +182,15 @@ class Timekeeper:
         if visit and visit.place in places:
             places = [visit.place]
         return max((self.breaks.get(q, 0) for q in places), default=0)
+
+    def ended(self, slide: int) -> float | None:
+        """When the last word of `slide` was sung, if it is the last thing sung."""
+        visit = next((v for v in reversed(self._visits) if self._real(v)), None)
+        if visit is None or self.chain[visit.place] != slide:
+            return None
+        count = self.words.get(slide, 1)
+        whole = SLIDE_END in visit.words or visit.furthest >= count - 2
+        return max(visit.words.values()) if whole else None
 
     # --- the estimate ---------------------------------------------------------------------------------------------
 

@@ -24,14 +24,19 @@ def clean(text: str) -> str:
 
 def longest_run(heard: str, text: np.ndarray) -> int:
     """The longest stretch of letters in `heard` that is also in `text`."""
+    return max(runs(heard, text), default=0)
+
+
+def runs(heard: str, text: np.ndarray) -> list[int]:
+    """For every letter of `heard`, how many letters up to and with it stand in `text` in a row."""
     row = np.zeros(len(text) + 1, np.int16)
-    best = 0
+    out = []
     for letter in heard:
         new = np.zeros_like(row)
         new[1:] = np.where(text == ord(letter), row[:-1] + 1, 0)
         row = new
-        best = max(best, int(row.max()))
-    return best
+        out.append(int(row.max()))
+    return out
 
 
 def packed(text: str) -> np.ndarray:
@@ -44,7 +49,7 @@ class Evidence:
     def __init__(self, texts: dict[int, str]):
         self.song = packed("|".join(texts.values()))
         self.slides = {slide: packed(text) for slide, text in texts.items()}
-        self._heard: deque[tuple[int, str]] = deque(maxlen=900)
+        self._heard: deque[tuple[int, str, float]] = deque(maxlen=900)
         self._previous = 0
         self._done = 0
 
@@ -55,17 +60,25 @@ class Evidence:
         new = upto - self._done
         if new > 0:
             end = len(rows) - hold
-            best = rows[max(0, end - new) : end].argmax(-1)
-            for i, symbol in enumerate(best, upto - len(best)):
+            rows = rows[max(0, end - new) : end]
+            for i, symbol in enumerate(rows.argmax(-1)):
                 if symbol != self._previous and SYMBOLS[symbol]:
-                    self._heard.append((i * FRAME_MS, SYMBOLS[symbol]))
+                    at = (upto - len(rows) + i) * FRAME_MS
+                    self._heard.append((at, SYMBOLS[symbol], float(np.exp(rows[i, symbol]))))
                 self._previous = symbol
             self._done = upto
         recent = list(self._heard)
-        song = "".join(c for at, c in recent if at > t - 12_000 and c != " ")
-        slide = "".join(c for at, c in recent[-300:] if at > t - 8000 and c != " ")
+        song = "".join(c for at, c, _ in recent if at > t - 12_000 and c != " ")
+        slide = "".join(c for at, c, _ in recent[-300:] if at > t - 8000 and c != " ")
         return longest_run(song, self.song), {k: longest_run(slide, text) for k, text in self.slides.items()}
+
+    def letters(self, since: int) -> list[tuple[int, str, float]]:
+        """The letters heard from `since` on: when, which, and how sure that is. Without the spaces."""
+        return [heard for heard in self._heard if heard[0] > since and heard[1] != " "]
+
+    def quiet_since(self) -> int:
+        return self._heard[-1][0] if self._heard else 0
 
     def text(self, since: int) -> str:
         """What was heard from `since` on, as it was heard."""
-        return "".join(c for at, c in self._heard if at >= since)
+        return "".join(c for at, c, _ in self._heard if at >= since)
