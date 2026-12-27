@@ -1,0 +1,29 @@
+[project]
+name = "seeker-ears"
+version = "0.1.0"
+description = "Listens to a song on this computer, keeps the place in its lyrics and says when each slide is due."
+requires-python = ">=3.11"
+dependencies = ["numpy>=2.0"]
+
+[project.optional-dependencies]
+# What the listening model needs. Following and timing are numpy alone, and are tested without it.
+model = ["torch>=2.6", "transformers==5.27.1", "safetensors>=0.4", "huggingface_hub>=0.30"]
+dev = ["pytest>=8", "ruff>=0.9"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E741", "B905"]
+
+[project.scripts]
+seeker-ears = "seeker_ears.serve:main"

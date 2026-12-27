@@ -172,6 +172,8 @@ interface Following {
   timekeeper: Timekeeper;
   /** Drops the switch that is planned for later; null when there is none. */
   planned: AbortController | null;
+  /** What a brain that keeps the place itself said is due, still waiting for its time. */
+  due: Set<AbortController>;
   tracking: TrackingState;
   policy: TriggerPolicy;
   indices: Set<number>;
@@ -319,6 +321,7 @@ export class Engine {
     if (this.#state === 'stopped' || this.#state === 'idle') return this.#totalUsage() ?? zeroUsage();
     this.#setState('stopping', reason);
     this.#cancelPlanned(this.#following);
+    this.#cancelDue(this.#following);
     this.#abort.abort();
     await this.#options.audio.stop().catch(() => undefined);
     await Promise.allSettled(this.#loops);
@@ -338,6 +341,10 @@ export class Engine {
     if (this.#armed) return;
     this.#armed = true;
     this.log.emit({ type: 'engine.armed', armed: true, by });
+    // Until now nothing that was asked for came up: from here on the brain has to go by the real screen.
+    const following = this.#following;
+    const showing = following?.tracking.currentIndex;
+    if (following && showing !== null && showing !== undefined) following.brain.screenIs?.(showing);
   }
 
   disarm(by = 'operator'): void {
@@ -360,7 +367,10 @@ export class Engine {
    */
   blank(source: ProposalSource = 'operator'): Promise<BlankResult> {
     const following = this.#following;
-    if (isHuman(source)) this.#cancelPlanned(following);
+    if (isHuman(source)) {
+      this.#cancelPlanned(following);
+      this.#cancelDue(following);
+    }
     const run = this.#queue.then(() => this.#blank(source, following));
     this.#queue = run.catch(() => undefined);
     return run;
@@ -487,6 +497,7 @@ export class Engine {
       follower,
       timekeeper,
       planned: null,
+      due: new Set(),
       tracking,
       policy,
       indices,
@@ -525,6 +536,7 @@ export class Engine {
     if (!following) return;
     this.#following = null;
     this.#cancelPlanned(following);
+    this.#cancelDue(following);
     const usage = await following.brain.stop().catch(() => null);
     following.unsubscribe();
     if (usage) this.#spent = addUsage(this.#spent, usage);
@@ -576,8 +588,31 @@ export class Engine {
           streamId: event.streamId,
           ...(event.sung ? { sung: event.sung } : {}),
         });
-        if (event.source === 'room' && event.final && event.text.trim() !== '')
+        if (event.source === 'room' && event.final && event.text.trim() !== '' && !following.brain.keepsPlace)
           this.#heard(following, event.text, event.sung);
+        return;
+      }
+      case 'place': {
+        const label = following.item.cues.find((cue) => cue.index === event.index)?.label ?? '';
+        this.log.emit({
+          type: 'tracker',
+          hypotheses: [
+            {
+              index: event.index,
+              label,
+              reason: `word ${event.word + 1}`,
+              evidence: round(event.sure),
+              prior: 1,
+              score: round(event.sure),
+            },
+          ],
+          nearBoundary: false,
+          ...(event.inSong ? {} : { offScript: true }),
+        });
+        return;
+      }
+      case 'due': {
+        if (this.#policy.trackerAutofire) void this.#keepDue(following, event);
         return;
       }
       case 'proposal': {
@@ -649,17 +684,50 @@ export class Engine {
   async #keepTime(following: Following, wanted: PlannedSwitch): Promise<void> {
     const plan = new AbortController();
     following.planned = plan;
-    const { signal } = plan;
+    if (!(await this.#timeCame(following, wanted.at, plan.signal))) return;
+    following.planned = null;
+    this.#switchNow(following, wanted);
+  }
+
+  /**
+   * A slide, or no words, that a brain which keeps the place itself says is due. Several may be waiting at once, and
+   * one that comes up does not drop the rest: the brain counted on it. A person who moves the slide drops them all.
+   */
+  async #keepDue(following: Following, due: Extract<BrainEvent, { type: 'due' }>): Promise<void> {
+    const at = (this.#soundOrigin ?? this.#clock.now()) + due.atMs;
+    const plan = new AbortController();
+    following.due.add(plan);
+    const came = await this.#timeCame(following, at, plan.signal);
+    following.due.delete(plan);
+    if (!came) return;
+    if (due.index === null) {
+      await this.blank('tracker');
+      return;
+    }
+    const decision = await this.#propose({
+      source: 'tracker',
+      index: due.index,
+      confidence: round(due.sure),
+      reason: due.reason,
+      label: following.item.cues.find((cue) => cue.index === due.index)?.label ?? '',
+    });
+    // While Seeker only watches, the brain goes on as if its slides came up: that is what is being watched.
+    if (decision.fired || decision.reason === 'disarmed' || following !== this.#following) return;
+    if (decision.currentIndex !== null) following.brain.screenIs?.(decision.currentIndex);
+  }
+
+  /** Wait until `at` and until the screen is settled. False when the plan was dropped in the meantime. */
+  async #timeCame(following: Following, at: number, signal: AbortSignal): Promise<boolean> {
     try {
-      await this.#clock.sleep(wanted.at - this.#clock.now(), signal);
+      await this.#clock.sleep(at - this.#clock.now(), signal);
     } catch {
-      return; // dropped
+      return false;
     }
     // The plan was made for the slide that was up at the time. A person may have moved on since, at the desk,
     // without the regular look at the screen having noticed: look now rather than take the screen from them.
     if (following.deck) {
       const observed = await this.#options.presenter.currentIndex(following.deck).catch(() => null);
-      if (signal.aborted) return;
+      if (signal.aborted) return false;
       this.#noticed(following, observed);
     }
     // And let whatever was asked for first be settled: a change of slide among it drops this plan.
@@ -667,14 +735,16 @@ export class Engine {
       settled = this.#queue;
       await settled;
     }
-    if (signal.aborted) return;
-    following.planned = null;
-    this.#switchNow(following, wanted);
+    return !signal.aborted;
   }
 
   #cancelPlanned(following: Following | null): void {
     following?.planned?.abort();
     if (following) following.planned = null;
+  }
+
+  #cancelDue(following: Following | null): void {
+    for (const plan of following?.due ?? []) plan.abort();
   }
 
   /** Ask the arbiter for the switch the timekeeper wants. */
@@ -700,6 +770,7 @@ export class Engine {
   /** The slide on screen changed: tell everyone who keeps a place, and drop what was planned for the old one. */
   #moved(following: Following, index: number, by: ProposalSource): void {
     this.#cancelPlanned(following);
+    if (isHuman(by)) this.#cancelDue(following);
     const now = this.#clock.now();
     following.follower.moved(index, by, now);
     following.timekeeper.moved?.(index, by, now);
@@ -721,7 +792,10 @@ export class Engine {
       at: this.log.now(),
     };
     // A person has asked for a slide: nothing planned before that may still come up, whatever becomes of it.
-    if (isHuman(request.source)) this.#cancelPlanned(following);
+    if (isHuman(request.source)) {
+      this.#cancelPlanned(following);
+      this.#cancelDue(following);
+    }
     const run = this.#queue.then(() => this.#decide(proposal, following));
     this.#queue = run.catch(() => undefined);
     return run;
@@ -982,6 +1056,7 @@ export class Engine {
     } else if (following.follower.shown !== seen.index) {
       this.#cancelPlanned(following);
       following.follower.moved(seen.index, null, this.#clock.now());
+      following.brain.screenIs?.(seen.index);
     }
   }
 

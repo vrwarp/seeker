@@ -91,6 +91,32 @@ jobs:
       - name: Test
         run: pytest -q
 
+  ears:
+    name: listener on this computer (python 3.12)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ears
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: ears/pyproject.toml
+
+      # Without the model: it needs a graphics chip, and the tests have a made-up singer.
+      - name: Install
+        run: pip install -e ".[dev]"
+
+      - name: Lint and format
+        run: ruff check . && ruff format --check .
+
+      - name: Test
+        run: pytest -q
+
   legacy-python:
     name: legacy python tests (py${{ matrix.python-version }})
     runs-on: ubuntu-latest

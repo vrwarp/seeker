@@ -7,6 +7,7 @@ import {
   type AudioSource,
   type Brain,
   type BrainContext,
+  type BrainEvent,
   DeskInChargeError,
   type Item,
   type Plan,
@@ -958,6 +959,122 @@ describe('the human operator', () => {
     expect((await r.engine.step(1)).currentIndex).toBe(5); // slide 4 is disabled
     expect(await r.engine.step(1)).toMatchObject({ fired: false, reason: 'out_of_range' }); // past the end
     expect((await r.engine.step(-1)).currentIndex).toBe(3);
+  });
+});
+
+describe('a brain that keeps the place itself', () => {
+  type Due = { atMs: number; index: number | null };
+  /** Says what is due when told to, and remembers what it was told. */
+  class PlaceBrain extends ScriptedBrain {
+    readonly keepsPlace = true;
+    readonly screens: number[] = [];
+    emit: (event: BrainEvent) => void = () => undefined;
+    override on(listener: (event: BrainEvent) => void): () => void {
+      this.emit = listener;
+      return super.on(listener);
+    }
+    screenIs(index: number): void {
+      this.screens.push(index);
+    }
+    due(...all: Due[]): void {
+      for (const due of all) this.emit({ type: 'due', reason: 'on the measure', sure: 0.98, ...due });
+    }
+  }
+
+  async function begin(policy: Partial<EnginePolicy> = {}) {
+    const brain = new PlaceBrain([]);
+    const r = rig({ createBrain: () => brain, policy });
+    await r.presenter.connect();
+    r.presenter.operatorGoTo(0);
+    await r.engine.start();
+    // The test's clock stands still while sound is fed: the sound's time 0 is 100 ms ago.
+    await r.play(100);
+    return { ...r, brain };
+  }
+  const shown = (r: { events: SeekerEvent[] }) =>
+    decisions(r.events)
+      .filter((decision) => decision.fired)
+      .map((decision) => decision.proposal.index);
+
+  it('shows its slides, and no words, when they are due on the clock of the sound', async () => {
+    const r = await begin();
+    r.brain.due({ atMs: 600, index: 1 }, { atMs: 900, index: null });
+    await r.clock.advance(400);
+    await settle();
+    expect(shown(r)).toEqual([]);
+    await r.clock.advance(200);
+    await settle();
+    expect(shown(r)).toEqual([1]);
+    expect(r.presenter.blanks).toBe(0);
+    await r.clock.advance(300);
+    await settle();
+    // The slide that came up in between did not drop the blank: both were planned together.
+    expect(r.presenter.blanks).toBe(1);
+    expect(r.engine.status()).toMatchObject({ currentIndex: 1, blanked: true });
+    expect(decisions(r.events)[0]!.proposal).toMatchObject({
+      source: 'tracker',
+      reason: 'on the measure',
+      label: 'Verse 1',
+    });
+    expect(r.brain.screens).toEqual([]);
+  });
+
+  it('is not joined by the lyric tracker, which would pull at the same screen', async () => {
+    const r = await begin();
+    r.brain.emit({
+      type: 'transcript',
+      source: 'room',
+      text: 'Through many dangers toils and snares I have already come',
+      final: true,
+      streamId: 's',
+    });
+    r.brain.emit({ type: 'place', index: 2, word: 4, sure: 0.91, inSong: false });
+    await settle();
+    expect(decisions(r.events)).toEqual([]);
+    expect(eventsOf(r.events, 'transcript')).toHaveLength(1);
+    expect(eventsOf(r.events, 'tracker')).toMatchObject([
+      { offScript: true, hypotheses: [{ index: 2, label: 'Chorus', reason: 'word 5', score: 0.91 }] },
+    ]);
+  });
+
+  it('gives way to a person: what was due is dropped, and the brain hears where they went', async () => {
+    const r = await begin();
+    r.brain.due({ atMs: 1500, index: 1 }, { atMs: 1800, index: null });
+    await r.engine.goTo(3);
+    await r.clock.advance(3000);
+    await settle();
+    expect(shown(r)).toEqual([3]);
+    expect(r.presenter.blanks).toBe(0);
+    expect(r.brain.positions.at(-1)).toEqual({ index: 3, cause: 'operator' });
+  });
+
+  it('tells the brain which slide is up when its own did not come up', async () => {
+    const r = await begin();
+    await r.engine.goTo(3);
+    r.brain.due({ atMs: 100, index: 1 }); // within the time a person is left alone
+    await r.clock.advance(100);
+    await settle();
+    expect(decisions(r.events).at(-1)).toMatchObject({ fired: false, reason: 'operator_override' });
+    expect(r.brain.screens).toEqual([3]);
+  });
+
+  it('lets the brain go on by itself while only watching, and puts it right when armed', async () => {
+    const r = await begin({ armed: false });
+    r.brain.due({ atMs: 100, index: 1 });
+    await r.clock.advance(100);
+    await settle();
+    expect(decisions(r.events).at(-1)).toMatchObject({ fired: false, reason: 'disarmed' });
+    expect(r.brain.screens).toEqual([]);
+    r.engine.arm();
+    expect(r.brain.screens).toEqual([0]);
+  });
+
+  it('changes nothing by itself when automatic slides are turned off', async () => {
+    const r = await begin({ trackerAutofire: false });
+    r.brain.due({ atMs: 100, index: 1 });
+    await r.clock.advance(100);
+    await settle();
+    expect(decisions(r.events)).toEqual([]);
   });
 });
 

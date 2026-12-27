@@ -3,7 +3,7 @@
 import { execFile } from 'node:child_process';
 import { access, constants, mkdir } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { buildPlan, buildPresenter } from '../app/build.ts';
+import { buildEars, buildPlan, buildPresenter } from '../app/build.ts';
 import { getModel } from '../brain/live/http.ts';
 import { probeLiveSocket } from '../brain/live/reach.ts';
 import type { Io } from '../cli.ts';
@@ -136,6 +136,20 @@ export async function doctorCommand(argv: readonly string[], io: Io): Promise<nu
     } catch (error) {
       fail('Live API WebSocket', (error as Error).message);
     }
+  } else if (config.brain.kind === 'ears') {
+    const ears = buildEars(config.brain);
+    try {
+      const { device, loadMs } = await ears.ready();
+      pass(
+        'listener',
+        `runs on this computer (${device}); the model loads in ${(loadMs / 1000).toFixed(1)} s`,
+      );
+      if (device === 'cpu')
+        io.out('  note  listener: without a graphics chip it is too slow to follow a song');
+    } catch (error) {
+      fail('listener', `${(error as Error).message}. See ears/README.md`);
+    }
+    ears.close();
   } else {
     pass('brain', 'scripted (no model)');
   }

@@ -68,6 +68,14 @@ const brain = z.discriminatedUnion('kind', [
     /** Another API host, for tests and proxies. */
     baseUrl: z.string().optional(),
   }),
+  /** Listens on this computer, without a key; see ears/README.md. */
+  z.strictObject({
+    kind: z.literal('ears'),
+    /** The Python that `ears/` is installed in. Default: its own, in ears/.venv. */
+    python: z.string().optional(),
+    /** The folder with the model, when it is not where `seeker-ears --download` puts it. */
+    model: z.string().optional(),
+  }),
   z.strictObject({
     kind: z.literal('scripted'),
     /** A YAML list of `{ atMs, propose }` and `{ atMs, say }` steps; see src/brain/scripted.ts. */
@@ -229,6 +237,12 @@ export function parseConfig(
   if (config.plan) config.plan = at(config.plan);
   if (config.audio.kind === 'file') config.audio.path = at(config.audio.path);
   if (config.brain.kind === 'scripted' && config.brain.script) config.brain.script = at(config.brain.script);
+  if (config.brain.kind === 'ears') {
+    // A bare `python3` is looked for on the PATH.
+    if (config.brain.python?.includes('/')) config.brain.python = at(config.brain.python);
+    if (config.brain.model && !config.brain.model.startsWith('~'))
+      config.brain.model = at(config.brain.model);
+  }
   config.data = at(config.data);
   const loopback = ['127.0.0.1', 'localhost', '::1'].includes(config.console.host);
   if (config.console.enabled && !loopback && config.console.token === '') {

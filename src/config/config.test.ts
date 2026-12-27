@@ -203,3 +203,20 @@ describe('the example files', () => {
     });
   });
 });
+
+describe('listening on this computer', () => {
+  it('needs no key and nothing else', () => {
+    const config = parseConfig({ brain: { kind: 'ears' } }, '/etc/seeker', {});
+    expect(config.brain).toEqual({ kind: 'ears' });
+  });
+
+  it('takes paths from the configuration file, and a bare python from the PATH', () => {
+    const paths = (python: string, model: string) =>
+      parseConfig({ brain: { kind: 'ears', python, model } }, '/etc/seeker', {}).brain;
+    expect(paths('venv/bin/python', 'model')).toMatchObject({
+      python: '/etc/seeker/venv/bin/python',
+      model: '/etc/seeker/model',
+    });
+    expect(paths('python3', '~/model')).toMatchObject({ python: 'python3', model: '~/model' });
+  });
+});

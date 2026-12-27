@@ -1,0 +1,63 @@
+import io
+import json
+import struct
+
+import numpy as np
+from singer import GRACE, sing, windows
+
+from seeker_ears.serve import Server, serve
+
+
+def packet(kind: bytes, body: bytes) -> bytes:
+    return kind + struct.pack("<I", len(body)) + body
+
+
+def start(**more) -> dict:
+    slides = {str(k): text for k, text in GRACE.items()}
+    return {"type": "start", "song": 1, "slides": slides, "order": [0, 1, 2, 3], "shown": 0, **more}
+
+
+def test_steps_once_a_second_on_the_sounds_own_clock():
+    scores = dict(windows(np.concatenate([sing([(GRACE[0], 800), (GRACE[1], 800)])[0], sing([("", 3000)])[0]])))
+    heard = iter(scores.values())
+    sent = []
+    server = Server(lambda sound: next(heard), sent.append)
+    server.order(start())
+    for i in range(10 * len(scores)):
+        server.sound(50_000 + 100 * i, np.zeros(1600, np.float32))  # the song begins 50 s into the service
+        server.step()
+    steps = [m for m in sent if m["type"] == "step"]
+    assert [m["at"] for m in steps] == [51_000 + 1000 * i for i in range(len(scores))]
+    due = [d for m in steps for d in m["due"]]
+    assert [d["slide"] for d in due] == [1, 2]  # the third is up before its first word, sung or not
+    assert 55_000 < due[0]["at"] < 57_000
+    assert "amazing grace" in "".join(m["heard"] + " " for m in steps)
+
+
+def test_a_hole_in_the_sound_is_silence_and_missed_seconds_are_not_made_up():
+    blank = sing([("", 4000)])[0]
+    sent = []
+    server = Server(lambda sound: blank, sent.append)
+    server.order(start())
+    server.sound(0, np.zeros(16_000, np.float32))
+    server.step()
+    server.sound(7000, np.zeros(1600, np.float32))
+    server.step()
+    server.step()
+    assert [m["at"] for m in sent if m["type"] == "step"] == [1000, 7100]
+
+
+def test_speaks_lines_survives_a_bad_order_and_ends_with_its_input():
+    blank = sing([("", 4000)])[0]
+    second = struct.pack("<d", 0) + bytes(32_000)
+    source = io.BytesIO(
+        packet(b"J", b"{nonsense")
+        + packet(b"J", json.dumps(start(slides={"0": ""})).encode())
+        + packet(b"J", json.dumps(start()).encode())
+        + packet(b"A", second)
+    )
+    out = io.StringIO()
+    serve(lambda sound: blank, source, out)
+    kinds = [json.loads(line)["type"] for line in out.getvalue().splitlines()]
+    assert kinds[:3] == ["error", "error", "started"]
+    assert "step" in kinds
