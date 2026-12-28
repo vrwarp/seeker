@@ -42,14 +42,45 @@ const GLUED_REPEAT = /^(.*[A-Za-z\d])[xX\u00d7](\d{1,2})$/;
  *   `B2a` "Bridge 2a", `T` "Tag", `I` "Intro", `O` "Outro", `E` "Ending", `Inst` "Instrumental", `TA`
  *   "Turnaround". `C1A` and `C1B` are both "Chorus 1", as the Python had it.
  * - A line made only of shorthand needs no commas: "V1 C V2 C B".
+ * - Bars the band plays alone are kept as written, one entry per time: "D/// | 2x" is "D///" twice. `writtenBars`
+ *   counts them.
  * - Anything else ("Sing a Little Louder") is kept as written.
  */
 export function parseArrangement(text: string): string[] {
   const entries: string[] = [];
   for (const line of text.replace(INVISIBLE, '').split(/\r\n|\r|\n/)) {
-    for (const piece of line.split(SEPARATOR)) entries.push(...expandPiece(piece));
+    let bars: string[] = [];
+    for (const piece of line.split(SEPARATOR)) {
+      // "D/// | - 2x": the repeat stands behind the bar line, and is of the bars before it.
+      const times = bars.length > 0 ? repeatCount(piece.replace(/^[\s-]+|\s+$/g, '')) : null;
+      if (times !== null) {
+        for (let i = 1; i < times; i += 1) entries.push(...bars);
+        bars = [];
+        continue;
+      }
+      const found = expandPiece(piece);
+      entries.push(...found);
+      bars =
+        found.length > 0 && found.every((entry) => writtenBars(entry) !== null) ? [...bars, ...found] : [];
+    }
   }
   return entries;
+}
+
+// "2 bars", "4 measures of G".
+const COUNTED_BARS = /(?:^|\s)(\d{1,2})\s*(?:bars?|measures?)\b/i;
+// A chord and its strokes, a stroke a beat: "D///" is four beats, the chord being the first, and so is "D ////".
+const CHORD_BEATS =
+  /(?:^|\s)[A-G][#b\u266f\u266d]?[\w#+]*(?:\/[A-G][#b\u266f\u266d]?)?(\s*)(\/{2,})(?=\s|$)/g;
+
+/** How many bars an entry says the band plays alone, when it says so: "D///" is one, "2 bars G" two. Else null. */
+export function writtenBars(entry: string): number | null {
+  const counted = COUNTED_BARS.exec(entry);
+  if (counted) return Number(counted[1]);
+  let beats = 0;
+  for (const [, space, strokes = ''] of entry.matchAll(CHORD_BEATS))
+    beats += strokes.length + (space ? 0 : 1);
+  return beats > 0 ? Math.max(1, Math.round(beats / 4)) : null;
 }
 
 function expandPiece(piece: string): string[] {
@@ -136,7 +167,7 @@ interface DeckLabel {
  *    "Chorus 1" is its "Chorus". With "Chorus 1" and "Chorus 2" in the deck, a bare "Chorus" is ambiguous and is
  *    not guessed.
  * 3. A part that is played, not sung, and has no slide (Intro, Instrumental, Interlude, Turnaround, Outro,
- *    Ending) is kept as written: it is a timing gap, and nothing to fix.
+ *    Ending), or bars written out ("D///"), is kept as written: it is a timing gap, and nothing to fix.
  * 4. Anything else is kept as written and listed in `unmatched`, once, for a person or a language model to fix.
  *
  * Running it again on its own result changes nothing and reports the same `unmatched`.
@@ -169,7 +200,7 @@ function resolveEntry(entry: string, labels: readonly DeckLabel[]): string | nul
   if (exact) return exact.label;
 
   const name = parseSectionName(entry, { abbreviations: true });
-  if (!name) return null;
+  if (!name) return writtenBars(entry) === null ? null : entry;
   const family = labels.filter((known) => known.name?.family === name.family);
   const same = family.find(
     (known) =>

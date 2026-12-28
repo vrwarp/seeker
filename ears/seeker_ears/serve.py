@@ -83,7 +83,7 @@ class Server:
             song = Song(
                 {int(k): text for k, text in message["slides"].items()},
                 [int(k) for k in message["order"]],
-                {(int(a), int(b)): int(times) for a, b, times in message.get("breaks", [])},
+                {(int(a), int(b)): float(times) for a, b, times in message.get("breaks", [])},
                 message.get("next", []),
                 sections=[int(at) for at in message.get("sections", [])],
             )

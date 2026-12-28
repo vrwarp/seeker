@@ -89,7 +89,9 @@ ears/.venv/bin/seeker-ears --library .seeker/songs --learn golden-data/*/*/
   equally well after every slide.
 - **The breaks.** Put `Turnaround`, `Instrumental`, `Interlude` or `Solo` in the arrangement where the band plays alone:
   `V1, C, Turnaround, V2, C, Instrumental x2, B`. The words come off the screen when the break begins, and the next slide
-  comes after four measures, or eight for `x2`. Without an arrangement, an empty slide between two different sections
+  comes after four measures, or eight for `x2`. Bars that are written out count as written: `D/// | 2x` or `2 bars` is two
+  measures. If the place in the song was in doubt, two measures without singing are taken for the break that follows the
+  slide last heard. Without an arrangement, an empty slide between two different sections
   of the deck is such a break, of four measures. One between two rounds of the same section is not. In the recordings
   looked at, singing stopped at all ten of the first kind and went on at both of the second. Without either, no break is
   blanked.

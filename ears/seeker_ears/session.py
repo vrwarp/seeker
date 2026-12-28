@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .checks import InSong, Plain, Proof, Talk
+from .checks import InSong, Plain, Proof, Rest, Talk
 from .chords import Chords
 from .earlier import Earlier, Recording
 from .follower import STEP_MS, Follower, Report
@@ -30,7 +30,7 @@ class Song:
     """The words of each slide, by its number in the deck."""
     order: list[int]
     """The slides in the order planned, repeats included."""
-    breaks: dict[tuple[int, int], int] = field(default_factory=dict)
+    breaks: dict[tuple[int, int], float] = field(default_factory=dict)
     """Between a slide and the next planned one: how many times four measures nobody sings."""
     next: list[str] = field(default_factory=list)
     """The words of the song after this one, where it is known."""
@@ -98,6 +98,7 @@ class Session:
         self.proof = Proof(order, {k: len(text.replace(" ", "")) for k, text in texts.items()}, first)
         self.in_song = InSong(order, first)
         self.plain = Plain(words, first)
+        self.rest = Rest(order, breaks)
         self.tempo = Tempo()
         self._nothing_shown = shown is None
         self._blanks: list[Due] = []
@@ -115,6 +116,7 @@ class Session:
 
     def moved(self, slide: int) -> None:
         """A person changed the slide: that is where the song is, or is about to be."""
+        self.rest.forget()
         self._blanks = []
         self.screen = slide
         same = self._same.get(slide)
@@ -198,7 +200,8 @@ class Session:
             self._talked = True
             self._blanks = [Due(now, None, "talk", after=self.in_song.shown)]
         # With nothing up, most words being the song's is proof enough: rough singing seldom has nine letters right.
-        back = self.in_song.open or self.talk.singing
+        # In a break the follower may grow sure of a slide by its place alone: that brings nothing back.
+        back = (self.in_song.open or self.talk.singing) and not self.rest.counting(self.evidence.quiet_since())
         if self._nothing_shown and not shows and back and report.sure > 0.7:
             if report.slide == self.in_song.shown:
                 shows = [Due(now, report.slide, "heard")]
@@ -217,7 +220,28 @@ class Session:
         plain = self.plain.hear(report, heard, self.in_song, self.talk)
         if plain is not None and not any(each.slide is not None for each in due):
             due = [self._show_plain(now, plain)]
+        self._find_break(report, measure, due)
         return Step(report, due, self.in_song.open, self._over(now), measure)
+
+    def _find_break(self, report: Report, measure: float | None, due: list[Due]) -> None:
+        """Adds to `due` what comes of a break that the plan has and nobody had found the place of."""
+        if any(each.slide is not None for each in due):
+            self.rest.forget()
+        held = self.talk.on or self.in_song.closed
+        quiet = self.evidence.quiet_since()
+        begins, after = self.rest.hear(report, quiet, self._place, measure, self.timekeeper, held)
+        if begins and not self._nothing_shown:
+            self._nothing_shown = True
+            due.append(Due(report.now, None, "break", after=self.screen))
+        if after is not None:
+            at, self._place = after
+            self.screen = self._deck_order[self._place]
+            slide = self._same[self.screen]
+            self.follower.moved(slide, self._place)
+            self._tell(slide)
+            self._blanks = []
+            self._nothing_shown = self._talked = False
+            due.append(Due(at, self.screen, "break"))
 
     def _show_plain(self, now: int, slide: int) -> Due:
         """The song is on `slide`, planned or not: everything goes on from there, and no blank is due any more."""

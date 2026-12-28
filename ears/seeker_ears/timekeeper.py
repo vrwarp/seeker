@@ -88,14 +88,14 @@ class Timekeeper:
         chain: list[int],
         planned: int,
         words: dict[int, int],
-        breaks: dict[int, int] | None = None,
+        breaks: dict[int, float] | None = None,
         shown: int | None = None,
         settings: Settings | None = None,
         earlier: Callable[[float, int, float | None, int, int], float | None] | None = None,
         learned: Learned | None = None,
         opening: Callable[[int, int, float], int | None] | None = None,
     ):
-        """`breaks`: after which places of the plan nobody sings, and for how many times four measures.
+        """`breaks`: after which places of the plan nobody sings, and for how many times four measures (a half: two).
         `earlier`: asks an earlier recording of the song when a slide begins; see `earlier.py`.
         `opening`: when the first word of a slide was really heard, between two moments; see `Evidence.opening`."""
         self.s = settings or Settings()
@@ -224,12 +224,23 @@ class Timekeeper:
                 min(1200, (t2 - t1) / (w2 - w1)) for (w1, t1), (w2, t2) in zip(sung, sung[1:]) if w2 - w1 <= 2
             ]
 
-    def _times(self, visit: Visit | None, to: int | None) -> int:
+    def _times(self, visit: Visit | None, to: int | None) -> float:
         """The break between the slide shown and `to`: at this place, or, when the place is not known, at any."""
         places = [q for q in range(self.planned - 1) if self.chain[q] == self.shown and self.chain[q + 1] == to]
         if visit and visit.place in places:
             places = [visit.place]
         return max((self.breaks.get(q, 0) for q in places), default=0)
+
+    @property
+    def place(self) -> int | None:
+        """Where in the chain the singing was heard last."""
+        return next((v.place for v in reversed(self._visits) if self._real(v)), None)
+
+    def resting_before(self, slide: int) -> bool:
+        """A break is counted already, and `slide` comes after it."""
+        if self._break:
+            return slide in (self._break.after, self._break.want)
+        return self._waiting is not None and self._waiting[0] == slide
 
     def ended(self, slide: int) -> float | None:
         """When the last word of `slide` was sung, if it is the last thing sung."""
@@ -249,7 +260,7 @@ class Timekeeper:
         times = self._times(visit, to)
         if times:
             if measure and furthest >= count - 3:
-                return self._last_word(visit, count) + self._break_length(times, measure), "break"
+                return self._last_word(visit, count) + self.break_length(times, measure), "break"
             return None, ""
         if self._earlier and to != self.shown:
             at = self._earlier(now, visit.number, self._began(visit), self.shown, to)
@@ -337,7 +348,7 @@ class Timekeeper:
         return visit.words[furthest] + (count - 1 - furthest) * self._pace
 
     @staticmethod
-    def _break_length(times: int, measure: float | None) -> float:
+    def break_length(times: float, measure: float | None) -> float:
         measure = measure or 3000
         return BREAK_MEASURES * times * (measure / 2 if measure > LONG_MEASURE_MS else measure)
 
@@ -378,7 +389,7 @@ class Timekeeper:
                 continue
             times = self._times(visit, slide)
             if times >= 2:
-                length = self._break_length(times, measure)
+                length = self.break_length(times, measure)
                 began = due - length if due is not None and after_break and to == slide else at - 1000
                 until = max(at, began + length - AHEAD_MS)
                 self._break = _LongBreak(self.shown, slide, at, until, slide)
@@ -391,7 +402,7 @@ class Timekeeper:
             if due is not None and slide == to:
                 self._waiting = (slide, at)
                 if after_break:
-                    self._blank(max(at, due - self._break_length(times, measure) + self.s.blank_after))
+                    self._blank(max(at, due - self.break_length(times, measure) + self.s.blank_after))
                 continue
             if slide in may_follow and here != slide:
                 self._waiting = (slide, at)
@@ -414,7 +425,7 @@ class Timekeeper:
         elif self._waiting and self._waiting[0] == to and due is not None:
             slide, asked = self._waiting
             if after_break and not any(abs(at - asked) < 8000 for at in self._blanks):
-                length = self._break_length(self._times(visit, to), measure)
+                length = self.break_length(self._times(visit, to), measure)
                 self._blank(max(now, due - length + self.s.blank_after))
             at = max(asked, due - AHEAD_MS)
             if not after_break:

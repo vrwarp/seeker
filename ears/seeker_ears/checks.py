@@ -3,9 +3,9 @@ is talking. And the other way round: a slide that is plainly sung comes up whate
 
 from collections import deque
 
-from .follower import SLIDE_END, Report
+from .follower import SLIDE_END, STEP_MS, Report
 from .letters import Evidence, runs
-from .timekeeper import Due
+from .timekeeper import AHEAD_MS, BREAK_MEASURES, Due, Timekeeper
 
 PROOF = 9
 """Letters in a row of a slide's own words, or of the song, that count as hearing it."""
@@ -164,6 +164,76 @@ class Plain:
         if self._steps < self.STEPS or heard.get(slide, 0) < self.RUN or not in_song.open or talk.doubt:
             return None
         return slide
+
+
+class Rest:
+    """Finds the place again when the singing stops. A chorus sung freely, or twice, can leave the follower at the wrong
+    one, and the break marked after the right one is then never counted. When nobody has sung for two measures and the
+    place is in doubt, a break after the slide last plainly heard is where the song is: the words come off, and the
+    slide after the break comes up when it is over.
+
+    A rest alone proves nothing: bands also rest where the plan does not say so."""
+
+    MEASURES = 2
+    """How long nobody sings before it is taken for the break."""
+    SURE, FIRST_WORD = 0.7, 1
+
+    def __init__(self, order: list[int], breaks: dict[int, float]):
+        self._order, self._breaks = order, breaks
+        self._sung: int | None = None
+        """The slide last plainly heard."""
+        self._done: set[int] = set()
+        self._since = 0
+        self._next: tuple[float, int] | None = None
+        """When the break is over, and the place of the slide after it."""
+
+    def forget(self) -> None:
+        self._next = None
+
+    def counting(self, quiet_since: int) -> bool:
+        """The words are off for a break found here, and nobody has sung since."""
+        return self._next is not None and quiet_since <= self._since
+
+    def _break_after(self, at: int | None, place: int) -> int | None:
+        """The place before the break, when the song may well be there. `at`: where in the plan the singing was
+        heard last."""
+        # A line sung freely may sound like another slide: then the slide on screen tells the place.
+        at = next((q for q in (at, place) if q is not None and self._order[q : q + 1] == [self._sung]), None)
+        if at is None:
+            return None
+        if at in self._breaks:  # the place is known, but the last words were not made out, and nobody began to count
+            return at if place <= at and at not in self._done else None
+        found = next((q for q in sorted(self._breaks) if q > at and self._order[q] == self._sung), None)
+        if found is None or found in self._done:
+            return None
+        lost = place not in (at, at + 1)
+        twice = all(k == self._sung for k in self._order[at:found])
+        return found if lost or twice else None
+
+    def hear(
+        self, report: Report, quiet_since: int, place: int, measure: float | None, timekeeper: Timekeeper, held: bool
+    ) -> tuple[bool, tuple[float, int] | None]:
+        """Whether the words come off now, and the slide to show with its place in the plan. `quiet_since`: when the
+        last letter was heard. `place`: the slide on screen, in the plan. `held`: somebody talks."""
+        if report.sure > self.SURE and report.word >= self.FIRST_WORD:
+            self._sung = report.slide
+        if self._next and (quiet_since > self._since or held):
+            self._next = None  # they sing on, or this is no break
+        begins = False
+        two = timekeeper.break_length(self.MEASURES / BREAK_MEASURES, measure)
+        if self._next is None and not held and quiet_since > 0 and report.now - quiet_since >= two:
+            at = self._break_after(timekeeper.place, place)
+            after = self._order[at + 1] if at is not None else timekeeper.shown
+            if after != timekeeper.shown and not timekeeper.resting_before(after):
+                self._done.add(at)
+                length = timekeeper.break_length(self._breaks[at], measure)
+                self._since, self._next = quiet_since, (quiet_since + length - AHEAD_MS, at + 1)
+                begins = True
+        if self._next and self._next[0] < report.now + STEP_MS:
+            until, at = self._next
+            self._next = None
+            return False, (max(float(report.now), until), at)
+        return begins, None
 
 
 class Talk:
