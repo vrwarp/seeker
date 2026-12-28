@@ -53,6 +53,10 @@ Without such a recording, a small learned model (`learned.py`, 80 KB, numpy only
 measures, how long slides take in this song, and where the music sounds as it did earlier in the song. Below 40% sure it does not
 move a slide by itself.
 
+A slide begins when a letter of its first word is heard, not when the follower expects it: in a rest the follower is on the next
+slide already, and every rest would look short. Nothing is timed from a slide of one or two words heard out of its planned place,
+because so few words are easily heard inside another slide.
+
 A library can be started from services that were already taken from their videos
 ([golden](../golden/README.md)), at about a minute a song:
 
