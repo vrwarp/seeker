@@ -49,6 +49,7 @@ class Evidence:
     def __init__(self, texts: dict[int, str]):
         self.song = packed("|".join(texts.values()))
         self.slides = {slide: packed(text) for slide, text in texts.items()}
+        self._openings = {slide: text.split()[0] for slide, text in texts.items()}
         self._heard: deque[tuple[int, str, float]] = deque(maxlen=900)
         self._previous = 0
         self._done = 0
@@ -75,6 +76,11 @@ class Evidence:
     def letters(self, since: int) -> list[tuple[int, str, float]]:
         """The letters heard from `since` on: when, which, and how sure that is. Without the spaces."""
         return [heard for heard in self._heard if heard[0] > since and heard[1] != " "]
+
+    def opening(self, slide: int, since: int, until: float) -> int | None:
+        """When a letter of the slide's first word was first heard, from `since` and before `until`."""
+        word = self._openings[slide]
+        return next((at for at, letter, _ in self.letters(since) if at < until and letter in word), None)
 
     def quiet_since(self) -> int:
         return self._heard[-1][0] if self._heard else 0

@@ -77,7 +77,9 @@ class Session:
         self._earlier = Earlier(song.earlier, texts) if song.earlier else None
         when = self._earlier.when if self._earlier else None
         learned = Learned(lambda: self.chords.rows)
-        self.timekeeper = Timekeeper(self.follower.chain, len(order), words, breaks, first, None, when, learned)
+        self.timekeeper = Timekeeper(
+            self.follower.chain, len(order), words, breaks, first, None, when, learned, self.evidence.opening
+        )
         self.proof = Proof(order, {k: len(text.replace(" ", "")) for k, text in texts.items()}, first)
         self.in_song = InSong(order, first)
         self.tempo = Tempo()

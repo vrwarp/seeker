@@ -22,6 +22,8 @@ from .learned import Heard, Learned
 AHEAD_MS = 600
 """How long before its first word a slide should be up."""
 BREAK_MEASURES = 4
+FIRST_WORD_MS = 4000
+"""How long a slide's first word is waited for, when no other was heard after it."""
 LONG_MEASURE_MS = 3700
 """A measure longer than this is two, for counting breaks."""
 
@@ -91,13 +93,17 @@ class Timekeeper:
         settings: Settings | None = None,
         earlier: Callable[[float, int, float | None, int, int], float | None] | None = None,
         learned: Learned | None = None,
+        opening: Callable[[int, int, float], int | None] | None = None,
     ):
         """`breaks`: after which places of the plan nobody sings, and for how many times four measures.
-        `earlier`: asks an earlier recording of the song when a slide begins; see `earlier.py`."""
+        `earlier`: asks an earlier recording of the song when a slide begins; see `earlier.py`.
+        `opening`: when the first word of a slide was really heard, between two moments; see `Evidence.opening`."""
         self.s = settings or Settings()
         self.chain, self.planned, self.words, self.breaks = chain, planned, words, breaks or {}
         self._earlier = earlier
         self._learned_timing = learned
+        self._opening = opening
+        self._openings: dict[tuple[int, int, float], int] = {}
         self._sure = 0.0
         self.shown = chain[0] if shown is None else shown
         self._visits: list[Visit] = []
@@ -126,7 +132,22 @@ class Timekeeper:
 
     def _began(self, visit: Visit) -> float | None:
         words = [w for w in visit.words if w != SLIDE_END]
-        return visit.words[min(words)] - min(words) * self._pace if words else None
+        if not words:
+            return None
+        if 0 in words and self._opening:
+            return self._first_heard(visit)
+        return visit.words[min(words)] - min(words) * self._pace
+
+    def _first_heard(self, visit: Visit) -> int:
+        """In a rest the follower is on the next slide's first word already, long before it is sung. The word begins
+        with the first of its letters that is heard. Without this, every rest would look short."""
+        thought = visit.words[0]
+        until = min((at for word, at in visit.words.items() if word), default=thought + FIRST_WORD_MS)
+        key = (visit.number, thought, until)
+        if key not in self._openings:  # letters are not kept for the whole song
+            heard = self._opening(self.chain[visit.place], thought - 100, until)
+            self._openings[key] = thought if heard is None else max(thought, heard)
+        return self._openings[key]
 
     def _note(self, report: Report) -> list[Visit]:
         """Write down when words began. What was noted for the same moments before is replaced: this is heard better."""
@@ -170,6 +191,14 @@ class Timekeeper:
             and not (word < 3 and v.furthest > word + 3)
         ]
         return found[-1] if found else None
+
+    def _doubtful(self, visits: list[Visit]) -> bool:
+        """The last slide is not the one planned after the slide before it, and few of its words were heard. A slide of
+        one or two words is easily heard inside another; nothing is timed from it."""
+        if len(visits) < 2:
+            return False
+        before, visit = visits[-2:]
+        return visit.place not in (before.place, before.place + 1) and len(visit.words.keys() - {SLIDE_END}) < 3
 
     def _learn(self, now: int, visits: list[Visit]) -> None:
         """Slides that are over teach how long they take."""
@@ -326,7 +355,8 @@ class Timekeeper:
         self._learn(now, visits)
         visit = visits[-1] if visits else None
         due, why, to = None, "", None
-        if visit and self.chain[visit.place] == self.shown and visit.place + 1 < self.planned:
+        on_it = visit and self.chain[visit.place] == self.shown and visit.place + 1 < self.planned
+        if on_it and not self._doubtful(visits):
             to = self.chain[visit.place + 1]
             due, why = self._estimate(now, visit, to, measure)
             if self._learned_timing and why != "earlier" and not self._times(visit, to):
