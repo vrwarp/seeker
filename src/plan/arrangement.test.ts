@@ -3,6 +3,16 @@ import type { Cue } from '../core/types.ts';
 import { defaultArrangement, parseArrangement, resolveArrangement, writtenBars } from './arrangement.ts';
 
 describe('parseArrangement', () => {
+  it('does not split an entry at a comma inside brackets', () => {
+    expect(parseArrangement('B 2x (soft, then build)')).toEqual(['Bridge', 'Bridge']);
+    expect(parseArrangement('V1 (keys, pads; no drums), C [x2, loud] > B')).toEqual([
+      'Verse 1',
+      'Chorus',
+      'Chorus',
+      'Bridge',
+    ]);
+  });
+
   it('reads a numbered list, one entry per line', () => {
     // The arrangement sheet the Python tests used, legacy/python/tests/arrangement_all_my_boast.txt.
     const sheet = [

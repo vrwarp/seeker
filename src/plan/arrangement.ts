@@ -50,7 +50,7 @@ export function parseArrangement(text: string): string[] {
   const entries: string[] = [];
   for (const line of text.replace(INVISIBLE, '').split(/\r\n|\r|\n/)) {
     let bars: string[] = [];
-    for (const piece of line.split(SEPARATOR)) {
+    for (const piece of withoutBrackets(line).split(SEPARATOR)) {
       // "D/// | - 2x": the repeat stands behind the bar line, and is of the bars before it.
       const times = bars.length > 0 ? repeatCount(piece.replace(/^[\s-]+|\s+$/g, '')) : null;
       if (times !== null) {
@@ -83,15 +83,20 @@ export function writtenBars(entry: string): number | null {
   return beats > 0 ? Math.max(1, Math.round(beats / 4)) : null;
 }
 
+/**
+ * A bracket holds a repeat ("(x2)") or a note for the band ("(soft, then build)"): keep the first, drop the second.
+ * This comes before the line is split, or a comma in a note would break the entry in two.
+ */
+function withoutBrackets(line: string): string {
+  return line.replace(BRACKETED, (_whole, inner: string) => {
+    const parts = inner.split(SEPARATOR).map((part) => part.trim());
+    return ` ${parts.find((part) => REPEAT_ONLY.test(part)) ?? ''} `;
+  });
+}
+
 function expandPiece(piece: string): string[] {
   const [beforeNote = ''] = piece.replace(NUMBERING, '').split(NOTE);
-  // A bracket holds a repeat ("(x2)") or a note for the band ("(a cappella)"): keep the first, drop the second.
-  const text = beforeNote
-    .replace(BRACKETED, (_whole, inner: string) =>
-      REPEAT_ONLY.test(inner.trim()) ? ` ${inner.trim()} ` : ' ',
-    )
-    .replace(/\s+/g, ' ')
-    .replace(/^[\s,:]+|[\s,:]+$/g, '');
+  const text = beforeNote.replace(/\s+/g, ' ').replace(/^[\s,:]+|[\s,:]+$/g, '');
   if (!text) return [];
 
   const words = text.split(' ');
