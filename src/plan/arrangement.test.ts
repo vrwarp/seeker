@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Cue } from '../core/types.ts';
-import { defaultArrangement, parseArrangement, resolveArrangement } from './arrangement.ts';
+import { defaultArrangement, parseArrangement, resolveArrangement, writtenBars } from './arrangement.ts';
 
 describe('parseArrangement', () => {
   it('reads a numbered list, one entry per line', () => {
@@ -135,6 +135,30 @@ describe('parseArrangement', () => {
       'Chorus',
       'Chorus',
     ]);
+  });
+
+  it('keeps bars that are written out, and repeats them when the mark stands behind the bar line', () => {
+    expect(parseArrangement('C\nD/// | - 2x\nV2')).toEqual(['Chorus', 'D///', 'D///', 'Verse 2']);
+    expect(parseArrangement('G/// | C/// | x2')).toEqual(['G///', 'C///', 'G///', 'C///']);
+    expect(parseArrangement('C | x2')).toEqual(['Chorus']);
+    expect(resolveArrangement(['D///', '2 bars G'], ['Verse 1']).unmatched).toEqual([]);
+  });
+
+  it('counts the bars an entry writes out', () => {
+    for (const [entry, bars] of [
+      ['D///', 1],
+      ['D ////', 1],
+      ['Intro: D ////', 1],
+      ['G/// C///', 2],
+      ['F#m7/// Bb///', 2],
+      ['D/F# ////', 1],
+      ['2 bars G', 2],
+      ['Instrumental 8 measures', 8],
+      ['Turnaround', null],
+      ['Chorus 2', null],
+      ['AC/DC', null],
+    ] as const)
+      expect(writtenBars(entry), entry).toBe(bars);
   });
 
   it('repeats an entry marked x2, however the mark is written', () => {

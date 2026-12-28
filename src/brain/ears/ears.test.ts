@@ -72,6 +72,15 @@ describe('what the listener is told of a song', () => {
     });
   });
 
+  it('counts bars that are written out as written, and a break that is only named as four', () => {
+    const breaks = (...between: string[]) =>
+      earsSong({ ...song, arrangement: ['Verse 1', ...between, 'Verse 2'] }).breaks;
+    expect(breaks('D///', 'D///')).toEqual([[1, 2, 0.5]]);
+    expect(breaks('Turnaround')).toEqual([[1, 2, 1]]);
+    expect(breaks('Interlude', '2 bars G')).toEqual([[1, 2, 1.5]]);
+    expect(breaks('Instrumental 8 bars')).toEqual([[1, 2, 2]]);
+  });
+
   it('is the deck itself without an arrangement, or with one that names none of its slides', () => {
     expect(earsSong(song)).toMatchObject({ order: [0, 1, 2], breaks: [] });
     expect(earsSong({ ...song, arrangement: ['Bridge', 'Turnaround'] })).toMatchObject({ order: [0, 1, 2] });

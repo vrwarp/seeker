@@ -2,13 +2,14 @@
 
 import { expandArrangement } from '../../core/tracker.ts';
 import type { Item } from '../../core/types.ts';
+import { writtenBars } from '../../plan/arrangement.ts';
 
 export interface EarsSong {
   /** The words of each slide, by its number in the deck. */
   slides: Record<string, string>;
   /** The slides in the order planned, repeats included. */
   order: number[];
-  /** Between a slide and the one planned next: how many times four measures nobody sings. */
+  /** Between a slide and the one planned next: how many times four measures nobody sings. A half is two measures. */
   breaks: [from: number, to: number, times: number][];
   /** Where in `order` each section begins: bands leave the plan at the end of one. Empty when the deck does not say. */
   sections: number[];
@@ -17,6 +18,9 @@ export interface EarsSong {
 /** Parts of a song with no words, as set lists name them. The words come off the screen for these. */
 const BREAK =
   /^(turn\s*around|instrumental|interlude|intro|re-?intro|solo|music(al)? (break|interlude)|break)\b/i;
+
+/** The measures of a break that says nothing of its length, as the listener has them too. */
+const BREAK_BARS = 4;
 
 /**
  * Lay an item out for the listener. Without an arrangement, or with one that names no slide, the order is the deck's,
@@ -33,7 +37,10 @@ export function earsSong(item: Item): EarsSong {
   for (const part of expandArrangement(item.cues, item.arrangement ?? null)) {
     const [first] = part.indices;
     if (first === undefined) {
-      if (BREAK.test(part.entry)) times += 1;
+      // Bars that are written out count as written. A break that is only named is taken for four.
+      const bars = writtenBars(part.entry);
+      if (bars !== null) times += bars / BREAK_BARS;
+      else if (BREAK.test(part.entry)) times += 1;
       continue;
     }
     const before = order.at(-1);
