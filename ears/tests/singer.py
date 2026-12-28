@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from seeker_ears.letters import BLANK, FRAME_MS, INDEX, clean
+from seeker_ears.letters import BLANK, FRAME_MS, INDEX, SPACE, clean
 
 GRACE = {
     0: "Amazing grace how sweet the sound that saved a wretch like me",
@@ -29,6 +29,16 @@ def sing(parts: list[tuple[str, int]]) -> tuple[np.ndarray, list[int]]:
     scores = np.full((len(rows), 32), -9.0)
     scores[np.arange(len(rows)), rows] = -0.05
     return scores, began
+
+
+def rough(text: str, pause: int, every: int = 6) -> np.ndarray:
+    """Sung, but every sixth letter is not made out: never nine letters in a row, but five."""
+    scores = sing([(text, pause)])[0]
+    letters = [i for i in np.flatnonzero(scores.argmax(1) != BLANK) if scores[i].argmax() != SPACE]
+    for i in letters[every - 1 :: every]:
+        scores[i] = -9.0
+        scores[i, BLANK] = -0.05
+    return scores
 
 
 def windows(scores: np.ndarray, step_ms: int = 1000):

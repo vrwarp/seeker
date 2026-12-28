@@ -1,4 +1,4 @@
-/** What the on-Mac listener has to know of a song before it starts: the words, the order, and the breaks. */
+/** What the on-Mac listener has to know of a song before it starts: the words, the order, its sections, and the breaks. */
 
 import { expandArrangement } from '../../core/tracker.ts';
 import type { Item } from '../../core/types.ts';
@@ -10,6 +10,8 @@ export interface EarsSong {
   order: number[];
   /** Between a slide and the one planned next: how many times four measures nobody sings. */
   breaks: [from: number, to: number, times: number][];
+  /** Where in `order` each section begins: bands leave the plan at the end of one. Empty when the deck does not say. */
+  sections: number[];
 }
 
 /** Parts of a song with no words, as set lists name them. The words come off the screen for these. */
@@ -26,6 +28,7 @@ export function earsSong(item: Item): EarsSong {
   for (const cue of item.cues) slides[cue.index] = cue.text;
   const order: number[] = [];
   const breaks: EarsSong['breaks'] = [];
+  const sections: number[] = [];
   let times = 0;
   for (const part of expandArrangement(item.cues, item.arrangement ?? null)) {
     const [first] = part.indices;
@@ -36,20 +39,21 @@ export function earsSong(item: Item): EarsSong {
     const before = order.at(-1);
     if (times > 0 && before !== undefined) breaks.push([before, first, times]);
     times = 0;
+    sections.push(order.length);
     order.push(...part.indices);
   }
-  return order.length > 0 ? { slides, order, breaks } : { slides, ...deckOrder(item) };
+  return order.length > 0 ? { slides, order, breaks, sections } : { slides, ...deckOrder(item) };
 }
 
 /**
  * The deck as it stands. Singing stops at an empty slide between two different sections. Between two rounds of the same
  * section the band goes straight on, and a blank would hide the first words.
  */
-function deckOrder(item: Item): Pick<EarsSong, 'order' | 'breaks'> {
+function deckOrder(item: Item): Pick<EarsSong, 'order' | 'breaks' | 'sections'> {
   // A slide called "Blank" is one, whatever small print is on it.
   const blank = (cue: Item['cues'][number]) => /^blank$/i.test(cue.label.trim());
   const sung = item.cues.filter((cue) => !blank(cue));
-  if (sung.length === 0) return { order: item.cues.map((cue) => cue.index), breaks: [] };
+  if (sung.length === 0) return { order: item.cues.map((cue) => cue.index), breaks: [], sections: [] };
   const empty = [...(item.empty ?? []), ...item.cues.filter(blank).map((cue) => cue.index)];
   const breaks: EarsSong['breaks'] = [];
   for (const [at, to] of sung.entries()) {
@@ -57,5 +61,21 @@ function deckOrder(item: Item): Pick<EarsSong, 'order' | 'breaks'> {
     if (!from || (to.label !== '' && to.label === from.label)) continue;
     if (empty.some((index) => index > from.index && index < to.index)) breaks.push([from.index, to.index, 1]);
   }
-  return { order: sung.map((cue) => cue.index), breaks };
+  return { order: sung.map((cue) => cue.index), breaks, sections: deckSections(sung) };
+}
+
+/**
+ * A section goes on as long as the label stays the same. When the words it began with come again, it is the next round
+ * of it. A deck with no labels, or one for everything, does not say where its sections are.
+ */
+function deckSections(cues: Item['cues']): number[] {
+  if (new Set(cues.map((cue) => cue.label)).size < 2) return [];
+  const starts: number[] = [];
+  let first: Item['cues'][number] | undefined;
+  for (const [at, cue] of cues.entries()) {
+    if (first && cue.label === first.label && cue.text !== first.text) continue;
+    first = cue;
+    starts.push(at);
+  }
+  return starts;
 }

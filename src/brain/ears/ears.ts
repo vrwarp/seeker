@@ -31,6 +31,7 @@ const REASONS: Record<string, string> = {
   break: 'break',
   heard: 'its words are sung',
   waited: 'the slide before is over',
+  plain: 'plainly being sung',
 };
 
 let songs = 0;

@@ -34,6 +34,14 @@ def test_steps_once_a_second_on_the_sounds_own_clock():
     assert "amazing grace" in "".join(m["heard"] + " " for m in steps)
 
 
+def test_the_sections_reach_the_follower_and_may_be_left_out():
+    server = Server(lambda sound: None, lambda message: None)
+    server.order(start(sections=[0, 2]))
+    assert server._session.follower._starts == [0, 2]
+    server.order(start())
+    assert server._session.follower._starts == []
+
+
 def test_a_hole_in_the_sound_is_silence_and_missed_seconds_are_not_made_up():
     blank = sing([("", 4000)])[0]
     sent = []

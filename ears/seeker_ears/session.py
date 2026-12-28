@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .checks import InSong, Proof, Talk
+from .checks import InSong, Plain, Proof, Talk
 from .chords import Chords
 from .earlier import Earlier, Recording
 from .follower import STEP_MS, Follower, Report
@@ -36,6 +36,8 @@ class Song:
     """The words of the song after this one, where it is known."""
     earlier: list[Recording] = field(default_factory=list)
     """The same song on other days."""
+    sections: list[int] = field(default_factory=list)
+    """Where in `order` each section begins. Empty: nobody knows."""
 
 
 @dataclass
@@ -47,6 +49,18 @@ class Step:
     over: bool
     """The last slide of the plan was sung to its end, and nothing of the song came after it."""
     measure: float | None
+
+
+def _starts(song: Song, sung: set[int]) -> list[int]:
+    """Where each section begins once the slides without words are left out of the order."""
+    starts, place, new = [], 0, False
+    for at, slide in enumerate(song.order):
+        new = new or at in song.sections
+        if slide in sung:
+            if new:
+                starts.append(place)
+            place, new = place + 1, False
+    return starts
 
 
 class Session:
@@ -62,6 +76,7 @@ class Session:
         for k, first in self._same.items():
             self._copies.setdefault(first, []).append(k)
         order = [self._same[k] for k in self._deck_order]
+        sections = _starts(song, set(texts))
         texts = {k: text for k, text in texts.items() if self._same[k] == k}
         pairs = zip(self._deck_order, self._deck_order[1:])
         breaks = {q: song.breaks[pair] for q, pair in enumerate(pairs) if pair in song.breaks}
@@ -70,7 +85,7 @@ class Session:
         """The slide on screen, by its number in the deck, as far as is known here."""
         shown = self._same.get(shown)
         self.evidence = Evidence(texts)
-        self.follower = Follower(texts, order, shown)
+        self.follower = Follower(texts, order, shown, sections=sections)
         first = self.follower.shown
         words = {k: len(text.split()) for k, text in texts.items()}
         self.chords = Chords()
@@ -82,6 +97,7 @@ class Session:
         )
         self.proof = Proof(order, {k: len(text.replace(" ", "")) for k, text in texts.items()}, first)
         self.in_song = InSong(order, first)
+        self.plain = Plain(words, first)
         self.tempo = Tempo()
         self._nothing_shown = shown is None
         self._blanks: list[Due] = []
@@ -198,7 +214,21 @@ class Session:
                 each.slide = self.screen = self._in_deck(each.slide)
             else:
                 each.after = self.screen
+        plain = self.plain.hear(report, heard, self.in_song, self.talk)
+        if plain is not None and not any(each.slide is not None for each in due):
+            due = [self._show_plain(now, plain)]
         return Step(report, due, self.in_song.open, self._over(now), measure)
+
+    def _show_plain(self, now: int, slide: int) -> Due:
+        """The song is on `slide`, planned or not: everything goes on from there, and no blank is due any more."""
+        self.timekeeper.plainly_on(slide)
+        self.follower.plainly_on(slide)
+        self.proof.moved(slide)
+        self.in_song.moved(slide)
+        self._blanks = []
+        self._nothing_shown = self._talked = False
+        self.screen = self._in_deck(slide)
+        return Due(now, self.screen, "plain")
 
     def _over(self, now: int) -> bool:
         """The song is over when the next one is heard, or when its last slide was sung to its end and then it is quiet

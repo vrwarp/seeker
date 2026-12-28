@@ -68,12 +68,26 @@ describe('what the listener is told of a song', () => {
         [1, 2, 1],
         [2, 0, 2],
       ],
+      sections: [0, 2, 3, 5],
     });
   });
 
   it('is the deck itself without an arrangement, or with one that names none of its slides', () => {
     expect(earsSong(song)).toMatchObject({ order: [0, 1, 2], breaks: [] });
     expect(earsSong({ ...song, arrangement: ['Bridge', 'Turnaround'] })).toMatchObject({ order: [0, 1, 2] });
+  });
+
+  it('says where the sections begin when only the deck does, each round of one by itself', () => {
+    const cues = [cue(1, 'V', 'one'), cue(2, 'V', 'two'), cue(3, 'C', 'three'), cue(4, 'C', 'four')];
+    const again = [cue(5, 'C', 'three'), cue(6, 'C', 'four'), cue(7, 'B', 'five'), cue(8, 'B', 'five')];
+    expect(earsSong({ ...song, cues: [...cues, ...again] }).sections).toEqual([0, 2, 4, 6, 7]);
+  });
+
+  it('knows no sections when the slides have no labels, or all the same one', () => {
+    for (const label of ['', 'Song']) {
+      const cues = [cue(0, label, 'one'), cue(1, label, 'two'), cue(2, label, 'one')];
+      expect(earsSong({ ...song, cues }).sections).toEqual([]);
+    }
   });
 
   it('takes an empty slide between two sections for a break when nobody wrote an arrangement', () => {

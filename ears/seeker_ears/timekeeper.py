@@ -124,6 +124,11 @@ class Timekeeper:
         self.shown = slide
         self._waiting = self._break = None
 
+    def plainly_on(self, slide: int) -> None:
+        """`slide` is being sung, whatever was planned. A visit that already led to its next slide may do so again."""
+        self.moved(slide)
+        self._led = None
+
     # --- what was sung when ---------------------------------------------------------------------------------------
 
     @property
