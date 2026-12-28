@@ -67,7 +67,7 @@ def test_a_break_twice_as_long_waits_twice_as_long():
     parts = [(GRACE[0], 800), (GRACE[1], 800), (GRACE[2], 8 * measure)]
     shown, began = follow(Song(GRACE, [0, 1, 2], {(1, 2): 2}), parts, measure=measure)
     assert [slide for _, slide in shown] == [1, None, 2]
-    assert -2500 < shown[2][0] - began[2] < 100
+    assert -2800 < shown[2][0] - began[2] < 100
 
 
 def test_a_repeat_spelled_out_in_the_deck_goes_to_the_copy_that_is_next():

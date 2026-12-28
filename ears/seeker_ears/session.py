@@ -160,6 +160,7 @@ class Session:
         measure = self.tempo.measure(now)
         self.talk.hear(t, self.evidence)
         self.in_song.closed = self.talk.doubt >= 2
+        self.in_song.follows(report)
         # Talk teaches nothing about the song, and moves nothing.
         wanted = [] if self.talk.on else self.timekeeper.decide(report, measure, heard)
         self._blanks += [due for due in wanted if due.slide is None]

@@ -19,7 +19,8 @@ MOMENTS = np.arange(-500, 9500, 100.0)
 SOUND_S = (4, 8, 16)
 """How much of the latest sound is looked for earlier in the song."""
 SPEEDS = (0.97, 0.985, 1.0, 1.015, 1.03)
-LATE_MS, EARLY_MS = 100, 1100
+LATE_MS, EARLY_MS = 400, 1400
+"""A slide up between these two before its first word is in time: half a second either side of `AHEAD_MS`."""
 EARLY_COSTS = 0.45
 """What a slide too early costs, against one too late."""
 SURE_ALONE = 0.5
