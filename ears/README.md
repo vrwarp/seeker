@@ -41,7 +41,7 @@ those after it.
 ## It remembers songs
 
 What the listener hears of a song is kept in `songs/` in Seeker's data folder, about 250 KB a song: what the band played
-as chord colours, and when each slide began, which [`afterwards.py`](seeker_ears/afterwards.py) works out once the song is over.
+as chord colours, the plan of the day, and when each slide began, which [`afterwards.py`](seeker_ears/afterwards.py) works out once the song is over.
 **No sound is kept, but the words of the slides are**, so do not publish the folder. The next time a song with the same words
 is opened, its three newest recordings tell when each slide is due, also in another key, and also for a slide that has
 not been sung yet that day. A recording is believed only when its sound
@@ -78,6 +78,39 @@ A library can be started from services that were already taken from their videos
 ```bash
 ears/.venv/bin/seeker-ears --library .seeker/songs --learn golden-data/*/*/
 ```
+
+## After the service: was it sung as planned?
+
+```bash
+pnpm seeker check
+```
+
+lists where the songs last heard were not sung as planned: a section sung more or fewer times, slides in another order, a slide
+left out, a part sung again. It changes no plan and no deck.
+
+```text
+Amazing Grace (Nov 8, 2026)
+  - Bridge: sung twice where the plan has it 4 times.
+    The same on Oct 25, 2026 and Nov 8, 2026. Suggested: plan it twice.
+  - Verse 1, time 2 of 2: a slide left out: "i once was lost but…".
+    Seen once. No change suggested.
+```
+
+A difference seen once may be what the band did that day. A change is suggested only when the same difference was there on at least
+two days, and on more than half of the days with a plan. Each recording is kept with the plan of its day for this. Songs kept by an
+older Seeker, or learned from videos, have none and are passed over. With `remember: false` nothing new is kept.
+
+**Its list has to be read with care.** On 33 songs of eight services, against what was sung by the answer key:
+
+|                                  | Real | False | Missed |
+| -------------------------------- | ---: | ----: | -----: |
+| 22 songs with sections           |   23 |     8 |     11 |
+| 11 songs without sections        |    7 |     9 |      5 |
+| Suggested, of 7 songs sung again |    2 |     0 |      0 |
+
+Two suggestions are too few to say how often one is wrong. The settings were made while looking at these songs. It is weakest where
+a slide is sung again and again, or has the words of another one in it. Two slides with nearly the same words count as the same,
+one slide heard in the place of one other counts as misheard, and the last slide sung again is not listed.
 
 ## What it needs from the plan
 

@@ -91,7 +91,10 @@ class Server:
                 song.earlier = find_earlier(self._library, list(song.texts.values()))
             self._session = Session(song, message.get("shown"))
             if self._library:
-                self._keeper = Keeper(self._library, song.texts, song.order, self._session.chords)
+                starts, names = message.get("sections", []), message.get("names", [])
+                sections = [(int(at), str(names[i]) if i < len(names) else "") for i, at in enumerate(starts)]
+                plan = {"title": str(message.get("title", "")), "sections": sections}
+                self._keeper = Keeper(self._library, song.texts, song.order, self._session.chords, plan)
             self._song, self._origin, self._next, self._sent = message.get("song"), None, STEP_MS, 0
             self._send({"type": "started", "song": self._song, "earlier": len(song.earlier)})
         elif kind == "stop":

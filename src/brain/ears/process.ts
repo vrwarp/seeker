@@ -40,7 +40,7 @@ export type EarsAnswer =
   | { type: 'gone'; message: string };
 
 export type EarsOrder =
-  | ({ type: 'start'; song: number; shown: number | null; next: string[] } & EarsSong)
+  | ({ type: 'start'; song: number; title: string; shown: number | null; next: string[] } & EarsSong)
   | { type: 'moved' | 'screen'; slide: number }
   | { type: 'stop' };
 

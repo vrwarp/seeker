@@ -13,6 +13,8 @@ export interface EarsSong {
   breaks: [from: number, to: number, times: number][];
   /** Where in `order` each section begins: bands leave the plan at the end of one. Empty when the deck does not say. */
   sections: number[];
+  /** What each of `sections` is called, for the check after the service. */
+  names: string[];
 }
 
 /** Parts of a song with no words, as set lists name them. The words come off the screen for these. */
@@ -33,6 +35,7 @@ export function earsSong(item: Item): EarsSong {
   const order: number[] = [];
   const breaks: EarsSong['breaks'] = [];
   const sections: number[] = [];
+  const names: string[] = [];
   let times = 0;
   for (const part of expandArrangement(item.cues, item.arrangement ?? null)) {
     const [first] = part.indices;
@@ -47,20 +50,22 @@ export function earsSong(item: Item): EarsSong {
     if (times > 0 && before !== undefined) breaks.push([before, first, times]);
     times = 0;
     sections.push(order.length);
+    names.push(part.entry);
     order.push(...part.indices);
   }
-  return order.length > 0 ? { slides, order, breaks, sections } : { slides, ...deckOrder(item) };
+  return order.length > 0 ? { slides, order, breaks, sections, names } : { slides, ...deckOrder(item) };
 }
 
 /**
  * The deck as it stands. Singing stops at an empty slide between two different sections. Between two rounds of the same
  * section the band goes straight on, and a blank would hide the first words.
  */
-function deckOrder(item: Item): Pick<EarsSong, 'order' | 'breaks' | 'sections'> {
+function deckOrder(item: Item): Pick<EarsSong, 'order' | 'breaks' | 'sections' | 'names'> {
   // A slide called "Blank" is one, whatever small print is on it.
   const blank = (cue: Item['cues'][number]) => /^blank$/i.test(cue.label.trim());
   const sung = item.cues.filter((cue) => !blank(cue));
-  if (sung.length === 0) return { order: item.cues.map((cue) => cue.index), breaks: [], sections: [] };
+  if (sung.length === 0)
+    return { order: item.cues.map((cue) => cue.index), breaks: [], sections: [], names: [] };
   const empty = [...(item.empty ?? []), ...item.cues.filter(blank).map((cue) => cue.index)];
   const breaks: EarsSong['breaks'] = [];
   for (const [at, to] of sung.entries()) {
@@ -68,7 +73,9 @@ function deckOrder(item: Item): Pick<EarsSong, 'order' | 'breaks' | 'sections'> 
     if (!from || (to.label !== '' && to.label === from.label)) continue;
     if (empty.some((index) => index > from.index && index < to.index)) breaks.push([from.index, to.index, 1]);
   }
-  return { order: sung.map((cue) => cue.index), breaks, sections: deckSections(sung) };
+  const sections = deckSections(sung);
+  const names = sections.map((at) => sung[at]?.label ?? '');
+  return { order: sung.map((cue) => cue.index), breaks, sections, names };
 }
 
 /**

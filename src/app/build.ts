@@ -49,15 +49,24 @@ export function buildAudio(
   return recordTo ? recordAudio(source, recordTo) : source;
 }
 
+/** The Python that `ears/` is installed in. */
+export function earsPython(config: Extract<BrainConfig, { kind: 'ears' }>): string {
+  return config.python ?? fileURLToPath(new URL('../../ears/.venv/bin/python', import.meta.url));
+}
+
+/** Where songs heard are kept for the next time. */
+export function songLibrary(data: string): string {
+  return join(data, 'songs');
+}
+
 /** The process that listens on this computer. */
 export function buildEars(
   config: Extract<BrainConfig, { kind: 'ears' }>,
   /** Where songs heard are kept for the next time. */
   library?: string,
 ): EarsProcess {
-  const own = fileURLToPath(new URL('../../ears/.venv/bin/python', import.meta.url));
   return new EarsProcess({
-    command: config.python ?? own,
+    command: earsPython(config),
     args: [
       '-m',
       'seeker_ears.serve',
@@ -165,7 +174,7 @@ export async function buildPieces(config: SeekerConfig): Promise<Pieces> {
   const presenter = buildPresenter(config.presenter, draft.plan);
   const createBrain = await buildBrainFactory(config.brain, {
     wire: config.journal.verbose,
-    library: join(config.data, 'songs'),
+    library: songLibrary(config.data),
   });
   return { draft, presenter, createBrain };
 }
