@@ -3,11 +3,14 @@ is talking."""
 
 from collections import deque
 
+from .follower import SLIDE_END, Report
 from .letters import Evidence, runs
 from .timekeeper import Due
 
 PROOF = 9
 """Letters in a row of a slide's own words, or of the song, that count as hearing it."""
+SURE, SURE_WORD = 0.9, 1
+"""How sure the follower must be of a slide, and from which word on, to need no nine letters in a row."""
 
 
 class Proof:
@@ -49,7 +52,10 @@ class Proof:
 
 class InSong:
     """Nothing changes while people talk: some of the song's words must have been heard in the last half minute, or,
-    once the last slide has been up, just now."""
+    once the last slide has been up, just now.
+
+    After a long instrumental nine letters in a row take a few seconds, and the slide would be late. When the follower
+    is very sure of the slide that is wanted, that is enough."""
 
     def __init__(self, order: list[int], shown: int):
         self._order = order
@@ -58,6 +64,8 @@ class InSong:
         self._open = self._lately = False
         self.closed = False
         """Somebody seems to be talking."""
+        self._plain: int | None = None
+        """The slide that is plainly being sung."""
         self._runs: deque[tuple[int, int]] = deque()
         self._why = ""
 
@@ -76,8 +84,14 @@ class InSong:
     def open(self) -> bool:
         return not self.closed and (self._open or (self._lately and self._place < len(self._order) - 1))
 
+    def follows(self, report: Report) -> None:
+        """Where the follower is in this step."""
+        plain = report.sure >= SURE and SURE_WORD <= report.word < SLIDE_END
+        self._plain = report.slide if plain else None
+
     def _try(self, at: float) -> list[Due]:
-        if self._want == self.shown or not self.open:
+        plain = self._want == self._plain and not self.closed
+        if self._want == self.shown or not (self.open or plain):
             return []
         self._find()
         self.shown = self._want

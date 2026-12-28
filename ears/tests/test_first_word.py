@@ -78,3 +78,14 @@ def test_a_tag_in_its_planned_place_is_followed_in_time():
 
 def test_nothing_is_timed_from_a_tag_heard_out_of_its_place():
     assert up_after_the_tag([0, 1, 2, 3, 1], tag_place=1, before=3) == ["waited"]
+
+
+# --- how long before the first word --------------------------------------------------------------------------------
+
+
+def test_a_slide_is_up_nine_tenths_of_a_second_before_its_first_word():
+    keeper = Timekeeper([0, 1], 2, WORDS, earlier=lambda *_: 7500.0)
+    shown = []
+    for now in range(4000, 8000, 1000):
+        shown += keeper.decide(Report(now, 0, 3, 0.9, 0.0, [], 0, sung(0, 3000)), None, {})
+    assert [(due.at, due.slide) for due in shown] == [(6600, 1)]

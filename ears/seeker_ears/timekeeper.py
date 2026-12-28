@@ -19,8 +19,8 @@ from statistics import median
 from .follower import SLIDE_END, STEP_MS, Report
 from .learned import Heard, Learned
 
-AHEAD_MS = 600
-"""How long before its first word a slide should be up."""
+AHEAD_MS = 900
+"""How long before its first word a slide should be up. 0.6 to 1.2 s is right, more is early, less than 0.1 is late."""
 BREAK_MEASURES = 4
 FIRST_WORD_MS = 4000
 """How long a slide's first word is waited for, when no other was heard after it."""

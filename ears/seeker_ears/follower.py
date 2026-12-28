@@ -49,6 +49,14 @@ class Settings:
     near: int = 3
     slack: int = 300
     lead: int = 950
+    clear: float = 0.7
+    """How sure a place must be to say that the song came to it from the front."""
+    reached: float = 0.9
+    reached_word: int = 2
+    reached_steps: int = 3
+    """A place is reached when the follower was this sure of it for so many steps in a row, at this word or later."""
+    far_back: int = 1
+    """This many places before the front, a slide may simply be sung again. Only from further back is it moved."""
 
 
 @dataclass
@@ -126,6 +134,10 @@ class Follower:
         self._pace = 600.0
         self._plan = None
         self._place = 0
+        self._front = 0
+        """The furthest planned place the song has reached."""
+        self._stayed = (0, 0)
+        """The place the follower is sure of, and for how many steps in a row."""
         self._lengths: dict[tuple[int, int], dict[int, int]] = {}
         self._visit: dict[int, int] = {}
         self._previous = None
@@ -137,11 +149,15 @@ class Follower:
     # --- what a person does ---------------------------------------------------------------------------------------
 
     def moved(self, slide: int, place: int | None = None) -> None:
-        """A person put a slide up: that is where the song is, or is about to be."""
+        """A person put a slide up: that is where the song is, or is about to be. What Seeker thought the song had
+        reached no longer counts, or it would undo the correction."""
         if slide not in self._places:
             return
         later = [c for c in self._places[slide] if c >= self._place]
         self._place = place if place is not None else (later or self._places[slide])[0]
+        if self._place < self.planned:  # a slide outside the plan says nothing about how far the song is
+            self._front = self._place
+        self._stayed = (self._place, 0)
         self.shown = slide
         self._plan = self._ahead_of = None
         self._heard = False
@@ -231,6 +247,62 @@ class Follower:
         self._on, self._gap, self._before, self._off = self._advance(*self._settled, part, upto - len(part))
         self._done = upto
 
+    # --- how far the song got -------------------------------------------------------------------------------------
+
+    def _likeliest(self) -> tuple[np.ndarray, np.ndarray, int, int]:
+        """How likely each letter is, how likely each place, and the likeliest place and word."""
+        mass = self._on + self._gap
+        by_place = np.bincount(self.place_of, mass, len(self.chain))
+        c = int(by_place.argmax())
+        a, b = self.first[c], self.last[c] + 1
+        return mass, by_place, c, int(np.bincount(self.word_at[a:b], mass[a:b]).argmax())
+
+    def _keep_to_front(self) -> None:
+        """A band may repeat a section that the plan has only once, early on. What it sings next is then heard as what
+        followed that section the first time, and the song would seem to go on from there. When it is also what the plan
+        has after the furthest place reached, it is that one.
+
+        A glance at a later slide that sounds alike is no progress: a place counts once the follower stayed on it."""
+        s = self.s
+        _, by_place, c, w = self._likeliest()
+        sure = by_place[c]
+        steps = self._stayed[1] if self._stayed[0] == c else 0
+        self._stayed = (c, steps + 1 if sure >= s.reached else 0)
+        if sure < s.clear or c >= self.planned:
+            return
+        after = self.next_place[self._front]
+        if w >= 1 and c < self._front - s.far_back and after >= 0 and self.chain[after] == self.chain[c]:
+            self._take_for(c, int(after))
+        elif w >= s.reached_word and c > self._front and self._stayed[1] >= s.reached_steps:
+            self._front = c
+
+    def _take_for(self, copy: int, place: int) -> None:
+        """All that was believed of `copy` is meant for `place`, which has the same words."""
+        self._on, self._gap, self._before, self._off = self._carried(
+            copy, place, self._on, self._gap, self._before, self._off
+        )
+        # The last seconds are gone over again from here: without this, the next step would be back at the copy.
+        self._settled = self._carried(copy, place, *self._settled)
+        self._trail = {at: (place if c == copy else c, w) for at, (c, w) in self._trail.items()}
+        if self._place != copy:
+            self._visit = {}  # those words are of yet another place
+        self._place = self._front = place
+
+    def _carried(self, copy: int, place: int, on, gap, before, off):
+        on, gap, before = on.copy(), gap.copy(), before.copy()
+        old = slice(self.first[copy], self.last[copy] + 1)
+        new = slice(self.first[place], self.last[place] + 1)
+        for belief in (on, gap):
+            belief[new] += belief[old]
+            belief[old] = 0
+        pairs = [(copy, place)]
+        if self.next_place[place] >= 0:
+            pairs.append((copy + 1, place + 1))  # the slide after it is waited for already
+        for a, b in pairs:
+            before[b] += before[a]
+            before[a] = 0
+        return on, gap, before, off
+
     # --- one step -------------------------------------------------------------------------------------------------
 
     def hear(self, t: int, rows: np.ndarray) -> Report | None:
@@ -252,6 +324,7 @@ class Follower:
         if upto <= self._done:
             return None
         self._listen(t, rows.astype(np.float64), upto)
+        self._keep_to_front()
         since = max(0, upto - 4000 // FRAME_MS)
         blank = (-1, -1)
         trail = [
@@ -262,13 +335,9 @@ class Follower:
         for old in [i for i in self._trail if i < since - 100]:
             del self._trail[old]
 
-        mass = self._on + self._gap
-        by_place = np.bincount(self.place_of, mass, len(self.chain))
-        c = int(by_place.argmax())
+        mass, by_place, c, w = self._likeliest()
         k = self.chain[c]
         sure = float(sum(by_place[q] for q in self._places[k]))
-        a, b = self.first[c], self.last[c] + 1
-        w = int(np.bincount(self.word_at[a:b], mass[a:b]).argmax())
         report = Report(now, k, w, round(sure, 2), round(float(self._off), 2), events, FRAME_MS * since, trail)
         self._decide(now, c, k, w, sure, mass, by_place, show)
         # What is planned for before the next step has to be said now.
