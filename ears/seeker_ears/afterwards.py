@@ -119,11 +119,17 @@ def was_sung(scores: np.ndarray, slides: list[str]) -> bool:
 class Keeper:
     """Writes down a song while it is sung."""
 
-    def __init__(self, folder: Path, texts: dict[int, str], order: list[int], chords: Chords):
+    def __init__(self, folder: Path, texts: dict[int, str], order: list[int], chords: Chords, plan: dict | None = None):
+        """`plan`: the title and the sections, as (where in `order`, name), when `order` is what somebody planned."""
         self._folder, self._chords = folder, chords
         slides = list(dict.fromkeys(text for text in map(clean, texts.values()) if text))
         self._slides = slides
         self._order = [slides.index(clean(texts[k])) for k in order if clean(texts.get(k, ""))]
+        self._plan = None
+        if plan is not None:
+            sung = [bool(clean(texts.get(k, ""))) for k in order]
+            sections = [(sum(sung[:at]), name) for at, name in plan.get("sections", [])]
+            self._plan = {"title": plan.get("title", ""), "order": self._order, "sections": sections}
         self._rows: list[np.ndarray] = []
         self._done = 0
         self._last: tuple[int, np.ndarray] | None = None
@@ -159,7 +165,7 @@ class Keeper:
                 file,
                 scores=np.concatenate(self._rows),
                 chords=self._chords.rows[: int(LONGEST_MS / HOP_MS)].astype(np.float16),
-                words=json.dumps({"slides": self._slides, "order": self._order}),
+                words=json.dumps({"slides": self._slides, "order": self._order, "plan": self._plan}),
             )
         return path
 
@@ -177,7 +183,10 @@ def settle(path: Path | None) -> Path | None:
         out = path.with_name(path.name.replace(".heard.npz", ".npz"))
         half = out.with_suffix(".half")
         with open(half, "wb") as file:
-            np.savez_compressed(file, chords=chords, starts=json.dumps(starts), slides=json.dumps(words["slides"]))
+            kept = {"starts": json.dumps(starts), "slides": json.dumps(words["slides"])}
+            if words.get("plan"):
+                kept["plan"] = json.dumps(words["plan"])  # for `check`
+            np.savez_compressed(file, chords=chords, **kept)
         half.replace(out)
     path.unlink()
     return out

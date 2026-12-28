@@ -69,6 +69,7 @@ describe('what the listener is told of a song', () => {
         [2, 0, 2],
       ],
       sections: [0, 2, 3, 5],
+      names: ['Verse 1', 'Verse 2', 'Verse 1', 'Verse 2'],
     });
   });
 
@@ -89,7 +90,10 @@ describe('what the listener is told of a song', () => {
   it('says where the sections begin when only the deck does, each round of one by itself', () => {
     const cues = [cue(1, 'V', 'one'), cue(2, 'V', 'two'), cue(3, 'C', 'three'), cue(4, 'C', 'four')];
     const again = [cue(5, 'C', 'three'), cue(6, 'C', 'four'), cue(7, 'B', 'five'), cue(8, 'B', 'five')];
-    expect(earsSong({ ...song, cues: [...cues, ...again] }).sections).toEqual([0, 2, 4, 6, 7]);
+    expect(earsSong({ ...song, cues: [...cues, ...again] })).toMatchObject({
+      sections: [0, 2, 4, 6, 7],
+      names: ['V', 'C', 'C', 'B', 'B'],
+    });
   });
 
   it('knows no sections when the slides have no labels, or all the same one', () => {
@@ -126,7 +130,14 @@ describe('listening on this computer', () => {
     r.second();
     await vi.waitFor(() => expect(r.of('due')).toHaveLength(2));
     expect(r.told()).toEqual([
-      { type: 'start', song: expect.any(Number), shown: 0, next: [], ...earsSong(song) },
+      {
+        type: 'start',
+        song: expect.any(Number),
+        title: 'Amazing Grace',
+        shown: 0,
+        next: [],
+        ...earsSong(song),
+      },
     ]);
     expect(r.of('place')).toEqual([{ type: 'place', index: 0, word: 3, sure: 0.9, inSong: true }]);
     expect(r.of('due')).toEqual([

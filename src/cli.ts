@@ -7,6 +7,7 @@
  *   seeker doctor [--config FILE]    check that every piece is reachable
  *   seeker devices                   list audio inputs
  *   seeker score JOURNAL             compare Seeker's proposals with what the operator did
+ *   seeker check [--config FILE]     after a service: where songs were not sung as planned
  *   seeker golden ...                measure the operators and Seeker on songs taken from videos
  */
 
@@ -24,6 +25,8 @@ Usage:
   seeker doctor [--config FILE]             Check the key, the presenter, the audio and ffmpeg.
   seeker devices                            List audio input devices.
   seeker score JOURNAL [--window MS]        Compare Seeker's proposals with what the operator did.
+  seeker check [--config FILE]              After a service: where songs were not sung as planned.
+                                            Changes nothing; needs brain.kind: ears.
   seeker golden list | mark | review | check | replay | score | compare
                                             Measure the operators and Seeker on songs taken from videos
                                             of services; see golden/README.md.
@@ -67,6 +70,8 @@ export async function main(argv: readonly string[], io: Io = consoleIo): Promise
         return await (await import('./commands/devices.ts')).devicesCommand(rest, io);
       case 'score':
         return await (await import('./commands/score.ts')).scoreCommand(rest, io);
+      case 'check':
+        return await (await import('./commands/check.ts')).checkCommand(rest, io);
       case 'golden':
         return await (await import('./commands/golden.ts')).goldenCommand(rest, io);
       case 'version':

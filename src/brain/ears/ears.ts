@@ -130,6 +130,7 @@ export class EarsBrain implements Brain {
     this.#process.order({
       type: 'start',
       song: this.#song,
+      title: this.#context.item.title,
       shown: this.#shown,
       next: (this.#context.next?.cues ?? []).map((cue) => cue.text),
       ...earsSong(this.#context.item),
