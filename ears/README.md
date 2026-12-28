@@ -27,14 +27,14 @@ brain:
 Once a second it takes the last ten seconds of sound and goes through these steps. Each is one file and knows nothing of
 those after it.
 
-| Step       | File                                         | What it does                                                                                                                                                                                                                                                                                      |
-| ---------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Listener   | [`listener.py`](seeker_ears/listener.py)     | How well does each 20 ms fit each letter? It guesses no words.                                                                                                                                                                                                                                    |
-| Follower   | [`follower.py`](seeker_ears/follower.py)     | Where in the lyrics are we? A belief over every letter of every slide, in the planned order, with room for leaving the plan and for not being in the song at all. It remembers how far the song got.                                                                                              |
-| Tempo      | [`tempo.py`](seeker_ears/tempo.py)           | How long is a measure now?                                                                                                                                                                                                                                                                        |
-| Earlier    | [`earlier.py`](seeker_ears/earlier.py)       | The same song on another day: when did the next slide begin after a moment that sounded like this one?                                                                                                                                                                                            |
-| Timekeeper | [`timekeeper.py`](seeker_ears/timekeeper.py) | When will the next slide's first word be sung? It should be up 0.9 s before.                                                                                                                                                                                                                      |
-| Checks     | [`checks.py`](seeker_ears/checks.py)         | A move nobody planned waits for nine letters in a row of that slide. Nothing moves while the song's words have not been heard for half a minute, unless the follower is very sure of the slide. While somebody prays or talks the words come off, and nothing moves until the song is sung again. |
+| Step       | File                                         | What it does                                                                                                                                                                                                                                                                                                                                  |
+| ---------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Listener   | [`listener.py`](seeker_ears/listener.py)     | How well does each 20 ms fit each letter? It guesses no words.                                                                                                                                                                                                                                                                                |
+| Follower   | [`follower.py`](seeker_ears/follower.py)     | Where in the lyrics are we? A belief over every letter of every slide, in the planned order, with room for leaving the plan, more of it at the end of a section, and for not being in the song at all. It remembers how far the song got.                                                                                                     |
+| Tempo      | [`tempo.py`](seeker_ears/tempo.py)           | How long is a measure now?                                                                                                                                                                                                                                                                                                                    |
+| Earlier    | [`earlier.py`](seeker_ears/earlier.py)       | The same song on another day: when did the next slide begin after a moment that sounded like this one?                                                                                                                                                                                                                                        |
+| Timekeeper | [`timekeeper.py`](seeker_ears/timekeeper.py) | When will the next slide's first word be sung? It should be up 0.9 s before.                                                                                                                                                                                                                                                                  |
+| Checks     | [`checks.py`](seeker_ears/checks.py)         | A move nobody planned waits for nine letters in a row of that slide, or until it is plainly heard for two steps. Nothing moves while the song's words have not been heard for half a minute, unless the follower is very sure of the slide. While somebody prays or talks the words come off, and nothing moves until the song is sung again. |
 
 `session.py` puts them together and `serve.py` is the conversation with Seeker.
 
@@ -65,6 +65,13 @@ time. If it is also what the plan has after the furthest place reached, Seeker t
 A place counts as reached once the follower was sure of it for three seconds; a glance at a slide that sounds alike does not count.
 When a person changes the slide, the song is where they put it.
 
+**When the band leaves the plan**, a slide that is plainly being sung comes up, whatever the plan, a marked break or the nine letters
+say. Plainly means: the follower is 80% sure of it for two seconds in a row, from its second word on and not only in its last two,
+five of its letters in a row were heard, and nobody seems to be talking. The slide that was just left is heard on for a moment, so it
+counts only when it was begun again or when at least four of its words are still to come. A band that leaves the plan mostly does so at the end of
+a section. Where Seeker knows the sections, it expects the plan to hold there 85 times in 100, inside a section 98 times, and it
+expects the same section again or another one's start sooner than any other slide.
+
 A library can be started from services that were already taken from their videos
 ([golden](../golden/README.md)), at about a minute a song:
 
@@ -77,6 +84,9 @@ ears/.venv/bin/seeker-ears --library .seeker/songs --learn golden-data/*/*/
 - **The order.** From the item's `arrangement`, or else the order of the deck. A deck that repeats its chorus as slides
   of its own, as presenters do for an arrangement, is a complete plan. Slides sung in an order nobody planned are found
   by their words, so they come up late.
+- **The sections.** Each entry of the arrangement is one. Without an arrangement, a section is a run of slides with the same label,
+  and begins again when its first words do. In a deck without labels, or with one label for everything, the plan is expected to hold
+  equally well after every slide.
 - **The breaks.** Put `Turnaround`, `Instrumental`, `Interlude` or `Solo` in the arrangement where the band plays alone:
   `V1, C, Turnaround, V2, C, Instrumental x2, B`. The words come off the screen when the break begins, and the next slide
   comes after four measures, or eight for `x2`. Without an arrangement, an empty slide between two different sections
@@ -119,6 +129,11 @@ So it is **not yet as good as a person**. Start with `engine.armed: false` and w
   given, 282 changes) and from 21% to 65% (14 other songs, 396 changes). Late slides went from 22 to 17 and from 24 to 18, slides
   more than 1.2 s early from 16 to 21 and from 38 to 47. The 14 songs are not an independent check of the furthest place: a flaw in
   it was found on them.
+- **Showing what is plainly heard, and expecting the band to leave the plan at the end of a section**, on replays of whole songs with
+  the plan as it was given. On the 33 songs it was made on (927 changes), wrong slides went from 31 to 33 and slides never shown from
+  25 to 17; late ones from 45 to 48. On 14 other songs (398 changes) wrong and never shown went from 14 and 11 to 13 and 10, which
+  is less than the tenth that was asked for beforehand, and late ones from 27 to 30. With a song left open during a
+  sermon, slides changed 50 times instead of 49.
 - It takes about a third of the time of a second of sound on an M4. Seeker says so when a computer does not keep up.
 - On the recordings, all nine changes from one song straight to another were made, none of them while a song was still
   being sung except for a last line repeated once. The first slide of the new song came 2 to 5 s after its first word, and in two

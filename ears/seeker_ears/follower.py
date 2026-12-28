@@ -39,9 +39,23 @@ class Settings:
     back: float = 0.01
     leak: float = 2e-6
     plan: float = 0.97
-    """How likely the plan is to hold at the end of a slide."""
+    """How likely the plan is to hold at the end of a slide, when nobody said where the sections are."""
+    plan_inside: float = 0.98
+    plan_section_end: float = 0.85
+    """The same where the sections are known: inside one, and at its end, where bands leave the plan far more often."""
     usual: float = 0.5
     """When it does not: how much goes to the slide that came next last time, or else the next in the deck."""
+    exit_any: float = 0.15
+    """The same where the sections are known, in parts: this much is shared by all places."""
+    exit_usual: float = 0.25
+    exit_usual_at_end: float = 0.15
+    """For the slide that came next last time: inside a section, and at its end."""
+    exit_again: float = 0.1
+    exit_again_at_end: float = 0.2
+    """For the same slide once more."""
+    exit_section_again: float = 0.2
+    exit_other_section: float = 0.3
+    """At a section's end: for its start, and for the starts of all others, the nearer the likelier."""
     tail: int = 14
     """This many letters from its end, a slide counts as nearly over."""
     next: float = 0.75
@@ -77,8 +91,15 @@ class Report:
 
 class Follower:
     def __init__(
-        self, texts: dict[int, str], order: list[int], shown: int | None = None, settings: Settings | None = None
+        self,
+        texts: dict[int, str],
+        order: list[int],
+        shown: int | None = None,
+        settings: Settings | None = None,
+        sections: list[int] | None = None,
     ):
+        """`sections`: where in `order` each section begins, if that is known. The slides of `order` all have words
+        then."""
         self.s = settings or Settings()
         chain = order + [k for k in texts if k not in order]
         self.chain = [k for k in chain if texts[k]]
@@ -126,6 +147,12 @@ class Follower:
 
         self.shown = self.chain[0] if shown is None else shown
         self._followed_by: dict[int, int] = {}
+        self._starts = sorted({0, *(q for q in sections if 0 <= q < self.planned)}) if sections else []
+        self._holds = np.full(places, self.s.plan)
+        """How likely the plan is to hold at the end of each place."""
+        if self._starts:
+            self._holds[:] = self.s.plan_inside
+            self._holds[[q - 1 for q in [*self._starts[1:], self.planned]]] = self.s.plan_section_end
         self._last_slide = None
         self._usual = self._spread_all()
         self._heard = False
@@ -166,6 +193,13 @@ class Follower:
         if self._settled:
             self._settled = self._pulled(*self._settled)
 
+    def plainly_on(self, slide: int) -> None:
+        """`slide` is being sung and was put up for that: what was planned no longer counts. The belief is there
+        already."""
+        self.shown = slide
+        self._plan = self._ahead_of = None
+        self._heard = True
+
     def _pulled(self, on, gap, before, off):
         before = before * 0.5
         before[self._place] += 0.5
@@ -178,6 +212,8 @@ class Follower:
 
     def _spread(self, c: int) -> np.ndarray:
         """Where the song goes from place `c` when it leaves the plan."""
+        if self._starts:
+            return self._spread_by_section(c)
         share = np.full(len(self.chain), 1.0 / len(self.chain))
         to = self._followed_by.get(self.chain[c])
         if to is None:
@@ -187,6 +223,29 @@ class Follower:
             share *= 1 - self.s.usual
             share[next((q for q in places if q > c), places[0])] += self.s.usual
         return share
+
+    def _spread_by_section(self, c: int) -> np.ndarray:
+        """The same where the sections are known: a section is taken once more, or another one comes."""
+        s = self.s
+        share = np.full(len(self.chain), s.exit_any / len(self.chain))
+        section = next((i for i, q in reversed(list(enumerate(self._starts))) if q <= c), 0)
+        at_end = c < self.planned and c + 1 in (*self._starts, self.planned)
+        to = self._followed_by.get(self.chain[c])
+        if to is None:
+            to = next((k for k in self._deck if k > self.chain[c]), None)
+        if to in self._places:
+            places = self._places[to]
+            share[next((q for q in places if q > c), places[-1])] += s.exit_usual_at_end if at_end else s.exit_usual
+        if at_end:
+            share[c] += s.exit_again_at_end
+            share[self._starts[section]] += s.exit_section_again
+            others = [i for i, q in enumerate(self._starts) if i != section and q != c + 1]
+            near = np.array([1 / (1 + abs(i - section)) for i in others])
+            if others:
+                share[[self._starts[i] for i in others]] += s.exit_other_section * near / near.sum()
+        elif c < self.planned:
+            share[c] += s.exit_again
+        return share / share.sum()
 
     def _advance(self, on, gap, before, off, rows, frame):
         s, place_of = self.s, self.place_of
@@ -214,8 +273,8 @@ class Follower:
             new_before = before * s.stay
             leaving = (on[self.last] + gap[self.last]) * 0.5
             leaving[leaving < 1e-15] = 0
-            new_before[following[has_next]] += leaving[has_next] * s.plan
-            new_before += np.where(has_next, leaving * (1 - s.plan), leaving) @ self._usual
+            new_before[following[has_next]] += leaving[has_next] * self._holds[has_next]
+            new_before += np.where(has_next, leaving * (1 - self._holds), leaving) @ self._usual
             inside = on.sum() + gap.sum() + before.sum()
             new_before += off * s.back * (0.5 / len(before))
             new_before[self._place] += off * s.back * 0.25

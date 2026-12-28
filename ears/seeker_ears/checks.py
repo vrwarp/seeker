@@ -1,5 +1,5 @@
 """Last checks before a slide changes: proof for a move nobody planned, that this is the song at all, and that nobody
-is talking."""
+is talking. And the other way round: a slide that is plainly sung comes up whatever the rest says."""
 
 from collections import deque
 
@@ -108,6 +108,62 @@ class InSong:
         self._open = run >= PROOF
         self._lately = any(r >= PROOF for _, r in self._runs)
         return self._try(now)
+
+
+class Plain:
+    """A slide that is not up and is plainly being sung, for two steps in a row, is shown: whatever the plan, a planned
+    break or `Proof` say. When a band leaves the plan, the right slide is often heard for seconds before those give way.
+
+    The slide that was just left is heard on for a moment. It counts only when it was begun again, or when much of it
+    is still to come and it has been gone for a while."""
+
+    SURE, FIRST_WORD, LAST_WORDS = 0.8, 1, 2
+    """How sure the follower must be, from which word on, and how many words before the end no longer count."""
+    STEPS = 2
+    RUN = 5
+    """Letters in a row of the slide's own words that must have been heard."""
+    BACK = 3
+    """This many words further back than it had got, a slide was begun again."""
+    LEFT, GONE_MS = 4, 1500
+    """Words still to come after this one, and for how long it was gone, for a slide that was not begun again."""
+
+    def __init__(self, words: dict[int, int], shown: int):
+        self._words = words
+        self._up = shown
+        self._left: int | None = None
+        """The slide that was up before this one, since when it is gone, and how far it had got."""
+        self._left_at = self._left_word = 0
+        self._again = False
+        self._last: dict[int, int] = {}
+        """The word each slide was last heard at."""
+        self._slide: int | None = None
+        self._steps = 0
+
+    def hear(self, report: Report, heard: dict[int, int], in_song: InSong, talk: "Talk") -> int | None:
+        """The slide to show, if there is one. `heard`: the longest run of each slide's letters in the last 8 s."""
+        slide, word = report.slide, report.word
+        if in_song.shown != self._up:
+            self._left, self._left_at, self._again = self._up, report.now, False
+            self._left_word = self._last.get(self._up, 0)
+            self._up = in_song.shown
+            self._slide, self._steps = None, 0
+        count = self._words.get(slide, 1)
+        sure = report.sure >= self.SURE and word < SLIDE_END
+        if sure:
+            got_to = max(self._last.get(slide, 0), self._left_word)
+            if slide == self._left and word <= got_to - min(self.BACK, max(1, count - 2)):
+                self._again = True
+            self._last[slide] = word
+        plain = sure and slide != self._up and self.FIRST_WORD <= word <= max(1, count - 1 - self.LAST_WORDS)
+        plain = plain and not talk.on and not in_song.closed
+        if plain and slide == self._left:
+            goes_on = count - 1 - word >= self.LEFT and report.now - self._left_at >= self.GONE_MS
+            plain = self._again or goes_on
+        self._steps = (self._steps + 1 if slide == self._slide else 1) if plain else 0
+        self._slide = slide if plain else None
+        if self._steps < self.STEPS or heard.get(slide, 0) < self.RUN or not in_song.open or talk.doubt:
+            return None
+        return slide
 
 
 class Talk:

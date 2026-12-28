@@ -2,11 +2,10 @@
 
 import numpy as np
 import pytest
-from singer import GRACE, sing, windows
+from singer import GRACE, rough, sing, windows
 
-from seeker_ears.checks import InSong
+from seeker_ears.checks import InSong, Proof
 from seeker_ears.follower import SLIDE_END, Report
-from seeker_ears.letters import BLANK, SPACE
 from seeker_ears.session import Session, Song
 from seeker_ears.timekeeper import Due
 
@@ -53,16 +52,6 @@ def test_talk_still_holds_everything():
 # --- in the whole of it -------------------------------------------------------------------------------------------
 
 
-def rough(text: str, pause: int) -> np.ndarray:
-    """Sung, but every sixth letter is not made out: never nine letters in a row."""
-    scores = sing([(text, pause)])[0]
-    letters = [i for i in np.flatnonzero(scores.argmax(1) != BLANK) if scores[i].argmax() != SPACE]
-    for i in letters[5::6]:
-        scores[i] = -9.0
-        scores[i, BLANK] = -0.05
-    return scores
-
-
 def follow(scores: np.ndarray, order: list[int]) -> tuple[Session, list[tuple[float, int]], list[Report]]:
     session, shown, reports = Session(Song(GRACE, order), 0), [], []
     for t, rows in windows(scores):
@@ -79,7 +68,23 @@ def test_the_next_slide_comes_up_though_nine_letters_in_a_row_are_never_heard():
 
 
 def test_a_move_nobody_planned_still_needs_its_nine_letters():
+    proof = Proof([0, 1, 2, 3], {k: 40 for k in GRACE}, 0)
+    assert proof.want(Due(500, 3, "heard")) == []
+    assert proof.hear(1000, {3: 8}) == []
+    assert [due.slide for due in proof.hear(2000, {3: 9})] == [3]
+
+
+def test_or_it_is_plainly_heard_for_two_steps():
+    # Never nine letters in a row, but five. Being very sure once is not enough.
     scores = np.concatenate([sing([(GRACE[0], 800)])[0], rough(GRACE[3], 800)])
     _, shown, reports = follow(scores, [0, 1, 2, 3])
-    assert any(r.slide == 3 and r.sure >= 0.9 and r.word >= 1 for r in reports)
+    plain = [r.now for r in reports if r.slide == 3 and r.sure >= 0.8 and r.word >= 1]
+    assert [at for at, slide in shown if slide == 3] == [plain[1]]
+
+
+def test_with_fewer_letters_in_a_row_than_five_it_does_not_come_up():
+    # The pause is there because both slides have the word "grace", which is five letters.
+    scores = np.concatenate([sing([(GRACE[0], 800)])[0], rough(GRACE[3], 9000, every=4)])
+    _, shown, reports = follow(scores, [0, 1, 2, 3])
+    assert sum(r.slide == 3 and r.sure >= 0.9 and r.word >= 1 for r in reports) >= 2
     assert 3 not in [slide for _, slide in shown]

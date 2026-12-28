@@ -2,7 +2,7 @@
 
 In, one after another: a byte for the kind, four for the length (little-endian), then so many bytes.
   `J`: JSON. {"type": "start", "song": N, "slides": {"0": "words"}, "order": [0, 1], "breaks": [[1, 2, 1]], "shown": 0,
-        "next": ["words of the song after it"]}
+        "next": ["words of the song after it"], "sections": [0, 1]}: where in the order each section begins, if known
        {"type": "moved", "slide": 3}: a person changed the slide. {"type": "screen", "slide": 3}: slide 3 is still up.
        {"type": "stop"}
   `A`: eight bytes, the time of its first sample on the sound's clock in ms (a double), then 16 kHz mono PCM16.
@@ -85,6 +85,7 @@ class Server:
                 [int(k) for k in message["order"]],
                 {(int(a), int(b)): int(times) for a, b, times in message.get("breaks", [])},
                 message.get("next", []),
+                sections=[int(at) for at in message.get("sections", [])],
             )
             if self._library:
                 song.earlier = find_earlier(self._library, list(song.texts.values()))
