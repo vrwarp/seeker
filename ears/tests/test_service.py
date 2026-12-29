@@ -226,6 +226,16 @@ def test_a_listener_that_begins_after_the_sermon_goes_on_with_the_songs_after_it
         assert day.service.after(None) and not day.service.held
         day.quiet(20)
         assert SERMON not in day.parts and BACK not in day.parts
+        assert all(song == 2 for _, song, _ in day.shows), part  # never one from before the sermon
+
+
+def test_a_listener_that_begins_in_the_offering_does_not_guess_which_song_is_next():
+    day = Day()
+    day.service.opened("offering", -30_000)
+    day.quiet(30)
+    assert day.shows == []
+    day.sung(1)
+    assert day.up[0] == 1
 
 
 def test_an_unplanned_song_is_next():
