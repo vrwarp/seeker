@@ -42,6 +42,12 @@ _IN_THE_NAME = re.compile(
 _COMMUNION = re.compile(
     r"\b(communion|bread and( \w+){0,2} cup|lord'?s (table|supper)|(taking|take|receive) the bread)\b"
 )
+_TO_COMMUNION = re.compile(
+    r"\b((mov(e|ing)|com(e|ing)|go(ing)?|enter(ing)?|transition(ing)?|turn) (in|into|to)( \w+){0,2}"
+    r" (time|moment|celebration) of communion|mov(e|ing) (in|into|to)( \w+)? communion)\b"
+)
+"""Said by somebody who is done preaching. In a prayer it says nothing: the prayer's end does."""
+_BREAD_AND_CUP = re.compile(r"\b(bread( \w+){1,4} cup|cup( \w+){1,4} bread)\b")
 _TABLE = {"bread", "cup", "communion", "elements", "table"}
 _BLESSING = re.compile(
     r"\b(benediction|receive (a|this|the|god'?s|his|our)( \w+){0,2} (blessing|word|benediction)|word of scripture"
@@ -278,14 +284,25 @@ class Parts:
             self.hand_over(now)
 
     def _hear_communion(self, now: float) -> bool:
-        if not self.communion or COMMUNION in self.told or not _COMMUNION.search(self.tail(6)):
+        if not self.communion or COMMUNION in self.told:
+            return False
+        if self.phase == "sermon" and BACK not in self.told and now - self.since > SHORTEST_SERMON:
+            if self._prayer is None and _TO_COMMUNION.search(self.tail(10)):
+                self._table = now
+                self.take_back(now)
+                return True
+        after_sermon = self.phase in ("communion", "response") and not self.singing
+        if after_sermon and _BREAD_AND_CUP.search(self.tail(7)):
+            self.say(now, COMMUNION)
+            return True
+        if not _COMMUNION.search(self.tail(6)):
             return False
         if self.phase == "sermon" and BACK not in self.told:
             self._table = now
             if now - self._soft < 60:
                 self.take_back(now)
                 return True
-        elif self.phase in ("communion", "response") and not self.singing:
+        elif after_sermon:
             self.say(now, COMMUNION)
             return True
         return False

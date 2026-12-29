@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .follower import STEP_MS
+from .leaving import Leaving
 from .letters import SYMBOLS, Evidence, clean, longest_run, packed
 from .parts import ANNOUNCEMENTS, BACK, BLESSING, COMMUNION, END, SERMON, SHORTEST_SERMON, Parts, spoken
 from .session import Session, Song
@@ -159,6 +160,7 @@ class _Screen:
         self._hold = self._again = 0.0
         """No first slide before the one, and nothing at all before the other: people are not worked against."""
         self.ended = False
+        self.leaving = Leaving(likeness)
 
     def due(self, at: float, part: _Part, slide: int | None, why: str) -> None:
         self._due.append((at, part, slide, why))
@@ -181,10 +183,12 @@ class _Screen:
         self._due = []
         self._apply(self._service.now, part, slide, "")
         self.up, self._hold, self._again = (part, slide), 0.0, 0.0
+        self.leaving.forget()
 
     def stays(self, part: _Part | None, slide: int) -> None:
         """What was asked for did not happen: this is still up, or something that is no song."""
         self._due = []
+        self.leaving.forget()
         if part:
             self._sung = self.up = (part, slide)
             self._hold = self._service.now + RETRY_S
@@ -239,6 +243,9 @@ class _Screen:
         self._find_opening(now)
         self._find_talk(now)
         self._show(now, shows)
+        part = self._sung[0] if self._sung else None
+        if part and self.leaving.hear(round(now), part.number, part.song):
+            self._show(now, shows)
         while self._due and self._due[0][0] < now + STEP_MS / 1000:
             at, *rest = self._due.pop(0)
             self._apply(at, *rest)
@@ -253,6 +260,11 @@ class _Screen:
             want, why = None, "talk"
         if want and self._reflecting and want[0] is self._service.first_after_sermon():
             want, why = None, "reflecting"
+        if at >= self._again and (why != "opening" or at >= self._hold):
+            sung = want if want and why != "opening" else None
+            self.leaving.follow(at, sung[0].number if sung else None, sung[1] if sung else None)
+            if want and self.leaving.instead is not None:
+                want, why = (want[0], self.leaving.instead), "heard"
         if want == self.up or at < self._again or (why == "opening" and at < self._hold):
             return
         before, self.up = self.up, want
@@ -522,6 +534,7 @@ class Service:
         self.loudness.hear(sound)
         if rows is not None:
             self._rows.append(rows)
+            self._screen.leaving.rows(round(self.now), rows)
         self._take_words()
         self.parts.tick(self.now)
         step = self._listen(rows, sound) if rows is not None else None
