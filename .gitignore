@@ -23,7 +23,7 @@ dist
 *.wav
 !test/live/fixtures/*.wav
 
-# Python (legacy/python)
+# Python (ears, golden)
 __pycache__/
 *.py[cod]
 *$py.class
