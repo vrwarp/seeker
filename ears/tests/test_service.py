@@ -1,7 +1,7 @@
 import numpy as np
 from singer import GRACE, sing
 
-from seeker_ears.parts import BACK, BLESSING, SERMON
+from seeker_ears.parts import BACK, BLESSING, COMMUNION, END, SERMON
 from seeker_ears.service import Service, likeness
 from seeker_ears.session import Song
 
@@ -200,6 +200,32 @@ def test_a_person_who_opens_the_sermon_has_handed_over():
     assert day.parts == []
     assert day.service.held
     assert day.shows == [(day.shows[0][0], 0, 0)]
+
+
+def test_a_listener_that_begins_in_the_middle_of_the_sermon_knows_how_long_it_has_been():
+    """After a restart: a prayer ends the sermon only when the sermon has been long enough."""
+
+    def back(since: float | None) -> bool:
+        day = Day()
+        day.service.opened(SERMON, since)
+        day.say(TALK, 3)
+        day.say(PRAYER)
+        day.quiet(12)
+        return BACK in day.parts
+
+    assert back(-25 * 60_000)
+    assert not back(None)
+
+
+def test_a_listener_that_begins_after_the_sermon_goes_on_with_the_songs_after_it():
+    for part in (BACK, COMMUNION, BLESSING, END):
+        day = Day(communion=True)
+        day.service.opened(part, -60_000)
+        told = day.service.parts.told
+        assert SERMON in told and BACK in told, part
+        assert day.service.after(None) and not day.service.held
+        day.quiet(20)
+        assert SERMON not in day.parts and BACK not in day.parts
 
 
 def test_an_unplanned_song_is_next():

@@ -32,8 +32,8 @@ class TestGuide implements Guide {
   moved(item: Item, index: number): void {
     this.told.push(`moved ${item.id} ${index}`);
   }
-  opened(part: ServicePart): void {
-    this.told.push(`opened ${part}`);
+  opened(part: ServicePart, sinceMs?: number): void {
+    this.told.push(`opened ${part}${sinceMs === undefined ? '' : ` since ${sinceMs}`}`);
   }
   screenIs(itemId: string | null, index: number): void {
     this.told.push(`screen ${itemId} ${index}`);
@@ -249,6 +249,76 @@ describe('a whole service', () => {
     expect(r.guide.context).toBeNull();
     expect(eventsOf(r.events, 'error')[0]?.message).toContain('does not give Seeker its running order');
     expect(r.engine.status().item?.title).toBe('alpha');
+  });
+
+  describe('after a crash', () => {
+    const ago = (minutes: number) =>
+      new Date(Date.UTC(2026, 11, 27, 10, 0, 0) - minutes * 60_000).toISOString();
+
+    it('tells the guide that it is the sermon, and since when', async () => {
+      const presenter = new MemoryPresenter(DECKS);
+      await presenter.connect();
+      presenter.operatorOpen('talk', 1);
+      const r = await begin({
+        presenter,
+        resuming: true,
+        part: { part: 'sermon', at: ago(25) },
+      });
+      expect(r.guide.told[0]).toBe('opened sermon since -1500000');
+      expect(r.shown()).toEqual([]); // the preacher's slide stays
+      expect(eventsOf(r.events, 'service.part')).toEqual([]); // it did not begin again
+      await r.part('after-sermon');
+      await r.show('gamma', 0);
+      expect(r.shown()).toEqual(['gamma 0']);
+    });
+
+    it('does not take a song that is still open behind the sermon for news', async () => {
+      const presenter = new MemoryPresenter(DECKS);
+      await presenter.connect();
+      presenter.operatorOpen('beta', 2);
+      const r = await begin({
+        presenter,
+        resuming: true,
+        part: { part: 'sermon', at: ago(5) },
+      });
+      await r.reconcile();
+      expect(r.guide.told).toEqual(['opened sermon since -300000']);
+    });
+
+    it('says which song it is, when it was sung after that part', async () => {
+      const presenter = new MemoryPresenter(DECKS);
+      await presenter.connect();
+      presenter.operatorOpen('gamma', 1);
+      const r = await begin({
+        presenter,
+        resuming: true,
+        part: { part: 'after-sermon', at: ago(2) },
+      });
+      expect(r.guide.told).toEqual(['opened after-sermon since -120000', 'moved gamma 1']);
+    });
+
+    it('knows nothing of a part that was hours ago', async () => {
+      const r = await begin({
+        resuming: true,
+        part: { part: 'sermon', at: ago(200) },
+      });
+      expect(r.guide.told).toEqual([]);
+    });
+  });
+
+  it('keeps track of the part of the service, by the guide and by people', async () => {
+    const r = await begin();
+    const parts = () => eventsOf(r.events, 'service.part').map((event) => event.part);
+    await r.show('alpha', 0);
+    expect(parts()).toEqual([]);
+    await r.part('sermon');
+    r.presenter.operatorOpen('beta', 0); // it was not the sermon
+    await r.reconcile();
+    r.presenter.operatorOpen('talk', 0);
+    await r.reconcile();
+    r.presenter.operatorOpen('gamma', 0);
+    await r.reconcile();
+    expect(parts()).toEqual(['sermon', null, 'sermon', 'after-sermon']);
   });
 
   it('ends with the service and counts what it heard', async () => {

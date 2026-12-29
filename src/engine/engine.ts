@@ -73,6 +73,7 @@ import {
   type ProposalSource,
   type SeekerEvent,
   type SeekerEventListener,
+  type PartSince,
   type ServicePart,
   type SoundSpan,
   type Timekeeper,
@@ -159,6 +160,8 @@ export interface EngineOptions {
   startItemId?: string;
   /** Resume: the item was already being followed when Seeker went down. */
   resuming?: boolean;
+  /** Resume: the part of the service it was then. */
+  part?: PartSince;
 }
 
 export interface EngineStatus {
@@ -259,6 +262,19 @@ const PARTS: Record<ServicePart, string> = {
   end: 'The end of the service',
 };
 
+/** Once one of these has begun, the songs before the sermon are over. */
+const PAST_THE_SONGS = new Set<ServicePart | null>([
+  'announcements',
+  'sermon',
+  'after-sermon',
+  'communion',
+  'blessing',
+  'end',
+]);
+
+/** No part of a service lasts longer: what was saved before that is of another service. */
+const LONGEST_PART_MS = 3 * 60 * 60_000;
+
 /** How long the timekeeper keeps quiet about a slide it has just asked for, when Seeker is changing slides. */
 const TRACKER_REPEAT_MS = 1500;
 
@@ -297,6 +313,8 @@ export class Engine {
   #guiding = false;
   /** The deck that was last seen live, or opened by Seeker, while a guide is followed. */
   #lastDeck: DeckRef | null = null;
+  /** The part of the service it is, while a guide is followed. */
+  #part: ServicePart | null = null;
   readonly #soundListeners = new Set<(frame: AudioFrame) => void>();
   readonly #counts = { fired: 0, refused: 0, overrides: 0, bySource: {} as Record<string, number> };
 
@@ -380,6 +398,7 @@ export class Engine {
       this.log.emit({ type: 'note', text: `Presenter: ${info.description}` });
       await this.#beginGuide();
       const deck = await this.#options.presenter.activeDeck();
+      this.#takeUpPart(deck);
       const item = this.#itemFor(deck, true);
       if (deck && this.#guide && !item) this.#deckOpened(deck);
       if (item && this.#canBegin(item, deck)) {
@@ -996,6 +1015,7 @@ export class Engine {
     following.follower.moved(index, by, now);
     following.timekeeper.moved?.(index, by, now);
     following.brain.notifyPosition(index, by);
+    if (this.#guide && by !== 'tracker' && following.item.kind === 'song') this.#songOpened(following.item);
   }
 
   // -----------------------------------------------------------------------------------------------------
@@ -1033,6 +1053,39 @@ export class Engine {
     this.#order = order;
   }
 
+  /** After a crash: the guide has to know what part it was, and since when, or it waits for the sermon to begin. */
+  #takeUpPart(live: Deck | null): void {
+    const saved = this.#options.part;
+    if (!this.#guide || !this.#order || !saved) return;
+    const ago = this.#clock.wall().getTime() - Date.parse(saved.at);
+    if (!(ago >= 0 && ago < LONGEST_PART_MS)) return;
+    this.#part = saved.part;
+    this.#guide.opened(saved.part, -ago);
+    this.log.emit({
+      type: 'note',
+      text: `Going on where the service was. ${PARTS[saved.part]}`,
+    });
+    // A song from before the sermon may still be open behind it. Nobody has just gone back to that.
+    const { songs, beforeSermon } = this.#order;
+    const open = songs.findIndex(({ deck }) => sameDeck(deck.ref, live?.ref));
+    if (open >= 0 && open < beforeSermon && PAST_THE_SONGS.has(saved.part)) this.#lastDeck = live!.ref;
+  }
+
+  #partIs(part: ServicePart | null): void {
+    if (part === this.#part) return;
+    this.#part = part;
+    this.log.emit({ type: 'service.part', part });
+  }
+
+  /** A person opened a song. It says whether the sermon is still to come. */
+  #songOpened(item: Item): void {
+    const order = this.#order;
+    const at = order?.songs.findIndex((song) => song.item.id === item.id) ?? -1;
+    if (!order || at < 0) return;
+    if (at < order.beforeSermon) this.#partIs(null);
+    else if (this.#part !== 'communion') this.#partIs('after-sermon');
+  }
+
   #onGuide(event: GuideEvent): void {
     switch (event.type) {
       case 'place':
@@ -1044,6 +1097,7 @@ export class Engine {
         return;
       case 'part':
         this.log.emit({ type: 'note', text: PARTS[event.part] });
+        this.#partIs(event.part);
         this.#inTurn(event.atMs, (stale) => this.#openPart(event.part, stale));
         return;
       case 'status':
@@ -1152,8 +1206,13 @@ export class Engine {
     this.#lastDeck = deck.ref;
     this.#guideTurn += 1;
     const part = [...(this.#order?.parts ?? [])].find(([, theirs]) => sameDeck(theirs.ref, deck.ref))?.[0];
-    if (part) this.#guide.opened(part);
-    else if (item?.kind === 'song' && index !== null) this.#guide.moved(item, index);
+    if (part) {
+      this.#guide.opened(part);
+      this.#partIs(part);
+    } else if (item?.kind === 'song' && index !== null) {
+      this.#guide.moved(item, index);
+      this.#songOpened(item);
+    }
   }
 
   // -----------------------------------------------------------------------------------------------------

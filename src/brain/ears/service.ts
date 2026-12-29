@@ -75,13 +75,16 @@ export class ServiceEars implements Guide {
       if (this.#listening) this.#process.order({ type: 'add', song: this.#forEars(item, song) });
     }
     this.#up = { song, slide: index };
+    if (song < (this.#context?.beforeSermon ?? 0)) this.#part = null; // the sermon is still to come
     if (this.#listening) this.#process.order({ type: 'moved', song, slide: index });
   }
 
-  opened(part: ServicePart): void {
-    this.#part = { part, at: this.#now };
+  opened(part: ServicePart, sinceMs?: number): void {
+    // Opening the same thing again does not make the part begin anew.
+    if (sinceMs !== undefined || this.#part?.part !== part) this.#part = { part, at: sinceMs ?? this.#now };
     this.#up = null;
-    if (this.#listening) this.#process.order({ type: 'part', part });
+    const since = sinceMs === undefined ? {} : { at: sinceMs };
+    if (this.#listening) this.#process.order({ type: 'part', part, ...since });
   }
 
   screenIs(itemId: string | null, index: number): void {

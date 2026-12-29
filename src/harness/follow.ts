@@ -2,16 +2,17 @@
  * The durable follow task: one live service as a Pi Durable state machine.
  *
  * A Pi Durable task saves a checkpoint at every step and, after a crash, continues from the last one. Here the
- * checkpoint is where the service stands (item, slide, armed), committed with each slide change. The phase runs
+ * checkpoint is where the service stands (item, slide, part, armed), committed with each slide change. The phase runs
  * the engine; if the process dies, reopening the store runs the phase again, which builds a new engine that
- * starts on the same item, tells the model which slide is showing, and carries on. A deliberate stop ends the
- * task for good, so it is crashes that resume, not decisions.
+ * starts on the same item, tells the model which slide is showing and the guide which part of the service it is, and
+ * carries on. A deliberate stop ends the task for good, so it is crashes that resume, not decisions.
  *
  * Slide changes need no replay protection: the presenter is addressed by absolute slide number, so the worst a
  * restart can do is ask for the slide that is already showing.
  */
 
 import { defineTask } from '@earendil-works/pi-durable';
+import type { PartSince } from '../core/types.ts';
 import type { Engine } from '../engine/engine.ts';
 import { RecordEntry, ServiceDoc, toRecord } from './records.ts';
 
@@ -22,6 +23,8 @@ export type FollowCheckpoint = {
   itemId: string | null;
   currentIndex: number | null;
   armed: boolean;
+  /** The part of the service it is. Not there in stores of older versions. */
+  part?: PartSince | null;
   /** Invocations so far; above 0 means this run is a resumption. */
   starts: number;
   startedAt: string;
@@ -38,7 +41,12 @@ export type FollowResult = {
 /** What the task needs from the program around it. */
 export interface FollowHost {
   /** Build the engine for this run. `resume` is set when the service was already under way. */
-  buildEngine(resume: { itemId: string | null; armed: boolean; resuming: boolean }): Promise<Engine> | Engine;
+  buildEngine(resume: {
+    itemId: string | null;
+    armed: boolean;
+    resuming: boolean;
+    part?: PartSince;
+  }): Promise<Engine> | Engine;
   /** The engine that is live, or null once it has stopped: how the console and the copilot reach it. */
   onEngine?(engine: Engine | null): void;
 }
@@ -86,6 +94,7 @@ export function createFollowTask(host: FollowHost) {
           itemId: checkpoint.itemId,
           armed: checkpoint.armed,
           resuming,
+          ...(checkpoint.part ? { part: checkpoint.part } : {}),
         });
         // Commits are made one after another, in the order the events happened.
         let chain: Promise<void> = Promise.resolve();
@@ -104,6 +113,11 @@ export function createFollowTask(host: FollowHost) {
             next = { ...next, currentIndex: event.decision.currentIndex };
           if (event.type === 'operator.override') next = { ...next, currentIndex: event.to };
           if (event.type === 'engine.armed') next = { ...next, armed: event.armed };
+          if (event.type === 'service.part')
+            next = {
+              ...next,
+              part: event.part ? { part: event.part, at: event.at } : null,
+            };
           const moved = next !== checkpoint;
           checkpoint = next;
           if (!record && !moved && event.type !== 'usage') return;

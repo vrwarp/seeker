@@ -79,6 +79,33 @@ describe('listening to a whole service', () => {
     ]);
   });
 
+  it('says since when it has been the sermon, for a guide that begins in the middle of it', async () => {
+    const r = listen();
+    await r.guide.start(context);
+    r.guide.opened('sermon', -1_500_000);
+    r.guide.opened('sermon'); // the slides of it are open
+    r.second();
+    await vi.waitFor(() => expect(r.of('due')).toHaveLength(1));
+    expect(r.told().slice(1)).toEqual([
+      { type: 'part', part: 'sermon', at: -1_500_000 },
+      { type: 'part', part: 'sermon' },
+    ]);
+  });
+
+  it('begins the sermon anew after somebody went back to a song before it', async () => {
+    const r = listen('--die');
+    const order = vi.spyOn(processes.at(-1)!, 'order');
+    await r.guide.start(context);
+    r.guide.opened('sermon', -1_500_000);
+    r.guide.moved(songs[0]!, 1);
+    r.guide.opened('sermon');
+    r.second();
+    await vi.waitFor(() => expect(r.of('status').at(-1)?.status).toBe('reconnecting'));
+    await vi.waitFor(() => expect(r.of('status').at(-1)?.status).toBe('listening'), { timeout: 5000 });
+    expect(order.mock.calls.at(-1)).toEqual([{ type: 'part', part: 'sermon', at: 0 }]);
+    await r.guide.stop();
+  });
+
   it('starts the process again when it dies, where the service was', async () => {
     const r = listen('--die');
     await r.guide.start(context);

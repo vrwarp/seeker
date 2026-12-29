@@ -25,7 +25,7 @@ import type {
   TimekeeperName,
 } from '../config/config.ts';
 import { ConfigError } from '../config/config.ts';
-import type { AudioSource, Brain, Deck, Guide, Item, Plan, Presenter } from '../core/types.ts';
+import type { AudioSource, Brain, Deck, Guide, Item, PartSince, Plan, Presenter } from '../core/types.ts';
 import { DEFAULT_ENGINE_POLICY, Engine, type EngineOptions, type EnginePolicy } from '../engine/engine.ts';
 import { TrackerFollower } from '../follower/tracker.ts';
 import { recordAudio } from '../journal/journal.ts';
@@ -239,7 +239,12 @@ export function deckItems(draft: PlanDraft): Required<DeckItems> {
 export function buildEngine(
   config: SeekerConfig,
   pieces: Pieces,
-  resume: { itemId: string | null; armed: boolean; resuming: boolean },
+  resume: {
+    itemId: string | null;
+    armed: boolean;
+    resuming: boolean;
+    part?: PartSince;
+  },
   sessionDir: string,
 ): Engine {
   const { draft } = pieces;
@@ -265,6 +270,7 @@ export function buildEngine(
     },
     resuming: resume.resuming,
     ...(resume.itemId ? { startItemId: resume.itemId } : {}),
+    ...(resume.part ? { part: resume.part } : {}),
   };
   const engine = new Engine(options);
   reportGap = (missingMs) => engine.log.emit({ type: 'audio.gap', missingMs });

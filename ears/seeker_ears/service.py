@@ -446,6 +446,15 @@ class Service:
             self._at = max(self._at, self.before)
             parts.bless(self.now)
         else:
+            if name in (COMMUNION, END):  # the sermon is over, whoever heard it
+                parts.told.setdefault(SERMON, self.now)
+                parts.told.setdefault(BACK, self.now)
+                self._at = max(self._at, self.before)
+                if name == END:
+                    parts.told.setdefault(BLESSING, self.now)
+                    parts.phase = "closing"
+                elif parts.phase != "response":
+                    parts.phase = "communion"
             parts.say(self.now, name)
         parts.news = [news for news in parts.news if news[1] != name]
         self._screen.part(name)
