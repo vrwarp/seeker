@@ -1,0 +1,145 @@
+from seeker_ears.parts import ANNOUNCEMENTS, BACK, BLESSING, COMMUNION, END, OFFERING, SERMON, Parts
+
+TALK = "so when you think about it there is a story here that all of us have heard before and"
+PRAYER = "let us pray heavenly father we thank you for your word and we ask that you would be with us lord"
+AMEN = "in jesus name we pray amen"
+
+
+class Day:
+    """Words at the pace of talk, 2.5 a second, and silence. The parts that were found, with the second."""
+
+    def __init__(self, before=2, total=3, **more):
+        self.parts, self.now = Parts(before, total, **more), 0.0
+        self.found: list[str] = []
+
+    def _until(self, end: float):
+        while self.now < end:
+            self.now = min(end, int(self.now) + 1)
+            if self.now == int(self.now):
+                self.parts.tick(self.now)
+        self.found += [name for _, name in self.parts.news]
+        self.parts.news = []
+
+    def say(self, text: str):
+        for word in text.split():
+            self.parts.word(self.now, word)
+            self._until(self.now + 0.4)
+
+    def talk(self, seconds: float):
+        end = self.now + seconds
+        while self.now < end:
+            self.say(TALK)
+
+    def quiet(self, seconds: float):
+        self._until(self.now + seconds)
+
+    def song(self, number: int):
+        self.parts.song(self.now, number, True)
+        for _ in range(120):
+            self.parts.word(self.now, "la")
+            self._until(self.now + 1)
+        self.parts.song(self.now, number, False)
+
+
+def sermon(**more) -> Day:
+    day = Day(**more)
+    day.song(0)
+    day.song(1)
+    day.say(PRAYER)
+    day.say(AMEN)
+    return day
+
+
+def test_the_offering_is_heard_between_songs_and_said_once():
+    day = Day()
+    day.song(0)
+    day.say("we now move into a time of offering the ushers will pass the bags")
+    day.say("this is our offering to god")
+    assert day.found == [OFFERING]
+
+
+def test_a_clear_word_of_the_offering_counts_though_the_song_never_ended():
+    day = Day()
+    day.parts.song(0, 0, True)
+    day.say("and now a time of offering")
+    assert day.found == [OFFERING]
+
+
+def test_no_offering_after_the_first_songs():
+    day = sermon()
+    day.say("a time of offering")
+    assert OFFERING not in day.found
+
+
+def test_the_prayer_after_the_last_song_hands_the_screen_over():
+    assert sermon().found == [SERMON]
+
+
+def test_a_minute_of_talk_hands_over_without_a_prayer_but_not_between_songs():
+    day = Day()
+    day.song(0)
+    day.talk(80)
+    assert day.found == []
+    day.song(1)
+    day.talk(80)
+    assert day.found == [SERMON]
+
+
+def test_planned_announcements_come_first():
+    day = Day(announcements=True)
+    day.song(0)
+    day.song(1)
+    day.say("good morning my name is somebody and i have a few announcements")
+    assert day.found == [ANNOUNCEMENTS]
+    day.talk(120)
+    assert day.found == [ANNOUNCEMENTS]
+    day.say(PRAYER)
+    day.say(AMEN)
+    assert day.found == [ANNOUNCEMENTS, SERMON]
+
+
+def test_a_prayer_ends_the_sermon_but_not_an_early_one():
+    day = sermon()
+    day.talk(300)
+    day.say(PRAYER)
+    day.say(AMEN)
+    assert BACK not in day.found
+    day.talk(1000)
+    day.say(PRAYER)
+    day.say(AMEN)
+    assert day.found == [SERMON, BACK]
+
+
+def test_communion_is_told_with_the_way_back_when_the_sermon_ends_in_it():
+    day = sermon(communion=True)
+    day.talk(1200)
+    day.say("as we come to the communion today")
+    assert COMMUNION not in day.found
+    day.say(PRAYER)
+    day.say(AMEN)
+    assert day.found == [SERMON, BACK, COMMUNION]
+
+
+def test_the_blessing_after_the_last_song_and_the_end():
+    day = sermon()
+    day.talk(1200)
+    day.song(2)
+    assert day.found == [SERMON, BACK]
+    day.say("please receive the benediction")
+    day.talk(30)
+    day.say("go in peace amen")
+    assert day.found == [SERMON, BACK, BLESSING, END]
+
+
+def test_a_blessing_at_the_pace_of_singing_is_none():
+    day = sermon()
+    day.talk(1200)
+    day.song(2)
+    day.say("dear lord")
+    day.talk(5)
+    assert BLESSING in day.found
+    for _ in range(40):
+        day.say("la")
+        day.quiet(0.6)
+    assert day.parts.withdrawn
+    assert END not in day.found

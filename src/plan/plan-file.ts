@@ -52,6 +52,12 @@
  *         guidance: >               # optional: anything the model should know about this item
  *           He tells a story before the first point; stay on the title slide until he reads Luke 15.
  *
+ *       # What belongs to a part of the service, when its name does not say so.
+ *       - kind: other
+ *         title: QR code
+ *         slides: presenter
+ *         part: offering            # offering, announcements, sermon, communion, blessing or end
+ *
  * The rules:
  *
  * - `title` and at least one item are required. Every item needs a `kind` and a `title`.
@@ -127,6 +133,7 @@ const ItemEntry = z.strictObject({
   lyrics: z.string().optional(),
   slides: z.literal('presenter').optional(),
   deck: Name.optional(),
+  part: z.enum(['offering', 'announcements', 'sermon', 'communion', 'blessing', 'end']).optional(),
   notes: z.string().trim().min(1).optional(),
   arrangement: z
     .union([z.string(), z.array(Name)], {
@@ -156,6 +163,7 @@ const WORDING = {
     'lyrics',
     'slides',
     'deck',
+    'part',
     'notes',
     'arrangement',
     'guidance',
@@ -235,6 +243,7 @@ async function buildItem(
   let item: Item = { id, kind: entry.kind, title: entry.title, cues: [] };
   const spoken = entry.language ?? language;
   if (spoken) item.language = spoken;
+  if (entry.part) item.part = entry.part;
   if (entry.guidance?.trim()) item.notes = entry.guidance.trim();
 
   const arrangement =
@@ -408,6 +417,7 @@ export function resolvePending(draft: PlanDraft, itemId: string, deck: Deck): It
   let item = itemFromDeck(deck, { id: planned.id, kind: planned.kind, title: planned.title });
   if (planned.language) item.language = planned.language;
   if (planned.notes) item.notes = planned.notes;
+  if (planned.part) item.part = planned.part;
   // The labels of the slides that will be shown: a section whose slides are all disabled is not there to sing.
   const labels = item.cues.map((cue) => cue.label);
   if (pending.notes) item = applyNotes(item, pending.notes).item;

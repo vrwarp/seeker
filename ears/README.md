@@ -5,12 +5,12 @@ Python program that Seeker starts and talks to; the model it runs needs the grap
 
 ## Install
 
-Python 3.11 or newer, and [uv](https://docs.astral.sh/uv/). About 750 MB, and 2.3 GB for the model
+You need [uv](https://docs.astral.sh/uv/), which fetches Python 3.12 if it is not there. About 750 MB, and 2.3 GB for the model
 ([w2v-bert-2.0-music-lyrics-ctc](https://huggingface.co/mrfakename/w2v-bert-2.0-music-lyrics-ctc), MIT licence), which
 goes to `~/.cache/seeker-ears`:
 
 ```bash
-cd ears && uv venv && uv pip install -e ".[model]" && .venv/bin/seeker-ears --download && cd ..
+cd ears && uv venv --python 3.12 && uv pip install -e ".[model]" && .venv/bin/seeker-ears --download && cd ..
 ```
 
 Then in `seeker.config.yaml`:
@@ -21,6 +21,32 @@ brain:
 ```
 
 `node bin/seeker.mjs doctor` says whether the model loads and on what.
+
+## The whole service
+
+To follow [the whole service](../README.md#the-whole-service) and not only its songs, the listener also has to know what is
+being said. Install it with one more part, about 200 MB with its model:
+
+```bash
+cd ears && uv venv --allow-existing --python 3.12 && uv pip install -e ".[model,service]" && .venv/bin/seeker-ears --download --service && cd ..
+```
+
+```yaml
+brain:
+  kind: ears
+  wholeService: true
+  # Only if your church has communion on the first Sunday of the month and the running order does not say so.
+  communionOnFirstSundays: true
+```
+
+The words are made out by [Parakeet TDT-CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) by NVIDIA and Suno.ai, licensed
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), in the version that
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0) converted to eight bits. The download is checked against a
+known fingerprint.
+
+[`words.py`](seeker_ears/words.py) turns speech into words, [`parts.py`](seeker_ears/parts.py) tells from them and from the
+songs which part of the service it is, and [`service.py`](seeker_ears/service.py) decides what is on the screen. On a
+MacBook Air (M4) both models and all the rest take about a third of a second for each second of sound.
 
 ## How it works
 

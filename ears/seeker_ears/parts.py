@@ -1,0 +1,304 @@
+"""Where a service is, from the words that are spoken and from which songs are sung.
+
+Songs, an offering before the last of them, a hand-over to whoever speaks next, the sermon, the way back, perhaps
+communion, a response song or two, the blessing. Only what was heard up to now counts. The words come from a small
+recognizer that mishears a lot in a full room: that is why some of the patterns have spellings nobody would write.
+"""
+
+import re
+
+OFFERING, ANNOUNCEMENTS, SERMON, BACK = "offering", "announcements", "sermon", "after-sermon"
+COMMUNION, BLESSING, END = "communion", "blessing", "end"
+
+SHORTEST_SERMON = 18 * 60
+"""Seconds. A prayer or a song before that is still part of the sermon."""
+
+_OFFERING = re.compile(
+    r"\b(time of (free ?\w* )?offering|(in|of|our|your|the|through) (tithes and )?offerings?|offering (this|if|bag)"
+    r"|give (our|your|his|my)? ?tithes|obligated to give)\b"
+)
+_OFFERING_FOR_SURE = re.compile(r"\btime of (\w+ ){0,3}offering$")
+_GIVING = {
+    **{"offering": 2, "offerings": 2, "tithes": 2, "tithe": 2, "ushers": 1.5, "usher": 1.5, "obligated": 1.5},
+    **{"visiting": 1, "give": 0.7, "bags": 1, "bag": 1, "pass": 0.5, "passing": 0.7, "free": 0.3, "will": 0.1},
+    **{"portion": 0.7, "church": 0.3, "guest": 0.7, "generosity": 1},
+}
+_WELCOME = re.compile(
+    r"\b(welcome to (the|our)|my name is|(some|few|couple)( \w+)? announcements?|upcoming events?|qr code)\b"
+)
+_PRAYER_OPENS = re.compile(
+    r"\b(let'?s pray|let us pray|let me pray|join me in prayer|pray with me|(bow|close) (your|our) (heads?|eyes)"
+    r"|(heavenly|dear|gracious|holy|healy|heavely|hevenly|healin) (father|god|lord|jesus)|father god|lord god"
+    r"|father we|lord we|lord jesus|god we (just )?(thank|pray|ask|come))\b"
+)
+_AMEN = {"amen", "amenen", "aen", "aman", "ayen", "aamen"}
+_PRAYER_CLOSES = re.compile(
+    r"\b(a?amen|aen|aman|in (your|jesus'?|his|the|christ'?s?)( \w+){0,3} name( we)?( \w+)? (pray|amen|aen)"
+    r"|name of jesus|jesus'? name)\b"
+)
+_IN_THE_NAME = re.compile(
+    r"\b(in|this|by|the)( \w+'?s?){0,3} name( of)?( jesus| christ)?$|\bname (we|i) pray$|\bpray this$"
+)
+_COMMUNION = re.compile(
+    r"\b(communion|bread and( \w+){0,2} cup|lord'?s (table|supper)|(taking|take|receive) the bread)\b"
+)
+_TABLE = {"bread", "cup", "communion", "elements", "table"}
+_BLESSING = re.compile(
+    r"\b(benediction|receive (a|this|the|god'?s|his|our)( \w+){0,2} (blessing|word|benediction)|word of scripture"
+    r"|(a|the|final|closing) blessing|close our time|may the lord bless|the lord bless you|go in peace)\b"
+)
+_BLESSING_FOR_SURE = re.compile(r"\b(benediction|receive (a|the) (blessing|benediction))$")
+_RECEIVE = re.compile(r"\breceive (a|the|this|our|your|god's) (blessing|benediction)$")
+_PRAYING = {
+    **{"lord": 1, "father": 1, "heavenly": 1, "god": 0.5, "jesus": 0.5, "you": 0.3, "your": 0.4, "thank": 0.7},
+    **{"pray": 1, "we": 0.1, "us": 0.1},
+}
+_YOU = {"you", "your", "lord", "father", "thank"}
+
+
+def spoken(word: str) -> str:
+    return re.sub(r"[^a-z' ]", "", word.lower())
+
+
+class Parts:
+    """Give it words in order with `word`, songs with `song`, and the time once a second with `tick`. Seconds."""
+
+    def __init__(self, before: int, total: int, communion: bool = False, announcements: bool = False):
+        """`before`: how many songs come before the sermon, of `total`."""
+        self.before, self.total = before, total
+        self.communion, self.announcements = communion, announcements
+        self.phase = "worship"
+        """worship, between (its last song is over), sermon, communion, response, closing."""
+        self.since = 0.0
+        """When this phase began."""
+        self.singing = False
+        self.told: dict[str, float] = {}
+        """The parts there have been, and when."""
+        self.news: list[tuple[float, str]] = []
+        """What was found since the caller last emptied it."""
+        self.withdrawn = False
+        """It sounded like the blessing, and then they sang on."""
+        self.words: list[tuple[float, str]] = []
+        self.song_ended = 0.0
+        self.blessed = 0.0
+        self._song = -1
+        self._times: list[float] = []
+        self._you: list[float] = []
+        self._bread: list[tuple[float, str]] = []
+        self._prayer: float | None = None
+        self._name = -99.0
+        self._sure = False
+        self._low = 0
+        self._table = self._soft = -999.0
+
+    # What the words say ------------------------------------------------------------------------------------
+
+    def rate(self, now: float, seconds: float) -> float:
+        """Words a second: singing has about 0.9, talk 2.5, whatever is sung or said."""
+        return sum(at > now - seconds for at in self._times) / seconds
+
+    def last(self) -> float | None:
+        return self._times[-1] if self._times else None
+
+    def tail(self, count: int) -> str:
+        return " ".join(word for _, word in self.words[-count:])
+
+    def at_the_table(self, now: float) -> bool:
+        heard = {word for at, word in self._bread if at > now - 150}
+        return len(heard) >= 2 or "communion" in heard
+
+    def blessing_words(self) -> bool:
+        return bool(_BLESSING.search(self.tail(7)) or _RECEIVE.search(self.tail(6)))
+
+    def _praying(self, since: float) -> float:
+        return sum(_PRAYING.get(word, 0) for at, word in self.words if at > since)
+
+    # News --------------------------------------------------------------------------------------------------
+
+    def say(self, now: float, part: str) -> None:
+        if part in self.told:
+            return
+        self.told[part] = now
+        self.news.append((now, part))
+        # What was said of communion inside the sermon counts once the screen is taken back.
+        if part == BACK and self.communion and now - self._table < 300 and COMMUNION not in self.told:
+            self.told[COMMUNION] = now
+            self.news.append((now, COMMUNION))
+
+    def hand_over(self, now: float) -> None:
+        """Somebody else has the screen now: first whoever makes the announcements, if they are planned here."""
+        self.singing, self._prayer, self.since = False, None, now
+        if self.announcements and ANNOUNCEMENTS not in self.told:
+            self.phase = "between"
+            self.say(now, ANNOUNCEMENTS)
+        else:
+            self.phase = "sermon"
+            self.say(now, SERMON)
+
+    def take_back(self, now: float) -> None:
+        self._prayer = None
+        self.say(now, BACK)
+        if self.communion:
+            self.phase = "communion"
+        elif self.total > self.before:
+            self.phase = "response"
+        else:
+            self.phase, self.since = "closing", now
+
+    def bless(self, now: float) -> None:
+        self.say(now, BLESSING)
+        self.blessed = now
+
+    def take_back_blessing(self) -> None:
+        for part in (BLESSING, END):
+            self.told.pop(part, None)
+        self.withdrawn, self._low, self.phase = False, 0, "response"
+
+    @property
+    def announcing(self) -> bool:
+        return ANNOUNCEMENTS in self.told and SERMON not in self.told
+
+    # What comes in -----------------------------------------------------------------------------------------
+
+    def song(self, now: float, number: int, begins: bool) -> None:
+        self.singing = begins
+        if begins:
+            self._song, self._prayer = number, None
+            if self.phase in ("sermon", "communion") and number >= self.before:
+                self.phase = "response"
+                self.say(now, BACK)
+            return
+        self.song_ended = now
+        if number == self.before - 1 and self.phase == "worship":
+            self.phase, self.since = "between", now
+        if number == self.total - 1 and number >= self.before:
+            self.phase, self.since = "closing", now
+
+    def tick(self, now: float) -> None:
+        """What silence says."""
+        if BLESSING in self.told and END not in self.told and not self._sure:
+            self._doubt_blessing(now)
+        if not self.words or self.singing:
+            return
+        last = self.words[-1][0]
+        quiet = now - last
+        if self._prayer is not None:
+            settled = quiet >= 10 and last - self._prayer >= 6 and self._praying(last - 25) >= 3.5
+            if settled or (quiet >= 3 and last - self._name <= 1.5):
+                if self.phase == "between" and last > self.song_ended + 4:
+                    self.hand_over(now)
+                elif self.phase == "sermon" and now - self.since > SHORTEST_SERMON:
+                    self.take_back(now)
+        over = self.phase == "closing" and BLESSING in self.told and not self.withdrawn
+        if over and quiet >= 10 and last - self.since > 40 and self.rate(last, 20) >= 1.5:
+            self.say(now, END)
+
+    def _doubt_blessing(self, now: float) -> None:
+        """A blessing is spoken. When it goes at the pace of singing, they are singing."""
+        if self.withdrawn:
+            if self.rate(now, 20) >= 1.9:
+                self._bless_again(now, now - 15)
+            return
+        gone = now - self.blessed
+        window = min(30.0, gone)
+        count = sum(at > now - window for at in self._times)
+        self._low = self._low + 1 if gone >= 15 and count / window < 1.4 and count >= 6 else 0
+        self.withdrawn = self._low >= 5
+
+    def _bless_again(self, now: float, since: float) -> None:
+        self.withdrawn, self._low, self.blessed = False, 0, since
+        self.news.append((now, BLESSING))
+
+    def word(self, now: float, word: str) -> None:
+        word = spoken(word)
+        self._times = [at for at in self._times if at > now - 200] + [now]
+        self.words = [each for each in self.words if each[0] > now - 40] + [(now, word)]
+        self._you = [at for at in self._you if at > now - 240] + [now] * (word.strip("'") in _YOU)
+        self._bread = [each for each in self._bread if each[0] > now - 150] + [(now, word)] * (word in _TABLE)
+        if BLESSING in self.told and _BLESSING_FOR_SURE.search(self.tail(6)):
+            self._sure = True
+            if self.withdrawn:
+                self._bless_again(now, now)
+        self._hear_offering(now)
+        ended = self._hear_prayer(now)
+        if self.phase == "between":
+            self._hear_hand_over(now, word, ended)
+            return
+        if self.phase == "sermon" and now - self.since > SHORTEST_SERMON and ended:
+            if self._prayer is not None and sum(at > self._prayer - 1 for at in self._you) >= 5:
+                self.take_back(now)
+                return
+            self._soft = now  # a prayer closed, but too few words of it were made out to be sure
+        if self._hear_communion(now):
+            return
+        if self.phase == "closing" and now - self.since > 1:
+            self._hear_blessing(now, word)
+        if ended:
+            self._prayer = None
+
+    def _hear_offering(self, now: float) -> None:
+        if OFFERING in self.told or self.phase not in ("worship", "between"):
+            return
+        # A phrase this clear does not wait for the song to be over: no song has these words.
+        if _OFFERING_FOR_SURE.search(self.tail(6)):
+            self.say(now, OFFERING)
+        elif self.phase == "worship" and not self.singing and self._song < self.before:
+            lately = {word for at, word in self.words if at > max(now - 22, self.song_ended - 2)}
+            if _OFFERING.search(self.tail(6)) or sum(_GIVING.get(word, 0) for word in lately) >= 3:
+                self.say(now, OFFERING)
+
+    def _hear_prayer(self, now: float) -> bool:
+        """Whether a prayer ends with this word."""
+        if self._prayer is not None and now - self._prayer >= 6 and _IN_THE_NAME.search(self.tail(6)):
+            self._name = now
+        if self._prayer is None and _PRAYER_OPENS.search(self.tail(5)):
+            self._prayer = now
+        if self._prayer is None and self._praying(now - 20) >= (9 if self.phase == "sermon" else 8):
+            self._prayer = now - 15
+        closes = bool(_PRAYER_CLOSES.search(self.tail(7)))
+        ended = self._prayer is not None and now - self._prayer >= 6 and closes
+        if self._prayer is None and closes:
+            # Its opening was not made out: what was said in the last 40 s tells.
+            thick = sum(_PRAYING.get(word, 0) for _, word in self.words if word not in ("we", "us"))
+            if thick >= 7 and sum(word in _YOU for _, word in self.words) >= 4:
+                self._prayer, ended = now - 30, True
+        if self._prayer is not None and now - self._prayer > 240:
+            self._prayer = None
+        return ended
+
+    def _hear_hand_over(self, now: float, word: str, ended: bool) -> None:
+        """Early costs little here: whoever speaks next has the button, and the last song is over."""
+        if self.announcements and ANNOUNCEMENTS not in self.told and _WELCOME.search(self.tail(8)):
+            self.hand_over(now)
+            return
+        ended = ended or (self._name > self.song_ended + 4 and now - self._name > 3)
+        amen = word in _AMEN and now - self.song_ended > 4
+        talk = now - self.since > (600 if self.announcing else 60) and self.rate(now, 20) >= 1.8
+        if (self.rate(now, 15) >= 1.3 and (ended or amen)) or talk:
+            self.hand_over(now)
+
+    def _hear_communion(self, now: float) -> bool:
+        if not self.communion or COMMUNION in self.told or not _COMMUNION.search(self.tail(6)):
+            return False
+        if self.phase == "sermon" and BACK not in self.told:
+            self._table = now
+            if now - self._soft < 60:
+                self.take_back(now)
+                return True
+        elif self.phase in ("communion", "response") and not self.singing:
+            self.say(now, COMMUNION)
+            return True
+        return False
+
+    def _hear_blessing(self, now: float, word: str) -> None:
+        if BLESSING not in self.told:
+            talk = sum(at > max(self.since + 1, now - 8) for at, _ in self.words) >= 12
+            if (
+                _BLESSING.search(self.tail(7))
+                or (_PRAYER_OPENS.search(self.tail(5)) and self.rate(now, 8) >= 1.5)
+                or (talk and (self.rate(now, 15) >= 1.8 or now - self.since < 15))
+            ):
+                self.bless(now)
+        blessed = BLESSING in self.told and not self.withdrawn and now - self.blessed > 8
+        if blessed and END not in self.told and word in _AMEN and self.rate(now, 20) >= 1.3:
+            self.say(now, END)

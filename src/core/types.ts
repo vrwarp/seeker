@@ -19,6 +19,19 @@ export type MatchMode = 'verbatim' | 'semantic';
 /** What kind of thing an item is; it selects the prompt and the tracking policy. */
 export type ItemKind = 'song' | 'sermon' | 'reading' | 'other';
 
+/**
+ * A part of the service that is no song. `after-sermon` is the moment the preacher is done and the screen is Seeker's
+ * again; no item belongs to it.
+ */
+export type ServicePart =
+  | 'offering'
+  | 'announcements'
+  | 'sermon'
+  | 'after-sermon'
+  | 'communion'
+  | 'blessing'
+  | 'end';
+
 /** One slide the presenter can show, with the words that signal it. */
 export interface Cue {
   /** 0-based slide index inside the item's deck, as the presenter numbers it. */
@@ -62,6 +75,8 @@ export interface Item {
   empty?: number[];
   /** Guidance for the whole item, in plain words. */
   notes?: string;
+  /** Which part of the service it belongs to, where the plan says so. */
+  part?: ServicePart;
   deck?: DeckRef;
   /** BCP-47 language the item is spoken or sung in. */
   language?: string;
@@ -241,6 +256,11 @@ export interface Presenter {
    */
   deckAfter?(deck: DeckRef): Promise<Deck | null>;
   /**
+   * Everything of the service, in order, as `deckAfter` gives it. Changes nothing. Optional: following a whole service
+   * needs it.
+   */
+  runningOrder?(): Promise<Deck[]>;
+  /**
    * The words on the slide that is on screen right now. Null when nothing with words is showing or the presenter
    * cannot say. Optional: Seeker uses it only to check that a slide number means the slide it expects.
    */
@@ -346,6 +366,45 @@ export interface Brain {
   /** Close the session. Resolves with the final usage. */
   stop(): Promise<BrainUsage>;
   on(listener: (event: BrainEvent) => void): () => void;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Guide: where are we in the service?
+// ---------------------------------------------------------------------------------------------------------
+
+/** What a guide is told when the service begins. */
+export interface GuideContext {
+  songs: Item[];
+  /** How many of them come before the sermon. */
+  beforeSermon: number;
+  communion: boolean;
+  /** Announcements are made after the last song before the sermon. */
+  announcements: boolean;
+}
+
+export type GuideEvent =
+  | Extract<BrainEvent, { type: 'status' | 'transcript' | 'error' | 'wire' }>
+  | (Extract<BrainEvent, { type: 'place' | 'due' }> & { itemId: string })
+  /** A part of the service begins: the slides that belong to it, or nobody's. */
+  | { type: 'part'; part: ServicePart; atMs: number };
+
+/**
+ * Follows a whole service, where a brain follows one item. It hears everything, says which song is sung and what is due
+ * on screen, the first slide before the singing included, and when somebody else has the screen. The engine then needs
+ * no brain for each item.
+ */
+export interface Guide {
+  readonly id: string;
+  start(context: GuideContext): Promise<void>;
+  pushAudio(frame: AudioFrame): void;
+  /** A person put this slide of a song up. */
+  moved(item: Item, index: number): void;
+  /** A person opened what belongs to this part. */
+  opened(part: ServicePart): void;
+  /** What it asked for did not happen: this is still up, or with null something that is no song. */
+  screenIs(itemId: string | null, index: number): void;
+  stop(): Promise<BrainUsage>;
+  on(listener: (event: GuideEvent) => void): () => void;
 }
 
 // ---------------------------------------------------------------------------------------------------------

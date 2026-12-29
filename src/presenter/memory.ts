@@ -103,6 +103,14 @@ export class MemoryPresenter implements Presenter {
     return next ? { ...next, slides: next.slides.map((slide) => ({ ...slide })) } : null;
   }
 
+  async runningOrder(): Promise<Deck[]> {
+    await this.#delay();
+    return [...this.#decks.values()].map((deck) => ({
+      ...deck,
+      slides: deck.slides.map((slide) => ({ ...slide })),
+    }));
+  }
+
   async currentIndex(deck: DeckRef): Promise<number | null> {
     await this.#delay();
     if (deck.id !== this.#activeId) return null;

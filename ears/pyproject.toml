@@ -8,6 +8,8 @@ dependencies = ["numpy>=2.0"]
 [project.optional-dependencies]
 # What the listening model needs. Following and timing are numpy alone, and are tested without it.
 model = ["torch>=2.6", "transformers==5.27.1", "safetensors>=0.4", "huggingface_hub>=0.30"]
+# What a whole service needs besides: the recognizer of spoken words.
+service = ["sherpa-onnx==2.0.4"]
 dev = ["pytest>=8", "ruff>=0.9"]
 
 [build-system]

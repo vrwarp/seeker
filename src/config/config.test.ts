@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { communionToday } from '../app/build.ts';
 import { ConfigError, loadConfig, parseConfig, substituteEnv } from './config.ts';
 
 const env = { GEMINI_API_KEY: 'key-123', ORDO_PIN: '246810' };
@@ -224,5 +225,16 @@ describe('listening on this computer', () => {
       model: '/etc/seeker/model',
     });
     expect(paths('python3', '~/model')).toMatchObject({ python: 'python3', model: '~/model' });
+  });
+
+  it('follows whole services when asked, with communion on first Sundays', () => {
+    const brain = (more: object) =>
+      parseConfig({ brain: { kind: 'ears', ...more } }, '/etc/seeker', {}).brain;
+    const both = brain({ wholeService: true, communionOnFirstSundays: true });
+    expect(both).toMatchObject({ wholeService: true, communionOnFirstSundays: true });
+    expect(communionToday(both, new Date(2026, 11, 6))).toBe(true);
+    expect(communionToday(both, new Date(2026, 11, 13))).toBe(false);
+    expect(communionToday(both, new Date(2026, 11, 7))).toBe(false); // a Monday
+    expect(communionToday(brain({}), new Date(2026, 11, 6))).toBe(false);
   });
 });

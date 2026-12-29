@@ -14,6 +14,7 @@ import { createAudioSource, withKeepalive } from '../audio/index.ts';
 import { Duplex1Brain } from '../brain/duplex1.ts';
 import { EarsBrain } from '../brain/ears/ears.ts';
 import { EarsProcess } from '../brain/ears/process.ts';
+import { ServiceEars } from '../brain/ears/service.ts';
 import { ScriptedBrain, type ScriptStep } from '../brain/scripted.ts';
 import type {
   AudioConfig,
@@ -24,11 +25,12 @@ import type {
   TimekeeperName,
 } from '../config/config.ts';
 import { ConfigError } from '../config/config.ts';
-import type { AudioSource, Brain, Deck, Item, Plan, Presenter } from '../core/types.ts';
+import type { AudioSource, Brain, Deck, Guide, Item, Plan, Presenter } from '../core/types.ts';
 import { DEFAULT_ENGINE_POLICY, Engine, type EngineOptions, type EnginePolicy } from '../engine/engine.ts';
 import { TrackerFollower } from '../follower/tracker.ts';
 import { recordAudio } from '../journal/journal.ts';
 import { deckMatches, itemFromDeck, loadPlanFile, type PlanDraft, resolvePending } from '../plan/index.ts';
+import type { DeckItems } from '../plan/running-order.ts';
 import { MemoryPresenter } from '../presenter/memory.ts';
 import { OrdoPresenter } from '../presenter/ordo.ts';
 import { ProPresenterPresenter } from '../presenter/propresenter.ts';
@@ -72,8 +74,16 @@ export function buildEars(
       'seeker_ears.serve',
       ...(config.model ? ['--model', config.model] : []),
       ...(library && config.remember !== false ? ['--library', library] : []),
+      ...(config.wholeService ? ['--service'] : []),
     ],
   });
+}
+
+export interface Listeners {
+  /** Makes the brain for one item. */
+  createBrain: (item: Item) => Brain;
+  /** Makes what follows the whole service, when that is what the configuration asks for. */
+  createGuide?: () => Guide;
 }
 
 /** A function that makes the brain for one item. */
@@ -81,6 +91,13 @@ export async function buildBrainFactory(
   config: BrainConfig,
   options: { wire: boolean; library?: string },
 ): Promise<(item: Item) => Brain> {
+  return (await buildListeners(config, options)).createBrain;
+}
+
+export async function buildListeners(
+  config: BrainConfig,
+  options: { wire: boolean; library?: string },
+): Promise<Listeners> {
   if (config.kind === 'scripted') {
     let steps: ScriptStep[] = [];
     if (config.script) {
@@ -88,26 +105,31 @@ export async function buildBrainFactory(
       if (!Array.isArray(parsed)) throw new ConfigError(`${config.script} must be a list of script steps`);
       steps = parsed as ScriptStep[];
     }
-    return () => new ScriptedBrain(steps);
+    return { createBrain: () => new ScriptedBrain(steps) };
   }
   if (config.kind === 'ears') {
     const ears = buildEars(config, options.library);
     // The model takes seconds to load: begin now, not when the first song does. What goes wrong is said then.
     ears.ready().catch(() => undefined);
-    return () => new EarsBrain(ears, { wire: options.wire });
+    return {
+      createBrain: () => new EarsBrain(ears, { wire: options.wire }),
+      ...(config.wholeService ? { createGuide: () => new ServiceEars(ears, { wire: options.wire }) } : {}),
+    };
   }
-  return () =>
-    new Duplex1Brain({
-      endpoint: { apiKey: config.apiKey, ...(config.baseUrl ? { baseUrl: config.baseUrl } : {}) },
-      model: config.model,
-      thinkingLevel: config.thinkingLevel,
-      ...(config.voice ? { voice: config.voice } : {}),
-      ...(config.language ? { language: config.language } : {}),
-      profile: config.profile,
-      session: { stallAfterMs: config.stallSeconds * 1000 },
-      ...(config.generationConfig ? { generationConfig: config.generationConfig } : {}),
-      wire: options.wire,
-    });
+  return {
+    createBrain: () =>
+      new Duplex1Brain({
+        endpoint: { apiKey: config.apiKey, ...(config.baseUrl ? { baseUrl: config.baseUrl } : {}) },
+        model: config.model,
+        thinkingLevel: config.thinkingLevel,
+        ...(config.voice ? { voice: config.voice } : {}),
+        ...(config.language ? { language: config.language } : {}),
+        profile: config.profile,
+        session: { stallAfterMs: config.stallSeconds * 1000 },
+        ...(config.generationConfig ? { generationConfig: config.generationConfig } : {}),
+        wire: options.wire,
+      }),
+  };
 }
 
 /** What keeps the place in an item and what decides when to switch, each by its name. */
@@ -166,17 +188,18 @@ export interface Pieces {
   draft: PlanDraft;
   presenter: Presenter;
   createBrain: (item: Item) => Brain;
+  createGuide?: () => Guide;
 }
 
 /** Everything that lasts for the whole run. The audio source and the engine are rebuilt per start. */
 export async function buildPieces(config: SeekerConfig): Promise<Pieces> {
   const draft = await buildPlan(config);
   const presenter = buildPresenter(config.presenter, draft.plan);
-  const createBrain = await buildBrainFactory(config.brain, {
+  const listeners = await buildListeners(config.brain, {
     wire: config.journal.verbose,
     library: songLibrary(config.data),
   });
-  return { draft, presenter, createBrain };
+  return { draft, presenter, ...listeners };
 }
 
 /** The engine's settings as the engine takes them. Replays use it too, so that they run what a service would. */
@@ -186,6 +209,29 @@ export function enginePolicy(config: SeekerConfig['engine']): EnginePolicy {
     ...policy,
     maxSessionMs: maxSessionMinutes * 60_000,
     presenterTimeoutMs: DEFAULT_ENGINE_POLICY.presenterTimeoutMs,
+  };
+}
+
+/** Whether there is communion today, for a church that has it on the first Sunday of the month. */
+export function communionToday(config: BrainConfig, today = new Date()): boolean {
+  if (config.kind !== 'ears' || !config.communionOnFirstSundays) return false;
+  return today.getDay() === 0 && today.getDate() <= 7;
+}
+
+/** How the item of a deck is found, by the plan. */
+export function deckItems(draft: PlanDraft): Required<DeckItems> {
+  return {
+    // A deck the plan does not mention is still followed: its own slides become the item.
+    adoptDeck: (deck: Deck) =>
+      deck.slides.some((slide) => slide.enabled && slide.text.trim() !== '') ? itemFromDeck(deck) : null,
+    // The plan may say which deck an item expects, by name; that beats matching on the item's title.
+    matchDeck: (deck: Deck) =>
+      draft.pending.find((pending) => pending.deck !== undefined && deckMatches(pending.deck, deck))
+        ?.itemId ?? null,
+    resolveItem: (item: Item, deck: Deck) =>
+      draft.pending.some((pending) => pending.itemId === item.id)
+        ? resolvePending(draft, item.id, deck)
+        : item,
   };
 }
 
@@ -208,18 +254,11 @@ export function buildEngine(
       (missingMs) => reportGap(missingMs),
     ),
     createBrain: pieces.createBrain,
+    ...(pieces.createGuide
+      ? { createGuide: pieces.createGuide, communion: communionToday(config.brain) }
+      : {}),
     ...buildFollowing(config),
-    // A deck the plan does not mention is still followed: its own slides become the item.
-    adoptDeck: (deck: Deck) =>
-      deck.slides.some((slide) => slide.enabled && slide.text.trim() !== '') ? itemFromDeck(deck) : null,
-    // The plan may say which deck an item expects, by name; that beats matching on the item's title.
-    matchDeck: (deck: Deck) =>
-      draft.pending.find((pending) => pending.deck !== undefined && deckMatches(pending.deck, deck))
-        ?.itemId ?? null,
-    resolveItem: (item: Item, deck: Deck) =>
-      draft.pending.some((pending) => pending.itemId === item.id)
-        ? resolvePending(draft, item.id, deck)
-        : item,
+    ...deckItems(draft),
     policy: {
       ...enginePolicy(config.engine),
       armed: resume.resuming ? resume.armed : config.engine.armed,

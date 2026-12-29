@@ -1515,6 +1515,18 @@ describe('OrdoPresenter: what comes next', () => {
     expect(await driver.currentIndex(DECK_B)).toBe(0);
   });
 
+  it('gives the whole running order, each item once', async () => {
+    const { hub, driver } = await connected();
+    const order = await driver.runningOrder();
+    const ids = order.map((deck) => deck.ref.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.indexOf(DECK_A.id)).toBeLessThan(ids.indexOf(DECK_B.id));
+    expect(order.find((deck) => deck.title === 'pic')?.slides).toEqual([]);
+    expect(hub.got('live.event')).toEqual([]);
+    await driver.goTo(DECK_B, 0);
+    expect(await driver.currentIndex(DECK_B)).toBe(0);
+  });
+
   it('says so when nothing comes after, or the deck is not in the playlist', async () => {
     const { driver } = await connected();
     expect(await driver.deckAfter({ driver: 'ordo', id: 'item-action' })).toBeNull();

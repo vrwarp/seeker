@@ -77,6 +77,14 @@ const brain = z.discriminatedUnion('kind', [
     model: z.string().optional(),
     /** `false`: keep nothing of the songs heard. Otherwise they are followed better the next time they are sung. */
     remember: z.boolean().optional(),
+    /**
+     * Follow the whole service and not only the song that is open: the next song's first slide before it is sung, the
+     * offering, the way into the sermon and out of it. Needs a presenter that gives its running order (ordo, memory) and
+     * the word recognizer; see ears/README.md.
+     */
+    wholeService: z.boolean().optional(),
+    /** There is communion on the first Sunday of a month, though the running order does not say so. */
+    communionOnFirstSundays: z.boolean().optional(),
   }),
   z.strictObject({
     kind: z.literal('scripted'),
