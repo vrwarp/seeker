@@ -29,6 +29,9 @@ WORD_LAG_S = 2
 OPEN_QUIET_S = 5
 """The next song's first slide comes up when nobody has said a word for so long."""
 OPEN_QUIET_AFTER_TALK_S = 10
+OPEN_WAIT_S = 75
+"""A first slide nobody has sung by then was put up too early: people pray in silence. It comes down. In 52 services
+those that were right were sung within 60 s."""
 """The same after the sermon, when whoever took over goes on talking."""
 TALK_WORDS = 8
 """Words in five seconds that take a slide down again."""
@@ -151,6 +154,9 @@ class _Screen:
         self.last: _Part | None = None
         """The song that was on last."""
         self._opening: _Part | None = None
+        self._opened = 0.0
+        self._in_vain: _Part | None = None
+        """Its first slide has been up for nothing: not again before somebody has talked."""
         self._talked_over = False
         self._reflecting = False
         """Communion is explained or taken: its song may come late, but not over the words."""
@@ -285,12 +291,16 @@ class _Screen:
         quiet = OPEN_QUIET_AFTER_TALK_S if first and self._long_talk else OPEN_QUIET_S
         if self._opening is not None and self._opening is not part:
             self._opening = None
+        if service.said(5) >= TALK_WORDS:
+            self._in_vain = None
         if self._opening is None:
             at_start = self.last is None and now < 3
-            if self._sung is None and (at_start or service.said(quiet) == 0):
-                self._opening = part
+            if self._sung is None and part is not self._in_vain and (at_start or service.said(quiet) == 0):
+                self._opening, self._opened = part, now
         elif service.said(5) >= TALK_WORDS:
             self._opening = None
+        elif now - self._opened >= OPEN_WAIT_S:
+            self._opening, self._in_vain, self._why = None, part, "unsung"
 
     def _find_talk(self, now: float) -> None:
         """Late in a song, words that are not the song's: somebody prays or speaks over the last chords."""

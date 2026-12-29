@@ -202,6 +202,21 @@ def test_a_person_who_opens_the_sermon_has_handed_over():
     assert day.shows == [(day.shows[0][0], 0, 0)]
 
 
+def test_a_first_slide_nobody_sings_comes_down_until_somebody_has_talked():
+    day = Day()
+    day.quiet(6)
+    day.sung(0)
+    day.quiet(12)
+    assert day.up == (1, 0)
+    day.quiet(90)
+    assert day.up == (1, None)
+    day.quiet(60)
+    assert day.up == (1, None)
+    day.say(TALK, 2)
+    day.quiet(8)
+    assert day.up == (1, 0)
+
+
 def test_an_unplanned_song_is_next():
     day = Day()
     day.quiet(6)
