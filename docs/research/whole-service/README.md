@@ -5,6 +5,7 @@ What was tried to let Seeker run the slides of a whole service by itself, and ho
 - [`report.html`](report.html): the results. Four fair tests on 38 services never played before, a
   comparison with the human operator, what is still weak, and an appendix with every idea, why it failed
   and what would make it worth another look. Open it in a browser.
+- [`METHOD.md`](METHOD.md): how it was done, step by step, to do it again with your own services.
 - [`code/`](code): the experiment scripts, kept as a record. **None of this is part of Seeker**, it isn't
   tested, and it was written to be tried quickly, not to be read.
 
@@ -24,6 +25,6 @@ The scripts read best in this order:
 
 ## What is left out
 
-The recordings, lyrics, song sheets, set lists, transcripts, answer keys and raw logs belong to other
-people and are never committed. The scripts can't run without them. `/WORK` and `/SEEKER` stand for the
+The recordings, lyrics, song sheets, set lists, transcripts, answer keys and raw logs are not here: the songs belong to
+other people. The scripts can't run without them. `/WORK` and `/SEEKER` stand for the
 working folder and this repository, and `CHURCH` for the church's name.
