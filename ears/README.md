@@ -45,7 +45,8 @@ The words are made out by [Parakeet TDT-CTC 110M](https://huggingface.co/nvidia/
 known fingerprint.
 
 [`words.py`](seeker_ears/words.py) turns speech into words, [`parts.py`](seeker_ears/parts.py) tells from them and from the
-songs which part of the service it is, and [`service.py`](seeker_ears/service.py) decides what is on the screen. On a
+songs which part of the service it is, [`leaving.py`](seeker_ears/leaving.py) hears when the band leaves the sheet, and
+[`service.py`](seeker_ears/service.py) decides what is on the screen. On a
 MacBook Air (M4) both models and all the rest take about a third of a second for each second of sound.
 
 ## How it works
@@ -177,7 +178,6 @@ presenter that can say what comes next: ordo can, ProPresenter cannot yet. `engi
   word (six letters or more) that is both in its name and on its slides. Of slides that each add to the one before, the
   last is shown. The song after it is listened for meanwhile.
 - **It has no such word**, such as a trigger for the lights: it is left to a person.
-
 
 ## What is known about it
 

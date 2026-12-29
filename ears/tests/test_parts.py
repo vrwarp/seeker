@@ -143,3 +143,36 @@ def test_a_blessing_at_the_pace_of_singing_is_none():
         day.quiet(0.6)
     assert day.parts.withdrawn
     assert END not in day.found
+
+
+def test_a_sermon_without_a_prayer_ends_when_the_preacher_moves_to_communion():
+    day = sermon(communion=True)
+    day.talk(1200)
+    day.say("we are going to move into a time of communion")
+    assert day.found == [SERMON, BACK, COMMUNION]
+
+
+def test_in_a_prayer_the_same_words_end_nothing():
+    day = sermon(communion=True)
+    day.talk(1200)
+    day.say(PRAYER)
+    day.say("as we move into this time of communion")
+    assert day.found == [SERMON]
+    day.say(AMEN)
+    assert day.found == [SERMON, BACK, COMMUNION]
+
+
+def test_bread_and_cup_are_communion_once_the_sermon_is_over():
+    day = sermon(communion=True)
+    day.talk(1200)
+    day.say(PRAYER)
+    day.say(AMEN)
+    day.say("come and take one of the bread in the cup back to your seat")
+    assert day.found == [SERMON, BACK, COMMUNION]
+
+
+def test_without_communion_in_the_plan_nobody_waits_for_it():
+    day = sermon()
+    day.talk(1200)
+    day.say("we are going to move into a time of communion")
+    assert day.found == [SERMON]

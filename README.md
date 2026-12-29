@@ -104,6 +104,7 @@ Each row is one interface in [`src/core/types.ts`](src/core/types.ts) and one se
    For the sound, bring a feed from the mixer (an aux or matrix send with the singers and the speaker in it) into the
    Mac through a sound card. Sound from a card needs ffmpeg (`brew install ffmpeg`); `node bin/seeker.mjs devices` lists
    the inputs, and `audio.device` picks one. macOS asks once whether the terminal may use the microphone: say yes.
+
 2. In ProPresenter: Settings > Network, turn on **Enable Network** and note the port. With ordo: put its address and the
    operate PIN under `presenter`, as the example shows.
 3. Optionally write a plan for the service: see [Inputs](#inputs-slides-lyrics-notes). Without one, Seeker
@@ -140,15 +141,16 @@ Other commands: `seeker plan --prompt` shows the plan and exactly what the model
 With `brain.kind: ears` and `wholeService: true`, one listener follows the service from the first song to the blessing
 and not only the song that is open:
 
-| When                      | What Seeker does                                                                            |
-| ------------------------- | ------------------------------------------------------------------------------------------- |
-| Before a song             | Opens it on its first slide before it is sung, but not while somebody is still talking      |
-| The offering is announced | Puts the offering slide up, then the next song's first slide                                |
-| Announcements             | Opens their deck and leaves the screen to whoever makes them                                |
-| The sermon begins         | Opens the sermon's deck on its first slide and **touches nothing until the sermon is over** |
-| The sermon is over        | Takes the screen back when the next song comes, or opens the communion deck                 |
-| Communion                 | Keeps the song's words off the screen while communion is explained                          |
-| The blessing              | Opens its deck; without one, takes the last song's words off                                |
+| When                      | What Seeker does                                                                                       |
+| ------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Before a song             | Opens it on its first slide before it is sung, but not while somebody is still talking                 |
+| The offering is announced | Puts the offering slide up, then the next song's first slide                                           |
+| The band leaves the sheet | Goes along when a slide that has followed here before, today or on an earlier Sunday, is plainly heard |
+| Announcements             | Opens their deck and leaves the screen to whoever makes them                                           |
+| The sermon begins         | Opens the sermon's deck on its first slide and **touches nothing until the sermon is over**            |
+| The sermon is over        | Takes the screen back when the next song comes, or opens the communion deck                            |
+| Communion                 | Keeps the song's words off the screen while communion is explained                                     |
+| The blessing              | Opens its deck; without one, takes the last song's words off                                           |
 
 It needs three things:
 
