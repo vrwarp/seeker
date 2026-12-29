@@ -128,7 +128,8 @@ Each row is one interface in [`src/core/types.ts`](src/core/types.ts) and one se
    or the console's Stop ends the service.
 
 If the machine or the program dies mid-service, run the same command again: Seeker resumes on the same item,
-armed as it was, and tells the model which slide is showing. `--fresh` starts over instead.
+armed as it was, and tells the model which slide is showing. When it follows the whole service, it also remembers
+which part it was and since when, so a restart in the middle of the sermon still ends with the sermon. `--fresh` starts over instead.
 
 To measure Seeker and your operators on videos of past services, see
 [golden and tuning sets](golden/README.md).

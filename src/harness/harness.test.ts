@@ -41,7 +41,7 @@ function world(script: ScriptStep[] = [], options: { failStart?: string } = {}) 
   const presenter = MemoryPresenter.fromItems(plan.items);
   const audio = new TestAudio();
   const clock = new ManualClock();
-  const builds: { itemId: string | null; armed: boolean; resuming: boolean }[] = [];
+  const builds: Parameters<FollowHost['buildEngine']>[0][] = [];
   const contexts: BrainContext[] = [];
   let engine: Engine | null = null;
   const host: FollowHost = {
@@ -237,6 +237,28 @@ describe('surviving a crash', () => {
     const texts = (await after.records()).map((record) => record.text);
     expect(texts).toContain('Resumed after an interruption (start 2)');
     expect(texts).toContain('Slide 2 shown by model');
+  });
+
+  it('hands over which part of the service it was, and since when', async () => {
+    const store = join(dir, 'service.sqlite');
+    const first = world();
+    const before = await SeekerHarness.open({ store, host: first.host });
+    await before.follow(plan.title);
+    await until(() => first.engine()?.state === 'following');
+    first.engine()!.log.emit({ type: 'service.part', part: 'sermon' });
+    first.engine()!.arm('desk');
+    await until(async () => (await before.service()).armed);
+
+    const second = world();
+    const after = await SeekerHarness.open({ store, host: second.host });
+    open.push(after);
+    expect(await after.follow(plan.title)).toEqual({ resumed: true });
+    await until(() => second.engine()?.state === 'following');
+    expect(second.builds[0]).toMatchObject({
+      resuming: true,
+      part: { part: 'sermon' },
+    });
+    expect(Date.parse(second.builds[0]!.part!.at)).toBe(first.clock.wall().getTime());
   });
 
   it('starts afresh instead when asked to', async () => {

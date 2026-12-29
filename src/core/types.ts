@@ -32,6 +32,12 @@ export type ServicePart =
   | 'blessing'
   | 'end';
 
+/** The part of the service it is, and the wall-clock ISO time it began. */
+export interface PartSince {
+  part: ServicePart;
+  at: string;
+}
+
 /** One slide the presenter can show, with the words that signal it. */
 export interface Cue {
   /** 0-based slide index inside the item's deck, as the presenter numbers it. */
@@ -399,8 +405,11 @@ export interface Guide {
   pushAudio(frame: AudioFrame): void;
   /** A person put this slide of a song up. */
   moved(item: Item, index: number): void;
-  /** A person opened what belongs to this part. */
-  opened(part: ServicePart): void;
+  /**
+   * A person opened what belongs to this part. `sinceMs`: it has been this part since then, on the clock of the sound,
+   * so below 0 when that was before this guide began to listen.
+   */
+  opened(part: ServicePart, sinceMs?: number): void;
   /** What it asked for did not happen: this is still up, or with null something that is no song. */
   screenIs(itemId: string | null, index: number): void;
   stop(): Promise<BrainUsage>;
@@ -577,6 +586,11 @@ export type SeekerEventBody =
   | { type: 'engine.armed'; armed: boolean; by: string }
   | { type: 'item.start'; itemId: string; title: string; kind: ItemKind; cues: number; deck?: DeckRef }
   | { type: 'item.end'; itemId: string; reason: string }
+  /**
+   * Another part of the service begins, or with null the songs before the sermon go on. `since`: when it began, as
+   * wall-clock ISO time, if that was not now.
+   */
+  | { type: 'service.part'; part: ServicePart | null; since?: string }
   | { type: 'audio.level'; rms: number; peak: number }
   /** A live input stalled and silence was sent in its place for this long. Reported once the input is back. */
   | { type: 'audio.gap'; missingMs: number }

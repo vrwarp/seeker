@@ -151,6 +151,8 @@ class _Screen:
         self._why = ""
         self.last: _Part | None = None
         """The song that was on last."""
+        self.unsure = False
+        """This began in the middle of the service: which song was the last one is not known until one is heard."""
         self._opening: _Part | None = None
         self._talked_over = False
         self._reflecting = False
@@ -210,6 +212,13 @@ class _Screen:
             self._sung = (part, part.first)  # it stays, until its slides are due
         self.last, self._opening = part, None
 
+    def past_the_songs(self) -> None:
+        """The songs before the sermon are over, whether or not they were heard here."""
+        before = self._service.songs[: self._service.before]
+        if before and (self.last is None or self.last in before):
+            self.last = before[-1]
+            self.last.over = True
+
     def part(self, name: str) -> None:
         """What is up is no longer a song's: whoever is told of this part shows what belongs to it, or nothing."""
         if name == BACK:
@@ -222,9 +231,7 @@ class _Screen:
         elif name == "offering":
             self._hold = self._service.now + OFFERING_SLIDE_S
         elif name == SERMON:
-            self.last = self._service.last_before_sermon()
-            if self.last:
-                self.last.over = True
+            self.past_the_songs()
         elif name in (BLESSING, END):
             self.ended = True
 
@@ -289,6 +296,7 @@ class _Screen:
         back = BACK in service.parts.told
         first = part is not None and part is service.first_after_sermon()
         may = part is not None and not self.ended and part.begun is None and (self.last is None or self.last.over)
+        may = may and not (self.unsure and self.last is None)
         if not may or (first and not back) or (service.held and not back):
             self._opening = None
             return
@@ -392,9 +400,6 @@ class Service:
     def first_after_sermon(self) -> _Part | None:
         return self.songs[self.before] if self.before < len(self.songs) else None
 
-    def last_before_sermon(self) -> _Part | None:
-        return self.songs[self.before - 1] if self.before else None
-
     def run_of(self, part: _Part) -> int:
         """The longest run of letters of this song in what was just heard."""
         return max((longest_run(letters_of(rows), part.whole) for rows in self._rows), default=0)
@@ -458,8 +463,20 @@ class Service:
             self._at = max(self._at, self.before)
             parts.bless(self.now)
         else:
+            if name in (COMMUNION, END):  # the sermon is over, whoever heard it
+                parts.told.setdefault(SERMON, self.now)
+                parts.told.setdefault(BACK, self.now)
+                self._at = max(self._at, self.before)
+                if name == END:
+                    parts.told.setdefault(BLESSING, self.now)
+                    parts.phase = "closing"
+                elif parts.phase != "response":
+                    parts.phase = "communion"
             parts.say(self.now, name)
         parts.news = [news for news in parts.news if news[1] != name]
+        if name in (ANNOUNCEMENTS, SERMON, BACK, COMMUNION, BLESSING, END):
+            self._screen.past_the_songs()
+        self._screen.unsure = self._screen.unsure or since is not None
         self._screen.part(name)
         self.now = now
 
