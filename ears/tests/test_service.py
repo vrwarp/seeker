@@ -183,6 +183,21 @@ def test_a_song_the_band_leaves_out():
     assert [part.number for part in day.service.songs] == [0, 2, 1, 3]
 
 
+def test_a_first_slide_nobody_sings_comes_down_until_somebody_has_talked():
+    day = Day()
+    day.quiet(6)
+    day.sung(0)
+    day.quiet(12)
+    assert day.up == (1, 0)
+    day.quiet(90)
+    assert day.up == (1, None)
+    day.quiet(60)
+    assert day.up == (1, None)
+    day.say(TALK, 2)
+    day.quiet(8)
+    assert day.up == (1, 0)
+
+
 def test_a_person_decides_which_song_it_is():
     day = Day()
     day.quiet(6)
@@ -200,21 +215,6 @@ def test_a_person_who_opens_the_sermon_has_handed_over():
     assert day.parts == []
     assert day.service.held
     assert day.shows == [(day.shows[0][0], 0, 0)]
-
-
-def test_a_first_slide_nobody_sings_comes_down_until_somebody_has_talked():
-    day = Day()
-    day.quiet(6)
-    day.sung(0)
-    day.quiet(12)
-    assert day.up == (1, 0)
-    day.quiet(90)
-    assert day.up == (1, None)
-    day.quiet(60)
-    assert day.up == (1, None)
-    day.say(TALK, 2)
-    day.quiet(8)
-    assert day.up == (1, 0)
 
 
 def test_an_unplanned_song_is_next():
