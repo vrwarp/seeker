@@ -150,6 +150,8 @@ class _Screen:
         self._why = ""
         self.last: _Part | None = None
         """The song that was on last."""
+        self.unsure = False
+        """This began in the middle of the service: which song was the last one is not known until one is heard."""
         self._opening: _Part | None = None
         self._talked_over = False
         self._reflecting = False
@@ -159,8 +161,6 @@ class _Screen:
         self._hold = self._again = 0.0
         """No first slide before the one, and nothing at all before the other: people are not worked against."""
         self.ended = False
-        self.unsure = False
-        """This began in the middle of the service: which song was the last one is not known until one is heard."""
 
     def due(self, at: float, part: _Part, slide: int | None, why: str) -> None:
         self._due.append((at, part, slide, why))
