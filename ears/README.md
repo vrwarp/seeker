@@ -49,6 +49,15 @@ is plainly the same and what it said of the last slides came true: with another 
 well as with no recording. `remember: false` under `brain`
 turns it off.
 
+The folder is only on the computer that Seeker runs on. To use another one, copy it there while Seeker is not running, and keep a
+copy somewhere private in case it is lost:
+
+```bash
+rsync -a --ignore-existing .seeker/songs/ OTHER-MAC:claude/seeker/.seeker/songs/
+```
+
+Which recordings are the newest is told by their file names, so keep the names. To forget a recording, delete its file.
+
 Without such a recording, a small learned model (`learned.py`, 80 KB, numpy only) weighs every hint: the last words, the pace, whole
 measures, how long slides take in this song, and where the music sounds as it did earlier in the song. Below 40% sure it does not
 move a slide by itself.
