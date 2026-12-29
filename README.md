@@ -188,6 +188,9 @@ Everything goes under `data:` (default `.seeker/`):
   protocol frame.
 - `sessions/<time>/audio.pcm`: the room audio, only with `journal.recordAudio: true`. Ask before you record
   people. A recording lets you replay the service against another prompt or model.
+- `songs/`: with `brain.kind: ears`, the songs heard so far, to follow them better the next time. No sound is
+  kept, but the lyrics are, so keep it private. [How it is used, and how to copy
+  it](ears/README.md#it-remembers-songs).
 
 ## Cost and conditions of use
 
