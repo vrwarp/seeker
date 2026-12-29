@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryPresenter } from '../presenter/memory.ts';
-import { slideNumbers } from './doctor.ts';
+import { slideNumbers, wholeService } from './doctor.ts';
 
 const deck = {
   id: 'song',
@@ -53,5 +53,24 @@ describe('seeker doctor: slide numbers', () => {
     (presenter as { screenText?: unknown }).screenText = undefined;
     presenter.operatorGoTo(1);
     expect(await check(presenter)).toBeNull();
+  });
+});
+
+describe('seeker doctor: the whole service', () => {
+  const none = { plan: { id: 'p', title: 'P', items: [] }, pending: [] };
+
+  it('says how it reads the running order', async () => {
+    const sermon = { id: 'talk', title: 'Sermon', slides: [{ text: 'Luke 15' }] };
+    const found = await wholeService(new MemoryPresenter([deck, sermon]), none);
+    expect(found.level).toBe('ok');
+    expect(found.detail).toBe(
+      'Before the sermon: "Amazing Grace". After it: no song. Slides for: sermon "Sermon"',
+    );
+  });
+
+  it('fails without songs, and with a presenter that has no running order', async () => {
+    expect((await wholeService(new MemoryPresenter([]), none)).level).toBe('FAIL');
+    const silent = Object.assign(new MemoryPresenter([deck]), { runningOrder: undefined });
+    expect((await wholeService(silent, none)).detail).toContain('does not tell Seeker its running order');
   });
 });

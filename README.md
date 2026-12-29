@@ -98,8 +98,14 @@ Each row is one interface in [`src/core/types.ts`](src/core/types.ts) and one se
 
 1. Copy [`seeker.config.example.yaml`](seeker.config.example.yaml) to `seeker.config.yaml` and edit it. Put
    the Gemini key in the environment (`GEMINI_API_KEY`), not in the file. On a Mac with Apple silicon you can do
-   without a key for songs: [install the listener](ears/README.md) and set `brain.kind: ears`.
-2. In ProPresenter: Settings > Network, turn on **Enable Network** and note the port.
+   without a key for songs: [install the listener](ears/README.md) and set `brain.kind: ears`. With ordo it can follow
+   [the whole service](#the-whole-service) that way.
+
+   For the sound, bring a feed from the mixer (an aux or matrix send with the singers and the speaker in it) into the
+   Mac through a sound card. Sound from a card needs ffmpeg (`brew install ffmpeg`); `node bin/seeker.mjs devices` lists
+   the inputs, and `audio.device` picks one. macOS asks once whether the terminal may use the microphone: say yes.
+2. In ProPresenter: Settings > Network, turn on **Enable Network** and note the port. With ordo: put its address and the
+   operate PIN under `presenter`, as the example shows.
 3. Optionally write a plan for the service: see [Inputs](#inputs-slides-lyrics-notes). Without one, Seeker
    follows whatever deck ProPresenter has live, using the deck's own text.
 4. Check everything, without changing a slide or opening a billed session:
@@ -108,7 +114,7 @@ Each row is one interface in [`src/core/types.ts`](src/core/types.ts) and one se
    node bin/seeker.mjs doctor
    ```
 
-   It checks the key and, separately, that a WebSocket reaches Google: some proxies and firewalls pass
+   It checks the listener, or the key and, separately, that a WebSocket reaches Google: some proxies and firewalls pass
    ordinary requests and drop WebSockets, and Seeker cannot listen through those.
 
 5. Follow the service:
@@ -128,6 +134,47 @@ To measure Seeker and your operators on videos of past services, see
 
 Other commands: `seeker plan --prompt` shows the plan and exactly what the model will be told;
 `seeker devices` lists audio inputs; `seeker score JOURNAL` scores a past service.
+
+## The whole service
+
+With `brain.kind: ears` and `wholeService: true`, one listener follows the service from the first song to the blessing
+and not only the song that is open:
+
+| When                      | What Seeker does                                                                            |
+| ------------------------- | ------------------------------------------------------------------------------------------- |
+| Before a song             | Opens it on its first slide before it is sung, but not while somebody is still talking      |
+| The offering is announced | Puts the offering slide up, then the next song's first slide                                |
+| Announcements             | Opens their deck and leaves the screen to whoever makes them                                |
+| The sermon begins         | Opens the sermon's deck on its first slide and **touches nothing until the sermon is over** |
+| The sermon is over        | Takes the screen back when the next song comes, or opens the communion deck                 |
+| Communion                 | Keeps the song's words off the screen while communion is explained                          |
+| The blessing              | Opens its deck; without one, takes the last song's words off                                |
+
+It needs three things:
+
+1. **ordo.** Seeker reads the running order from it. ProPresenter does not give Seeker one yet, so with ProPresenter people
+   open every item and Seeker follows the song that is open.
+2. **The word recognizer**, a second small model that hears what is said: see
+   [the listener's instructions](ears/README.md#the-whole-service).
+3. **Items it can tell apart.** An item called Offering, Announcements, Sermon, Communion or Benediction is known by its name.
+   The longest deck without such a name after the first song is taken for the sermon. A plan can say it instead:
+
+   ```yaml
+   items:
+     - kind: other
+       title: QR code
+       slides: presenter
+       part: offering # offering, announcements, sermon, communion, blessing or end
+   ```
+
+`node bin/seeker.mjs doctor` prints how Seeker reads the running order. **Read that line before every service**: a wrong
+sermon item means a wrong hand-over. A person who changes a slide or opens another item is always followed, and Seeker keeps
+its hands off for five seconds.
+
+This has been tried on recordings only, never in a real service. Let it watch a service beside the operator before it is armed.
+[What it got right and wrong](docs/research/whole-service/README.md) on 38 services it had not heard before: for example, it handed the
+screen to the preacher at the right time in 33 of 38 and took it back in 31. The rules in Seeker are written anew from the ones
+measured there, which had some refinements for songs that Seeker does not have.
 
 ## Inputs: slides, lyrics, notes
 

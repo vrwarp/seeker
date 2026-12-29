@@ -8,6 +8,7 @@
 
 import { type ChildProcess, spawn } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
+import type { ServicePart } from '../../core/types.ts';
 import type { EarsSong } from './song.ts';
 
 export interface EarsStep {
@@ -31,15 +32,50 @@ export interface EarsStep {
   due: { at: number; slide: number | null; why: string; after: number | null }[];
 }
 
+/** One second of a whole service. */
+export interface EarsServiceStep {
+  type: 'service';
+  at: number;
+  took: number;
+  behind: number;
+  /** The letters of the song that were made out, and the words that were spoken. */
+  heard: string;
+  spoken: string;
+  /** The song that is listened for or sung; null while somebody else has the screen. */
+  song: number | null;
+  slide: number | null;
+  word: number;
+  sure: number;
+  inSong: boolean;
+  measure: number | null;
+  due: { at: number; song: number; slide: number | null; why: string }[];
+  parts: { at: number; part: ServicePart }[];
+}
+
 export type EarsAnswer =
   | { type: 'ready'; device: string; loadMs: number }
-  | { type: 'started'; song: number }
+  | { type: 'started'; song: number | null }
   | EarsStep
+  | EarsServiceStep
   | { type: 'error'; message: string }
   /** Not from the process: it is gone, and `stop` was not called. */
   | { type: 'gone'; message: string };
 
+export type EarsServiceSong = { song: number; title: string } & EarsSong;
+
 export type EarsOrder =
+  | {
+      type: 'service';
+      songs: EarsServiceSong[];
+      before: number;
+      communion: boolean;
+      announcements: boolean;
+      /** The sound's clock, ms: a process that takes over begins in the middle of the service. */
+      now: number;
+    }
+  | { type: 'add'; song: EarsServiceSong }
+  | { type: 'part'; part: ServicePart; at?: number }
+  | { type: 'moved' | 'screen'; song: number | null; slide: number }
   | ({ type: 'start'; song: number; title: string; shown: number | null; next: string[] } & EarsSong)
   | { type: 'moved' | 'screen'; slide: number }
   | { type: 'stop' };

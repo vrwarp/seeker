@@ -26,12 +26,27 @@ process.stdin.on('data', (data) => {
         samples = 0;
         say({ type: 'started', song });
       }
+      if (order.type === 'service') {
+        song = null;
+        samples = 0;
+        say({ type: 'started', song });
+      }
       continue;
     }
     if (process.argv.includes('--die')) process.exit(3);
     samples += (body.length - 8) / 2;
     if (samples % 16_000 !== 0) continue;
     const at = body.readDoubleLE(0) + 100;
+    if (song === null) {
+      say({
+        ...{ type: 'service', at, took: 300, behind: 0, heard: 'amazing', spoken: JSON.stringify(told) },
+        ...{ song: 0, slide: 0, word: 1, sure: 0.9, inSong: false, measure: null },
+        due: [{ at: at + 100, song: 1, slide: 2, why: 'opening' }],
+        parts: [{ at, part: 'sermon' }],
+      });
+      told = [];
+      continue;
+    }
     const due = [
       { at: at + 250, slide: 1, why: 'measures', after: null },
       { at: at + 700, slide: null, why: 'break', after: 1 },

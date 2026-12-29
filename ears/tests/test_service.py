@@ -1,0 +1,227 @@
+import numpy as np
+from singer import GRACE, sing
+
+from seeker_ears.parts import BACK, BLESSING, SERMON
+from seeker_ears.service import Service, likeness
+from seeker_ears.session import Song
+
+HOLY = {
+    0: "Holy holy holy Lord God almighty early in the morning our song shall rise to thee",
+    1: "Holy holy holy merciful and mighty God in three persons blessed Trinity",
+}
+PRAISE = {
+    0: "Praise God from whom all blessings flow praise him all creatures here below",
+    1: "Praise him above ye heavenly host praise Father Son and Holy Ghost",
+}
+FOUNT = {
+    0: "Come thou fount of every blessing tune my heart to sing thy grace",
+    1: "Streams of mercy never ceasing call for songs of loudest praise",
+}
+SONGS = [GRACE, FOUNT, PRAISE]
+TALK = "so when you think about it there is a story here that all of us have heard before and"
+PRAYER = "let us pray heavenly father we thank you for your word and we ask you in jesus name we pray amen"
+
+
+class Day:
+    """A service made of letter scores, words and nothing else. What was shown: second, song, slide."""
+
+    def __init__(self, songs=SONGS, before=2, **more):
+        self.service = Service([(n, Song(dict(s), list(s))) for n, s in enumerate(songs)], before, **more)
+        self.songs = songs
+        self.now = 0
+        self.rows = sing([("", 4000)])[0]
+        self.shows: list[tuple[float, int, int | None]] = []
+        self.parts: list[str] = []
+
+    def _hear(self, scores: np.ndarray):
+        for at in range(0, len(scores) // 50 * 50, 50):
+            self.rows = np.concatenate([self.rows, scores[at : at + 50]])[-200:]
+            self.now += 1
+            step = self.service.hear(1000 * self.now, self.rows, np.zeros(16_000, np.float32))
+            self.shows += [(show.at / 1000, show.song, show.slide) for show in step.shows]
+            self.parts += [name for _, name in step.parts]
+
+    def quiet(self, seconds: int):
+        self._hear(sing([("", 1000 * seconds)])[0])
+
+    def sung(self, song: int, slides=None):
+        texts = self.songs[song]
+        self._hear(sing([(texts[k], 800) for k in slides or texts])[0])
+
+    def say(self, text: str, times: int = 1):
+        """2.5 words a second, of which the model for singing makes out nothing."""
+        words = text.split() * times
+        for i, word in enumerate(words):
+            self.service.word(1000 * self.now + 400 * i, word)
+        self.quiet(max(1, len(words) * 2 // 5))
+
+    @property
+    def up(self):
+        return self.shows[-1][1:] if self.shows else None
+
+
+def to_the_sermon(**more) -> Day:
+    day = Day(**more)
+    day.quiet(6)
+    day.sung(0)
+    day.quiet(12)
+    day.sung(1)
+    day.quiet(8)
+    day.say(PRAYER)
+    day.quiet(4)
+    return day
+
+
+def test_the_first_slide_is_up_before_anybody_sings():
+    day = Day()
+    day.quiet(3)
+    assert day.up == (0, 0)
+
+
+def test_the_next_song_opens_once_it_is_quiet_and_its_slides_follow():
+    day = Day()
+    day.quiet(6)
+    day.sung(0)
+    ended = day.now
+    day.quiet(12)
+    assert day.up == (1, 0)
+    assert day.shows[-1][0] > ended + 3
+    day.sung(1)
+    assert [show[1:] for show in day.shows if show[1] == 1] == [(1, 0), (1, 1)]
+
+
+def test_an_opening_slide_waits_for_words_to_stop():
+    day = Day()
+    day.quiet(6)
+    day.sung(0)
+    day.say(TALK, 2)
+    assert day.up != (1, 0)
+    day.quiet(9)
+    assert day.up == (1, 0)
+    day.say(TALK, 2)
+    assert day.up == (1, None)
+
+
+def test_talk_over_the_last_chords_does_not_hide_the_next_song():
+    day = Day()
+    day.quiet(6)
+    day.sung(0)
+    day.say(TALK, 2)
+    assert day.up == (0, None)
+    day.quiet(12)
+    assert day.up == (1, 0)
+
+
+def test_the_screen_is_handed_over_and_nothing_is_shown_during_the_sermon():
+    day = to_the_sermon()
+    assert day.parts == [SERMON]
+    assert day.service.held
+    shown = len(day.shows)
+    day.say(TALK, 60)
+    day.quiet(20)
+    assert len(day.shows) == shown
+
+
+def test_the_screen_comes_back_after_the_prayer_and_the_response_opens():
+    day = to_the_sermon()
+    day.say(TALK, 170)
+    shown = len(day.shows)
+    day.say(PRAYER)
+    day.quiet(1)
+    assert day.parts == [SERMON, BACK]
+    assert len(day.shows) == shown  # the preacher's last slide stays until there is something to show
+    day.quiet(9)
+    assert day.up == (2, 0)
+    day.sung(2)
+    assert day.up == (2, 1)
+
+
+def test_the_response_song_itself_ends_the_sermon():
+    day = to_the_sermon()
+    day.say(TALK, 170)
+    day.sung(2)
+    day.sung(2)
+    assert BACK in day.parts
+    assert day.up[0] == 2 and day.up[1] is not None
+
+
+def test_no_words_of_songs_during_the_blessing():
+    day = to_the_sermon()
+    day.say(TALK, 170)
+    day.say(PRAYER)
+    day.quiet(9)
+    day.sung(2)
+    day.quiet(8)
+    day.say("please receive the benediction " + TALK)
+    assert BLESSING in day.parts
+    shown = len(day.shows)
+    day.quiet(30)
+    assert len(day.shows) == shown
+
+
+def test_the_communion_song_is_not_put_up_over_the_explanation():
+    day = to_the_sermon(communion=True)
+    day.say(TALK, 170)
+    day.say(PRAYER)
+    day.quiet(1)
+    day.say("as we come to the table to take communion")
+    day.quiet(12)
+    assert day.up[0] != 2
+    day.sung(2)
+    day.sung(2)
+    assert day.up[0] == 2
+
+
+def test_a_song_the_band_leaves_out():
+    day = Day([GRACE, HOLY, FOUNT, PRAISE], before=3)
+    day.quiet(6)
+    day.sung(0)
+    day.quiet(8)
+    day.sung(2)
+    day.sung(2)
+    assert day.up[0] == 2
+    assert [part.number for part in day.service.songs] == [0, 2, 1, 3]
+
+
+def test_a_person_decides_which_song_it_is():
+    day = Day()
+    day.quiet(6)
+    day.service.moved(1, 1)
+    day.quiet(3)
+    assert day.service.following[0].texts == FOUNT
+    assert day.up == (0, 0)  # nothing is asked for that the person did not just do
+
+
+def test_a_person_who_opens_the_sermon_has_handed_over():
+    day = Day()
+    day.quiet(6)
+    day.service.opened(SERMON)
+    day.quiet(20)
+    assert day.parts == []
+    assert day.service.held
+    assert day.shows == [(day.shows[0][0], 0, 0)]
+
+
+def test_an_unplanned_song_is_next():
+    day = Day()
+    day.quiet(6)
+    day.service.add(9, Song(dict(HOLY), list(HOLY)))
+    assert [part.number for part in day.service.songs] == [9, 0, 1, 2]
+    assert day.service.before == 3
+
+
+def test_what_did_not_come_up_is_tried_again_after_a_while():
+    day = Day()
+    day.quiet(3)
+    day.service.screen_is(None, 0)
+    day.quiet(3)
+    assert len(day.shows) == 1
+    day.quiet(4)
+    assert [show[1:] for show in day.shows] == [(0, 0), (0, 0)]
+
+
+def test_likeness_forgives_a_wrong_letter():
+    text = np.frombuffer(b"amazinggrace", np.uint8)
+    assert likeness("amazinggrace", text) == 12
+    assert likeness("amazimggrace", text) == 10
+    assert likeness("xqz", text) <= 1

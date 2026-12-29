@@ -22,6 +22,10 @@
  *
  * One brain follows one item (a song, the sermon). When the presenter's live deck changes, the engine ends the
  * item and begins the one that matches the new deck.
+ *
+ * With a guide (`EngineOptions.guide`) one listener follows the whole service instead: it says which song is sung, puts
+ * the first slide up before the singing, hands the screen to the preacher and takes it back. Its slides go through the
+ * same arbiter, and a person who opens something else is followed as ever.
  */
 
 import { type Clock, systemClock } from '../core/clock.ts';
@@ -58,6 +62,8 @@ import {
   type EngineState,
   type Follower,
   type FollowerContext,
+  type Guide,
+  type GuideEvent,
   type HeardWords,
   type Item,
   type Plan,
@@ -67,11 +73,13 @@ import {
   type ProposalSource,
   type SeekerEvent,
   type SeekerEventListener,
+  type ServicePart,
   type SoundSpan,
   type Timekeeper,
   type TimekeeperContext,
 } from '../core/types.ts';
 import { TrackerFollower } from '../follower/tracker.ts';
+import { describeOrder, itemForDeck, type RunningOrder, runningOrder } from '../plan/running-order.ts';
 import { AtSlideEndTimekeeper } from '../timekeeper/at-slide-end.ts';
 
 export interface EnginePolicy {
@@ -128,6 +136,13 @@ export interface EngineOptions {
   audio: AudioSource;
   /** A fresh brain for an item. Called once per item followed. */
   createBrain: (item: Item) => Brain;
+  /**
+   * What follows the whole service. It needs a presenter that gives its running order with songs in it; without, Seeker
+   * goes from item to item with `createBrain`. Called once.
+   */
+  createGuide?: () => Guide;
+  /** Whether there is communion though no item says so. */
+  communion?: boolean;
   /** What keeps the place in an item. Default: the lyric tracker. */
   createFollower?: (context: FollowerContext) => Follower;
   /** What decides when to switch. Default: at the end of a slide, or once the words are on another. */
@@ -200,6 +215,50 @@ interface Following {
   over: { next: Deck | null; heard: string } | null;
 }
 
+/** Stands in for the brain of an item while a guide follows the service: passes on what happens on the screen. */
+class GuidedBrain implements Brain {
+  readonly id = 'guided';
+  readonly keepsPlace = true;
+  readonly #guide: Guide;
+  readonly #item: Item;
+
+  constructor(guide: Guide, item: Item) {
+    this.#guide = guide;
+    this.#item = item;
+  }
+
+  async start(): Promise<void> {}
+  pushAudio(): void {}
+  resolve(): void {}
+  on(): () => void {
+    return () => undefined;
+  }
+
+  notifyPosition(currentIndex: number | null, cause: ProposalSource): void {
+    if (this.#item.kind !== 'song' || currentIndex === null || cause === 'tracker') return;
+    this.#guide.moved(this.#item, currentIndex);
+  }
+
+  screenIs(currentIndex: number): void {
+    if (this.#item.kind === 'song') this.#guide.screenIs(this.#item.id, currentIndex);
+  }
+
+  async stop(): Promise<BrainUsage> {
+    return zeroUsage();
+  }
+}
+
+/** What people read when a part of the service begins. */
+const PARTS: Record<ServicePart, string> = {
+  offering: 'The offering',
+  announcements: 'Announcements: the screen is the speaker\u2019s',
+  sermon: 'The sermon: the screen is the preacher\u2019s',
+  'after-sermon': 'The sermon is over: Seeker has the screen again',
+  communion: 'Communion',
+  blessing: 'The blessing',
+  end: 'The end of the service',
+};
+
 /** How long the timekeeper keeps quiet about a slide it has just asked for, when Seeker is changing slides. */
 const TRACKER_REPEAT_MS = 1500;
 
@@ -228,6 +287,16 @@ export class Engine {
   /** The engine's clock at the start of the sound (frame offset 0); null before any has come. */
   #soundOrigin: number | null = null;
   #loops: Promise<void>[] = [];
+  #guide: Guide | null = null;
+  #order: RunningOrder | null = null;
+  #guideStatus: BrainStatus = 'idle';
+  /** What the guide wants, one after another. A person who moves makes a new turn, and the old one's rest is dropped. */
+  #guided: Promise<void> = Promise.resolve();
+  #guideTurn = 0;
+  /** Seeker is changing decks itself: that is no news to the guide. */
+  #guiding = false;
+  /** The deck that was last seen live, or opened by Seeker, while a guide is followed. */
+  #lastDeck: DeckRef | null = null;
   readonly #soundListeners = new Set<(frame: AudioFrame) => void>();
   readonly #counts = { fired: 0, refused: 0, overrides: 0, bySource: {} as Record<string, number> };
 
@@ -309,8 +378,10 @@ export class Engine {
     try {
       const info = await this.#options.presenter.connect();
       this.log.emit({ type: 'note', text: `Presenter: ${info.description}` });
+      await this.#beginGuide();
       const deck = await this.#options.presenter.activeDeck();
       const item = this.#itemFor(deck, true);
+      if (deck && this.#guide && !item) this.#deckOpened(deck);
       if (item && this.#canBegin(item, deck)) {
         await this.#begin(item, deck, this.#options.resuming ?? false);
       } else if (this.#policy.followPresenter) {
@@ -324,6 +395,7 @@ export class Engine {
     } catch (error) {
       this.#stoppedAt = this.#clock.now();
       this.#setState('failed', (error as Error).message);
+      await this.#guide?.stop().catch(() => undefined);
       await this.#options.presenter.close().catch(() => undefined);
       throw error;
     }
@@ -341,8 +413,11 @@ export class Engine {
     this.#abort.abort();
     await this.#options.audio.stop().catch(() => undefined);
     await Promise.allSettled(this.#loops);
+    await this.#guided;
     await this.#queue.catch(() => undefined);
     await this.#end(reason);
+    const usage = await this.#guide?.stop().catch(() => null);
+    if (usage) this.#spent = addUsage(this.#spent, usage);
     await this.#options.presenter.close().catch(() => undefined);
     this.#stoppedAt = this.#clock.now();
     this.#setState('stopped', reason);
@@ -383,10 +458,7 @@ export class Engine {
    */
   blank(source: ProposalSource = 'operator'): Promise<BlankResult> {
     const following = this.#following;
-    if (isHuman(source)) {
-      this.#cancelPlanned(following);
-      this.#cancelDue(following);
-    }
+    if (isHuman(source)) this.#dropPlans(following);
     const run = this.#queue.then(() => this.#blank(source, following));
     this.#queue = run.catch(() => undefined);
     return run;
@@ -431,18 +503,10 @@ export class Engine {
       if (start) return start;
     }
     if (deck) {
-      const named = this.#options.matchDeck?.(deck);
-      const byName = named ? this.#plan.items.find((item) => item.id === named) : undefined;
-      if (byName) return byName;
-      const byDeck = this.#plan.items.find((item) => sameDeck(item.deck, deck.ref));
-      if (byDeck) return byDeck;
-      const title = deck.title.trim().toLowerCase();
-      const byTitle = this.#plan.items.find(
-        (item) => !item.deck && item.title.trim().toLowerCase() === title,
-      );
-      if (byTitle) return byTitle;
-      const adopted = this.#options.adoptDeck?.(deck);
-      if (adopted) return adopted;
+      const inOrder = this.#order?.songs.find((song) => sameDeck(song.deck.ref, deck.ref));
+      if (inOrder) return inOrder.item;
+      const item = itemForDeck(this.#plan, deck, this.#options);
+      if (item) return item;
     }
     // Without the presenter to go by, start on the first item that has its slides. When the presenter is being
     // followed, nothing begins until it opens a deck Seeker knows: listening earlier would cost money and show
@@ -489,7 +553,9 @@ export class Engine {
       allowNonlinear: nonlinear,
     };
 
-    const brain = this.#options.createBrain(resolved);
+    const brain: Brain = this.#guide
+      ? new GuidedBrain(this.#guide, resolved)
+      : this.#options.createBrain(resolved);
     const context: FollowerContext = {
       item: resolved,
       ...(brain.typicalDelayMs === undefined ? {} : { recognizerDelayMs: brain.typicalDelayMs }),
@@ -517,7 +583,7 @@ export class Engine {
       tracking,
       policy,
       indices,
-      brainStatus: 'idle',
+      brainStatus: this.#guide ? this.#guideStatus : 'idle',
       screenChecked: null,
       numbering: 'unchecked',
       chosenOver: null,
@@ -535,7 +601,9 @@ export class Engine {
       ...(resolved.deck ? { deck: resolved.deck } : {}),
     });
     try {
-      const next = brain.keepsPlace && resolved.deck ? await this.#songAfter(resolved.deck) : null;
+      if (deck && this.#guide && !this.#guiding) this.#deckOpened(deck, resolved, live);
+      const next =
+        brain.keepsPlace && !this.#guide && resolved.deck ? await this.#songAfter(resolved.deck) : null;
       await brain.start({
         plan: this.#plan,
         item: resolved,
@@ -591,11 +659,28 @@ export class Engine {
   // Brain events
   // -----------------------------------------------------------------------------------------------------
 
-  #onBrain(following: Following, event: BrainEvent): void {
+  #onBrain(following: Following | null, event: BrainEvent): void {
     if (following !== this.#following) return; // an item that has ended
+    if (following) {
+      this.#onItem(following, event);
+      return;
+    }
+    // A guide listens before any item is open.
+    if (
+      event.type === 'status' ||
+      event.type === 'transcript' ||
+      event.type === 'error' ||
+      event.type === 'wire'
+    )
+      this.#onItem(null, event);
+  }
+
+  #onItem(following: Following, event: BrainEvent): void;
+  #onItem(following: null, event: Extract<GuideEvent, BrainEvent>): void;
+  #onItem(following: Following | null, event: BrainEvent): void {
     switch (event.type) {
       case 'status': {
-        following.brainStatus = event.status;
+        if (following) following.brainStatus = event.status;
         this.log.emit({
           type: 'brain.status',
           status: event.status,
@@ -612,12 +697,14 @@ export class Engine {
           streamId: event.streamId,
           ...(event.sung ? { sung: event.sung } : {}),
         });
-        if (event.source === 'room' && event.final) this.#listenForNext(following, event.text);
-        if (event.source === 'room' && event.final && event.text.trim() !== '' && !following.brain.keepsPlace)
+        if (!following || event.source !== 'room' || !event.final) return;
+        this.#listenForNext(following, event.text);
+        if (event.text.trim() !== '' && !following.brain.keepsPlace)
           this.#heard(following, event.text, event.sung);
         return;
       }
       case 'place': {
+        if (!following) return;
         const label = following.item.cues.find((cue) => cue.index === event.index)?.label ?? '';
         this.log.emit({
           type: 'tracker',
@@ -637,11 +724,11 @@ export class Engine {
         return;
       }
       case 'due': {
-        if (this.#policy.trackerAutofire) void this.#keepDue(following, event);
+        if (following && this.#policy.trackerAutofire) void this.#keepDue(following, event);
         return;
       }
       case 'over': {
-        void this.#songOver(following);
+        if (following) void this.#songOver(following);
         return;
       }
       case 'proposal': {
@@ -840,6 +927,7 @@ export class Engine {
     // While Seeker only watches, the brain goes on as if its slides came up: that is what is being watched.
     if (decision.fired || decision.reason === 'disarmed' || following !== this.#following) return;
     if (decision.currentIndex !== null) following.brain.screenIs?.(decision.currentIndex);
+    else this.#guide?.screenIs(null, 0);
   }
 
   /** Wait until `at` and until the screen is settled. False when the plan was dropped in the meantime. */
@@ -873,6 +961,13 @@ export class Engine {
     for (const plan of following?.due ?? []) plan.abort();
   }
 
+  /** A person took the screen: nothing that was to come up before that comes up any more. */
+  #dropPlans(following: Following | null): void {
+    this.#cancelPlanned(following);
+    this.#cancelDue(following);
+    this.#guideTurn += 1;
+  }
+
   /** Ask the arbiter for the switch the timekeeper wants. */
   #switchNow(following: Following, wanted: PlannedSwitch): void {
     // Words arrive one at a time, and each of the next few makes the same case again. Said once is enough:
@@ -896,11 +991,169 @@ export class Engine {
   /** The slide on screen changed: tell everyone who keeps a place, and drop what was planned for the old one. */
   #moved(following: Following, index: number, by: ProposalSource): void {
     this.#cancelPlanned(following);
-    if (isHuman(by)) this.#cancelDue(following);
+    if (isHuman(by)) this.#dropPlans(following);
     const now = this.#clock.now();
     following.follower.moved(index, by, now);
     following.timekeeper.moved?.(index, by, now);
     following.brain.notifyPosition(index, by);
+  }
+
+  // -----------------------------------------------------------------------------------------------------
+  // The guide: the whole service
+  // -----------------------------------------------------------------------------------------------------
+
+  async #beginGuide(): Promise<void> {
+    const { createGuide, presenter } = this.#options;
+    if (!createGuide) return;
+    const decks = (await presenter.runningOrder?.()) ?? [];
+    const order = runningOrder(decks, (deck) => itemForDeck(this.#plan, deck, this.#options, true));
+    if (order.songs.length === 0) {
+      const why = presenter.runningOrder
+        ? 'the running order has no songs Seeker can follow'
+        : 'this presenter does not give Seeker its running order';
+      this.log.emit({
+        type: 'error',
+        where: 'whole service',
+        message: `Seeker goes from song to song only, and people open every item: ${why}`,
+      });
+      return;
+    }
+    const { beforeSermon, announcements } = order;
+    this.log.emit({ type: 'note', text: `Following the whole service. ${describeOrder(order)}` });
+    for (const text of order.notes) this.log.emit({ type: 'note', text });
+    const guide = createGuide();
+    guide.on((event) => this.#onGuide(event));
+    await guide.start({
+      songs: order.songs.map(({ item }) => item),
+      beforeSermon,
+      announcements,
+      communion: order.parts.has('communion') || (this.#options.communion ?? false),
+    });
+    this.#guide = guide;
+    this.#order = order;
+  }
+
+  #onGuide(event: GuideEvent): void {
+    switch (event.type) {
+      case 'place':
+        if (this.#following?.item.id === event.itemId) this.#onBrain(this.#following, event);
+        return;
+      case 'due':
+        if (this.#policy.trackerAutofire)
+          this.#inTurn(event.atMs, (stale) => this.#guidedSlide(event, stale));
+        return;
+      case 'part':
+        this.log.emit({ type: 'note', text: PARTS[event.part] });
+        this.#inTurn(event.atMs, (stale) => this.#openPart(event.part, stale));
+        return;
+      case 'status':
+        this.#guideStatus = event.status;
+        this.#onBrain(this.#following, event);
+        return;
+      default:
+        this.#onBrain(this.#following, event);
+    }
+  }
+
+  /** Do what the guide wants at its time, after what it wanted before; not when a person moved in the meantime. */
+  #inTurn(atMs: number, act: (stale: () => boolean) => Promise<void>): void {
+    const turn = this.#guideTurn;
+    const stale = () => turn !== this.#guideTurn || this.#abort.signal.aborted;
+    const at = (this.#soundOrigin ?? this.#clock.now()) + atMs;
+    this.#guided = this.#guided.then(async () => {
+      try {
+        if (at > this.#clock.now()) await this.#clock.sleep(at - this.#clock.now(), this.#abort.signal);
+        if (!stale()) await act(stale);
+      } catch (error) {
+        if (!this.#abort.signal.aborted)
+          this.log.emit({ type: 'error', where: 'whole service', message: (error as Error).message });
+      }
+    });
+  }
+
+  async #guidedSlide(due: Extract<GuideEvent, { type: 'due' }>, stale: () => boolean): Promise<void> {
+    if (this.#following?.item.id !== due.itemId) {
+      if (due.index === null || !(await this.#openSong(due.itemId, stale))) return;
+    }
+    const following = this.#following;
+    if (following?.item.id === due.itemId && !stale()) await this.#keepDue(following, due);
+  }
+
+  /** Go on to a song whose deck is not open yet. Its slide follows. False when that is not for Seeker to do now. */
+  async #openSong(itemId: string, stale: () => boolean): Promise<boolean> {
+    const song = this.#order?.songs.find(({ item }) => item.id === itemId);
+    // While Seeker only watches, a person opens the songs, and the guide goes on as if it had been obeyed.
+    if (!song || !this.#armed) return false;
+    const before = this.#following;
+    const live = await this.#options.presenter.activeDeck();
+    if (stale()) return false;
+    const theirs = live !== null && !sameDeck(live.ref, before?.deck) && !sameDeck(live.ref, this.#lastDeck);
+    if (theirs || this.#switching || this.#yieldsNow()) {
+      this.#guide?.screenIs(null, 0);
+      return false;
+    }
+    this.log.emit({ type: 'note', text: `Next is "${song.item.title}"` });
+    this.#guiding = true;
+    try {
+      await this.#switchTo(song.item, { ...song.deck, currentIndex: null }, 'the next song');
+    } finally {
+      this.#guiding = false;
+    }
+    if (this.#following?.item.id !== itemId) return false;
+    if (live && !sameDeck(live.ref, song.deck.ref)) this.#following.chosenOver = live.ref;
+    this.#lastDeck = song.deck.ref;
+    return true;
+  }
+
+  /** Put up what belongs to a part of the service, and leave it to whoever speaks. Without a deck, no words. */
+  async #openPart(part: ServicePart, stale: () => boolean): Promise<void> {
+    if (part === 'after-sermon') return; // the preacher's last slide stays until there is something to show
+    const presenter = this.#options.presenter;
+    const deck = this.#order?.parts.get(part);
+    const slides = deck?.slides.filter((slide) => slide.enabled) ?? [];
+    if (!this.#armed) return;
+    // A person who just moved may be opening it at this very moment.
+    while (this.#yieldsNow()) await this.#clock.sleep(this.#policy.reconcileMs, this.#abort.signal);
+    if (stale() || !this.#armed) return;
+    const following = this.#following;
+    const live = await presenter.activeDeck();
+    if (stale() || (deck && live && sameDeck(live.ref, deck.ref))) return;
+    if (!deck || slides.length === 0) {
+      const words = following?.deck && live && sameDeck(live.ref, following.deck);
+      if (words && part !== 'end') await this.blank('tracker');
+      return;
+    }
+    // Whoever speaks builds up their own slides.
+    const first = part === 'sermon' || part === 'announcements' ? slides[0]! : builtUp(slides);
+    try {
+      await withTimeout(
+        presenter.goTo(deck.ref, first.index),
+        this.#policy.presenterTimeoutMs,
+        'The presenter did not answer in time',
+      );
+    } catch (error) {
+      this.#presenterRefused(error as Error);
+      return;
+    }
+    this.#presenterTook();
+    this.#lastDeck = deck.ref;
+    if (following) following.chosenOver = deck.ref;
+    this.log.emit({ type: 'note', text: `Opened "${deck.title}"` });
+  }
+
+  #yieldsNow(): boolean {
+    const following = this.#following;
+    return following !== null && isYielding(following.tracking, following.policy, this.#clock.now());
+  }
+
+  /** A person opened a deck: the guide goes on from there. */
+  #deckOpened(deck: Deck, item: Item | null = null, index: number | null = null): void {
+    if (!this.#guide || sameDeck(deck.ref, this.#lastDeck)) return;
+    this.#lastDeck = deck.ref;
+    this.#guideTurn += 1;
+    const part = [...(this.#order?.parts ?? [])].find(([, theirs]) => sameDeck(theirs.ref, deck.ref))?.[0];
+    if (part) this.#guide.opened(part);
+    else if (item?.kind === 'song' && index !== null) this.#guide.moved(item, index);
   }
 
   // -----------------------------------------------------------------------------------------------------
@@ -918,10 +1171,7 @@ export class Engine {
       at: this.log.now(),
     };
     // A person has asked for a slide: nothing planned before that may still come up, whatever becomes of it.
-    if (isHuman(request.source)) {
-      this.#cancelPlanned(following);
-      this.#cancelDue(following);
-    }
+    if (isHuman(request.source)) this.#dropPlans(following);
     const run = this.#queue.then(() => this.#decide(proposal, following));
     this.#queue = run.catch(() => undefined);
     return run;
@@ -1071,6 +1321,7 @@ export class Engine {
         first ??= frame.offsetMs;
         this.#soundOrigin = this.#clock.now() - AUDIO_FRAME_MS - (frame.offsetMs - first);
         this.#following?.brain.pushAudio(frame);
+        this.#guide?.pushAudio(frame);
         for (const listener of [...this.#soundListeners]) listener(frame);
         ({ peak, sumSquares, samples } = accumulate(frame, peak, sumSquares, samples));
         sinceLevel += 1;
@@ -1126,6 +1377,7 @@ export class Engine {
     const deck = await this.#options.presenter.activeDeck();
     if (!deck || this.#following || this.#switching) return;
     const item = this.#itemFor(deck);
+    if (!item) this.#deckOpened(deck);
     if (!item || !this.#canBegin(item, deck)) return;
     this.log.emit({ type: 'note', text: `The presenter opened "${deck.title}"` });
     await this.#switchTo(item, deck, 'a deck went live');
@@ -1150,6 +1402,7 @@ export class Engine {
         // A person chose this item while that deck was live; it is not news until the presenter moves.
         if (sameDeck(deck.ref, following.chosenOver)) return;
         const next = this.#itemFor(deck);
+        if (!next) this.#deckOpened(deck);
         if (next) {
           this.log.emit({ type: 'note', text: `The presenter opened "${deck.title}"` });
           void this.#switchTo(next, deck, 'the presenter moved to another deck');

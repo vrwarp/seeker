@@ -405,6 +405,15 @@ export class OrdoPresenter implements Presenter {
     return next ? this.#deck(mirror, next.itemId) : null;
   }
 
+  async runningOrder(): Promise<Deck[]> {
+    this.#assertUp();
+    await this.#until(() => this.#synced, 'send its state');
+    const mirror = this.#mirror;
+    if (!mirror) return [];
+    const items = mirror.cues.filter((cue) => cue.skipped !== true).map((cue) => cue.itemId);
+    return [...new Set(items)].map((itemId) => this.#deck(mirror, itemId));
+  }
+
   #deck(mirror: Mirror, itemId: string, live?: OrdoCue): Deck {
     const slides = itemSlides(mirror, itemId);
     const title = itemTitle(mirror, itemId);

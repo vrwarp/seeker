@@ -34,6 +34,7 @@ export {
   type PlanDraft,
   resolvePending,
 } from './plan-file.ts';
+export { partNamed, type RunningOrder, runningOrder } from './running-order.ts';
 export {
   formatSectionName,
   isTimingGap,

@@ -26,6 +26,13 @@ audio:
 # no key, no cost, songs only; install it first (ears/README.md), and it needs none of the settings below. It keeps
 # the place and the time itself, so `follower` and `timekeeper` do not matter to it. (`kind: scripted` replays a
 # timeline, for rehearsals and tests.)
+#
+# To listen on this Mac, put this in place of the whole block below:
+#
+#   brain:
+#     kind: ears
+#     wholeService: true               # also the first slides, the offering and the sermon; needs ordo. See README.md
+#     communionOnFirstSundays: false   # true if there is communion then and the running order does not say so
 brain:
   kind: duplex1
   apiKey: ${GEMINI_API_KEY}

@@ -19,10 +19,10 @@ import type { EarsAnswer, EarsProcess, EarsStep } from './process.ts';
 import { earsSong } from './song.ts';
 
 /** A step comes every second. When it takes longer than this, the slides are going to be late. */
-const SLOW_MS = 900;
-const RESTART_MS = [500, 2000, 10_000];
+export const SLOW_MS = 900;
+export const RESTART_MS = [500, 2000, 10_000];
 
-const REASONS: Record<string, string> = {
+export const REASONS: Record<string, string> = {
   again: 'as long as last time',
   end: 'the last word was sung',
   measures: 'on the measure',
@@ -32,6 +32,8 @@ const REASONS: Record<string, string> = {
   heard: 'its words are sung',
   waited: 'the slide before is over',
   plain: 'plainly being sung',
+  opening: 'ready before it is sung',
+  over: 'the song is over',
 };
 
 let songs = 0;

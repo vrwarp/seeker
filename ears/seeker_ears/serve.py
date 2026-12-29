@@ -5,10 +5,17 @@ In, one after another: a byte for the kind, four for the length (little-endian),
         "next": ["words of the song after it"], "sections": [0, 1]}: where in the order each section begins, if known
        {"type": "moved", "slide": 3}: a person changed the slide. {"type": "screen", "slide": 3}: slide 3 is still up.
        {"type": "stop"}
+     For a whole service, in place of start:
+       {"type": "service", "songs": [{"song": 1, "slides": ..., "order": ..., ...}], "before": 4, "communion": false,
+        "announcements": false}: `before` so many of the songs comes the sermon, and `now` may say how late it is
+       {"type": "moved", "song": 1, "slide": 3}, {"type": "screen", "song": 1, "slide": 3}, the latter with a song of
+       null when something else is up. {"type": "part", "part": "sermon"}: a person opened what belongs to it, or
+       with an `at`, it has been so since then.
+       {"type": "add", "song": {"song": 7, "slides": ..., ...}}: one nobody planned, and it is next
   `A`: eight bytes, the time of its first sample on the sound's clock in ms (a double), then 16 kHz mono PCM16.
 
 Out, one JSON object a line: ready, started, step, error. A step says how long it took and how far behind it is, so
-that a computer that is too slow shows.
+that a computer that is too slow shows. A step of a service has a song in each `due`, and `parts`: what part began.
 """
 
 import json
@@ -27,7 +34,9 @@ from .afterwards import Keeper, settle_later
 from .earlier import find as find_earlier
 from .follower import STEP_MS
 from .learn import learn
+from .service import Service
 from .session import Session, Song
+from .words import Words
 
 RATE = 16_000
 WINDOW = 10 * RATE
@@ -56,6 +65,16 @@ class Sound:
         self.end = at + length
 
 
+def song_of(message: dict) -> Song:
+    return Song(
+        {int(k): text for k, text in message["slides"].items()},
+        [int(k) for k in message["order"]],
+        {(int(a), int(b)): float(times) for a, b, times in message.get("breaks", [])},
+        message.get("next", []),
+        sections=[int(at) for at in message.get("sections", [])],
+    )
+
+
 class Server:
     def __init__(
         self,
@@ -63,46 +82,83 @@ class Server:
         send: Callable[[dict], None],
         library: Path | None = None,
         settle: Callable[[Path], object] = settle_later,
+        words: Words | None = None,
     ):
-        """`library`: the folder with what was heard of songs on other days."""
+        """`library`: the folder with what was heard of songs on other days. `words`: what a whole service needs."""
         self._hear, self._send, self._library, self._settle = hear, send, library, settle
         self._keeper: Keeper | None = None
         self._session: Session | None = None
+        self._service: Service | None = None
+        self._words = words
+        self._plans: dict[int, dict] = {}
+        """What the songs of the service came as, by the song."""
         self._song = None
         self._sound = Sound()
         self._origin: float | None = None
         """The song's own clock starts here on the sound's."""
+        self._kept: Session | None = None
+        """Of a whole service: the song that is being written down."""
         self._next = STEP_MS
         self._sent = 0
 
     def order(self, message: dict) -> None:
         kind = message.get("type")
-        if kind in ("start", "stop"):
+        if kind in ("start", "stop", "service"):
             self.keep()
+            self._session = self._service = None
         if kind == "start":
-            song = Song(
-                {int(k): text for k, text in message["slides"].items()},
-                [int(k) for k in message["order"]],
-                {(int(a), int(b)): float(times) for a, b, times in message.get("breaks", [])},
-                message.get("next", []),
-                sections=[int(at) for at in message.get("sections", [])],
-            )
-            if self._library:
-                song.earlier = find_earlier(self._library, list(song.texts.values()))
+            song = self._song_of(message)
             self._session = Session(song, message.get("shown"))
-            if self._library:
-                starts, names = message.get("sections", []), message.get("names", [])
-                sections = [(int(at), str(names[i]) if i < len(names) else "") for i, at in enumerate(starts)]
-                plan = {"title": str(message.get("title", "")), "sections": sections}
-                self._keeper = Keeper(self._library, song.texts, song.order, self._session.chords, plan)
+            self._write_down(song, self._session, message)
             self._song, self._origin, self._next, self._sent = message.get("song"), None, STEP_MS, 0
             self._send({"type": "started", "song": self._song, "earlier": len(song.earlier)})
-        elif kind == "stop":
-            self._session = None
+        elif kind == "service":
+            self._begin_service(message)
+        elif self._service:
+            self._order_in_service(self._service, message)
         elif self._session and kind == "moved":
             self._session.moved(int(message["slide"]))
         elif self._session and kind == "screen":
             self._session.screen_is(int(message["slide"]))
+
+    def _song_of(self, message: dict) -> Song:
+        song = song_of(message)
+        if self._library:
+            song.earlier = find_earlier(self._library, list(song.texts.values()))
+        return song
+
+    def _write_down(self, song: Song, session: Session, message: dict) -> None:
+        if self._library:
+            starts, names = message.get("sections", []), message.get("names", [])
+            sections = [(int(at), str(names[i]) if i < len(names) else "") for i, at in enumerate(starts)]
+            plan = {"title": str(message.get("title", "")), "sections": sections}
+            self._keeper = Keeper(self._library, song.texts, song.order, session.chords, plan)
+
+    def _begin_service(self, message: dict) -> None:
+        if self._words is None:
+            raise ValueError("the word recognizer is not loaded: start seeker-ears with --service")
+        songs = [(int(each["song"]), self._song_of(each)) for each in message["songs"]]
+        self._plans = {id(song): each for (_, song), each in zip(songs, message["songs"])}
+        self._service = Service(
+            songs, int(message["before"]), bool(message.get("communion")), bool(message.get("announcements"))
+        )
+        self._service.now = float(message.get("now", 0)) / 1000
+        self._sound, self._kept = Sound(), None
+        self._send({"type": "started", "song": None, "earlier": sum(len(song.earlier) for _, song in songs)})
+
+    def _order_in_service(self, service: Service, message: dict) -> None:
+        kind = message.get("type")
+        if kind == "moved":
+            service.moved(int(message["song"]), int(message["slide"]))
+        elif kind == "screen":
+            song = message.get("song")
+            service.screen_is(None if song is None else int(song), int(message.get("slide") or 0))
+        elif kind == "part":
+            service.opened(str(message["part"]), message.get("at"))
+        elif kind == "add":
+            song = self._song_of(message["song"])
+            self._plans[id(song)] = message["song"]
+            service.add(int(message["song"]["song"]), song)
 
     def keep(self) -> None:
         """The song is over: write down what was heard of it."""
@@ -112,6 +168,10 @@ class Server:
             self._settle(saved)
 
     def sound(self, at: float, samples: np.ndarray) -> None:
+        if self._service:
+            self._sound.add(at, samples)
+            self._words.hear(self._sound.end, samples)
+            return
         if self._session is None:
             return
         if self._origin is None:
@@ -127,6 +187,9 @@ class Server:
 
     def step(self, waiting_ms: float = 0) -> None:
         """Listen once, when a second of new sound has come. `waiting_ms`: sound that has come and is not here yet."""
+        if self._service:
+            self._step_in_service(self._service, waiting_ms)
+            return
         if self._session is None or self._origin is None or self._sound.end is None:
             return
         t = int(self._sound.end - self._origin)
@@ -167,6 +230,47 @@ class Server:
             }
         )
 
+    def _step_in_service(self, service: Service, waiting_ms: float) -> None:
+        end = self._sound.end
+        if sum(map(len, self._sound.fresh)) < RATE:
+            return
+        began = time.monotonic()
+        fresh, self._sound.fresh = np.concatenate(self._sound.fresh), []
+        rows = self._hear(self._sound.window)
+        words = self._words.take()
+        for at, word in words:
+            service.word(at, word)
+        step = service.hear(end, rows, fresh)
+        now = service.following
+        if (now[1] if now else None) is not self._kept:
+            self.keep()
+            self._kept = now[1] if now else None
+            if now:
+                self._write_down(now[0], now[1], self._plans[id(now[0])])
+        if self._keeper and now:
+            self._keeper.hear(round(end) - now[2], rows)
+        if self._words.failed:
+            self._send({"type": "error", "message": f"spoken words are not heard: {self._words.failed}"})
+            self._words.failed = None
+        self._send(
+            {
+                "type": "service",
+                "at": end,
+                "took": round(1000 * (time.monotonic() - began)),
+                "behind": round(waiting_ms),
+                "heard": step.heard,
+                "spoken": " ".join(word for _, word in words),
+                "song": step.song,
+                "slide": step.slide,
+                "word": step.word,
+                "sure": step.sure,
+                "inSong": step.in_song,
+                "measure": None if step.measure is None else round(step.measure),
+                "due": [{"at": d.at, "song": d.song, "slide": d.slide, "why": d.why} for d in step.shows],
+                "parts": [{"at": at, "part": part} for at, part in step.parts],
+            }
+        )
+
 
 def read(stream: BinaryIO, take: Callable[[bytes, bytes], None]) -> None:
     while len(head := stream.read(5)) == 5:
@@ -177,14 +281,20 @@ def read(stream: BinaryIO, take: Callable[[bytes, bytes], None]) -> None:
         take(kind, body)
 
 
-def serve(hear: Callable[[np.ndarray], np.ndarray], source: BinaryIO, out: TextIO, library: Path | None = None) -> None:
+def serve(
+    hear: Callable[[np.ndarray], np.ndarray],
+    source: BinaryIO,
+    out: TextIO,
+    library: Path | None = None,
+    words: Words | None = None,
+) -> None:
     """Until the input ends, which is how Seeker says goodbye, even when it crashes."""
 
     def send(message: dict) -> None:
         out.write(json.dumps(message) + "\n")
         out.flush()
 
-    server = Server(hear, send, library)
+    server = Server(hear, send, library, words=words)
     waiting: deque[tuple[bytes, bytes]] = deque()
     came = threading.Condition()
     over = False
@@ -237,6 +347,9 @@ def main() -> None:
     parser.add_argument("--download", action="store_true", help="fetch the model (2.3 GB) if it is not here, then stop")
     parser.add_argument("--library", type=Path, help="the folder to keep what was heard of songs in, for the next time")
     parser.add_argument("--learn", type=Path, nargs="+", help="songs seeker-golden took from videos, for the library")
+    parser.add_argument(
+        "--service", action="store_true", help="be ready for whole services: also load, or fetch, the word recognizer"
+    )
     args = parser.parse_args()
     if args.learn and not args.library:
         parser.error("--learn needs a --library to put them in")
@@ -249,6 +362,21 @@ def main() -> None:
         folder = download(args.model) if args.download else find(args.model)
     except Exception as error:
         sys.exit(f"the listening model is not on this computer ({error}): fetch it with seeker-ears --download")
+    words = None
+    if args.service:
+        from . import words as speech
+
+        try:
+            where = speech.download() if args.download else speech.find()
+            words = None if args.download else Words(speech.Recognizer(where))
+        except ImportError as error:
+            sys.exit(
+                f"whole services need sherpa-onnx ({error}): install ears with its service extra, see ears/README.md"
+            )
+        except Exception as error:
+            sys.exit(
+                f"the word recognizer is not on this computer ({error}): fetch it with seeker-ears --download --service"
+            )
     if args.download:
         print(folder, file=sys.stderr)
         return
@@ -264,7 +392,7 @@ def main() -> None:
         + "\n"
     )
     out.flush()
-    serve(listener.hear, sys.stdin.buffer, out, args.library)
+    serve(listener.hear, sys.stdin.buffer, out, args.library, words)
 
 
 if __name__ == "__main__":

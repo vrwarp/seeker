@@ -3,13 +3,15 @@
 import { execFile } from 'node:child_process';
 import { access, constants, mkdir } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { buildEars, buildPlan, buildPresenter } from '../app/build.ts';
+import { buildEars, buildPlan, buildPresenter, deckItems } from '../app/build.ts';
 import { getModel } from '../brain/live/http.ts';
 import { probeLiveSocket } from '../brain/live/reach.ts';
 import type { Io } from '../cli.ts';
 import { loadConfig } from '../config/config.ts';
 import { checkScreen } from '../core/screen.ts';
 import type { Cue, Deck, Presenter } from '../core/types.ts';
+import type { PlanDraft } from '../plan/index.ts';
+import { describeOrder, itemForDeck, runningOrder } from '../plan/running-order.ts';
 
 /**
  * Hold the words on screen against the slide the presenter says is showing. A presenter that counts its slides
@@ -142,7 +144,7 @@ export async function doctorCommand(argv: readonly string[], io: Io): Promise<nu
       const { device, loadMs } = await ears.ready();
       pass(
         'listener',
-        `runs on this computer (${device}); the model loads in ${(loadMs / 1000).toFixed(1)} s`,
+        `runs on this computer (${device}); the model loads in ${(loadMs / 1000).toFixed(1)} s${config.brain.wholeService ? ', the word recognizer with it' : ''}`,
       );
       if (device === 'cpu')
         io.out('  note  listener: without a graphics chip it is too slow to follow a song');
@@ -168,6 +170,12 @@ export async function doctorCommand(argv: readonly string[], io: Io): Promise<nu
       if (numbers?.level === 'ok') pass('slide numbers', numbers.detail);
       else if (numbers?.level === 'FAIL') fail('slide numbers', numbers.detail);
       else if (numbers) io.out(`  note  slide numbers: ${numbers.detail}`);
+      if (config.brain.kind === 'ears' && config.brain.wholeService) {
+        const whole = await wholeService(presenter, draft);
+        if (whole.level === 'ok') pass('whole service', whole.detail);
+        else fail('whole service', whole.detail);
+        for (const note of whole.notes) io.out(`  note  whole service: ${note}`);
+      }
       await presenter.close();
     } catch (error) {
       fail('presenter', (error as Error).message);
@@ -178,4 +186,22 @@ export async function doctorCommand(argv: readonly string[], io: Io): Promise<nu
     failures === 0 ? '\nEverything checks out.' : `\n${failures} problem${failures === 1 ? '' : 's'} to fix.`,
   );
   return failures === 0 ? 0 : 1;
+}
+
+/** Whether the running order says enough to follow the whole service, and how Seeker reads it. */
+export async function wholeService(
+  presenter: Presenter,
+  draft: PlanDraft,
+): Promise<{ level: 'ok' | 'FAIL'; detail: string; notes: string[] }> {
+  if (!presenter.runningOrder) {
+    const detail = `${presenter.driver} does not tell Seeker its running order: only the song that is open will be followed`;
+    return { level: 'FAIL', detail, notes: [] };
+  }
+  const items = deckItems(draft);
+  const order = runningOrder(await presenter.runningOrder(), (deck) =>
+    itemForDeck(draft.plan, deck, items, true),
+  );
+  if (order.songs.length === 0)
+    return { level: 'FAIL', detail: 'the running order has no songs Seeker can follow', notes: order.notes };
+  return { level: 'ok', detail: describeOrder(order), notes: order.notes };
 }
