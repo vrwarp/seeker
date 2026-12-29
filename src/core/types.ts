@@ -586,8 +586,11 @@ export type SeekerEventBody =
   | { type: 'engine.armed'; armed: boolean; by: string }
   | { type: 'item.start'; itemId: string; title: string; kind: ItemKind; cues: number; deck?: DeckRef }
   | { type: 'item.end'; itemId: string; reason: string }
-  /** Another part of the service begins, or with null the songs before the sermon go on. */
-  | { type: 'service.part'; part: ServicePart | null }
+  /**
+   * Another part of the service begins, or with null the songs before the sermon go on. `since`: when it began, as
+   * wall-clock ISO time, if that was not now.
+   */
+  | { type: 'service.part'; part: ServicePart | null; since?: string }
   | { type: 'audio.level'; rms: number; peak: number }
   /** A live input stalled and silence was sent in its place for this long. Reported once the input is back. */
   | { type: 'audio.gap'; missingMs: number }

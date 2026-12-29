@@ -116,7 +116,7 @@ export function createFollowTask(host: FollowHost) {
           if (event.type === 'service.part')
             next = {
               ...next,
-              part: event.part ? { part: event.part, at: event.at } : null,
+              part: event.part ? { part: event.part, at: event.since ?? event.at } : null,
             };
           const moved = next !== checkpoint;
           checkpoint = next;

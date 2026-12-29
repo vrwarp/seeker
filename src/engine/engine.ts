@@ -275,6 +275,12 @@ const PAST_THE_SONGS = new Set<ServicePart | null>([
 /** No part of a service lasts longer: what was saved before that is of another service. */
 const LONGEST_PART_MS = 3 * 60 * 60_000;
 
+/**
+ * Started with the preacher's slides up, and nothing saved: the sermon is taken to have lasted this long. It ends with a
+ * prayer once it has been long enough, and counting from now, a sermon that is nearly over would never get there.
+ */
+const SERMON_SO_FAR_MS = 10 * 60_000;
+
 /** How long the timekeeper keeps quiet about a slide it has just asked for, when Seeker is changing slides. */
 const TRACKER_REPEAT_MS = 1500;
 
@@ -1053,12 +1059,23 @@ export class Engine {
     this.#order = order;
   }
 
+  #partOf(deck: Deck): ServicePart | undefined {
+    return [...(this.#order?.parts ?? [])].find(([, theirs]) => sameDeck(theirs.ref, deck.ref))?.[0];
+  }
+
   /** After a crash: the guide has to know what part it was, and since when, or it waits for the sermon to begin. */
   #takeUpPart(live: Deck | null): void {
     const saved = this.#options.part;
-    if (!this.#guide || !this.#order || !saved) return;
-    const ago = this.#clock.wall().getTime() - Date.parse(saved.at);
-    if (!(ago >= 0 && ago < LONGEST_PART_MS)) return;
+    if (!this.#guide || !this.#order) return;
+    const now = this.#clock.wall().getTime();
+    const ago = saved ? now - Date.parse(saved.at) : Number.NaN;
+    if (!saved || !(ago >= 0 && ago < LONGEST_PART_MS)) {
+      if (!live || this.#partOf(live) !== 'sermon') return;
+      this.#lastDeck = live.ref;
+      this.#guide.opened('sermon', -SERMON_SO_FAR_MS);
+      this.#partIs('sermon', new Date(now - SERMON_SO_FAR_MS).toISOString());
+      return;
+    }
     this.#part = saved.part;
     this.#guide.opened(saved.part, -ago);
     this.log.emit({
@@ -1071,10 +1088,10 @@ export class Engine {
     if (open >= 0 && open < beforeSermon && PAST_THE_SONGS.has(saved.part)) this.#lastDeck = live!.ref;
   }
 
-  #partIs(part: ServicePart | null): void {
+  #partIs(part: ServicePart | null, since?: string): void {
     if (part === this.#part) return;
     this.#part = part;
-    this.log.emit({ type: 'service.part', part });
+    this.log.emit({ type: 'service.part', part, ...(since ? { since } : {}) });
   }
 
   /** A person opened a song. It says whether the sermon is still to come. */
@@ -1205,7 +1222,7 @@ export class Engine {
     if (!this.#guide || sameDeck(deck.ref, this.#lastDeck)) return;
     this.#lastDeck = deck.ref;
     this.#guideTurn += 1;
-    const part = [...(this.#order?.parts ?? [])].find(([, theirs]) => sameDeck(theirs.ref, deck.ref))?.[0];
+    const part = this.#partOf(deck);
     if (part) {
       this.#guide.opened(part);
       this.#partIs(part);

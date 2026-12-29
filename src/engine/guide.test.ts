@@ -297,6 +297,17 @@ describe('a whole service', () => {
       expect(r.guide.told).toEqual(['opened after-sermon since -120000', 'moved gamma 1']);
     });
 
+    it('takes a sermon that is on when it starts to have lasted a while', async () => {
+      const presenter = new MemoryPresenter(DECKS);
+      await presenter.connect();
+      presenter.operatorOpen('talk', 1);
+      const r = await begin({ presenter });
+      await r.reconcile();
+      expect(r.guide.told).toEqual(['opened sermon since -600000']);
+      expect(eventsOf(r.events, 'service.part')).toMatchObject([{ part: 'sermon', since: ago(10) }]);
+      expect(r.shown()).toEqual([]);
+    });
+
     it('knows nothing of a part that was hours ago', async () => {
       const r = await begin({
         resuming: true,
