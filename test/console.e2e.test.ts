@@ -295,6 +295,36 @@ describe.skipIf(playwright === null)('the console in a browser', () => {
     expect(await page.locator('#debug').isVisible()).toBe(false);
   });
 
+  it('adds nothing to the raw events once they are paused, not even what was about to be drawn', async () => {
+    await page.locator('#debug-toggle').click();
+    const rows = page.locator('#debug-rows .debug-row');
+    await expect.poll(() => rows.count()).toBeGreaterThan(10);
+
+    // Hold the page's frames back until an event has come in that is not drawn yet, and pause just then.
+    const [paused, later] = (await page.evaluate(`(async () => {
+      const list = document.querySelector('#debug-rows');
+      const frame = window.requestAnimationFrame.bind(window);
+      const timer = window.setTimeout.bind(window);
+      const held = [];
+      window.requestAnimationFrame = (draw) => held.push(draw);
+      // The page draws by a timer too, for a tab in the background.
+      window.setTimeout = (draw) => held.push(draw);
+      await new Promise((done) => timer(done, 2500));
+      document.querySelector('#debug-pause').click();
+      const last = () => list.children.length + ' ' + list.lastElementChild.textContent;
+      const atPause = last();
+      window.requestAnimationFrame = frame;
+      window.setTimeout = timer;
+      for (const draw of held) draw(performance.now());
+      return [atPause, last()];
+    })()`)) as [string, string];
+    expect(later).toBe(paused);
+
+    await page.locator('#debug-pause').click();
+    await page.locator('#debug-close').click();
+    expect(await page.locator('#debug').isVisible()).toBe(false);
+  });
+
   it('warns beside the mode when the slide numbers do not match what is on screen', async () => {
     // From here the screen carries the words of the first slide, whatever number the presenter reports.
     demo.engine.arm('test');

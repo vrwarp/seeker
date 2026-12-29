@@ -1959,6 +1959,8 @@ function wireDebug() {
     invalidate();
   });
   $('debug-pause').addEventListener('click', () => {
+    // What came in before is drawn now, so that nothing is added once it says it is paused.
+    renderDebug();
     debug.paused = !debug.paused;
     setAttr($('debug-pause'), 'aria-pressed', String(debug.paused));
     setText($('debug-pause'), debug.paused ? 'Resume' : 'Pause');
