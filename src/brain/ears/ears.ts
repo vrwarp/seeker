@@ -34,6 +34,7 @@ export const REASONS: Record<string, string> = {
   plain: 'plainly being sung',
   opening: 'ready before it is sung',
   over: 'the song is over',
+  unsung: 'nobody has sung it',
 };
 
 let songs = 0;
