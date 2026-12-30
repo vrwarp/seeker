@@ -52,7 +52,9 @@ class Recording:
         self._length = len(chords)
         longest = int(max(LENGTHS_MS) / HOP_MS * max(SPEEDS)) + 1
         self._size = 1 << int(np.ceil(np.log2(len(chords) + longest)))
-        self._spectrum = np.fft.rfft(even(chords.astype(np.float32)), self._size, axis=0)
+        self.rows = even(chords.astype(np.float32))
+        """What the band played, ready to be compared."""
+        self._spectrum = np.fft.rfft(self.rows, self._size, axis=0)
         self._keys = np.zeros(12)
         self._key_at = -KEY_EVERY_MS
         self._pairs: dict[tuple[str, str], list[int]] = {}

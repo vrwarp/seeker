@@ -61,22 +61,25 @@ export function songLibrary(data: string): string {
   return join(data, 'songs');
 }
 
-/** The process that listens on this computer. */
-export function buildEars(
+/** How the listener is started. */
+export function earsArguments(
   config: Extract<BrainConfig, { kind: 'ears' }>,
   /** Where songs heard are kept for the next time. */
   library?: string,
-): EarsProcess {
-  return new EarsProcess({
-    command: earsPython(config),
-    args: [
-      '-m',
-      'seeker_ears.serve',
-      ...(config.model ? ['--model', config.model] : []),
-      ...(library && config.remember !== false ? ['--library', library] : []),
-      ...(config.wholeService ? ['--service'] : []),
-    ],
-  });
+): string[] {
+  return [
+    '-m',
+    'seeker_ears.serve',
+    ...(config.model ? ['--model', config.model] : []),
+    ...(library && config.remember !== false ? ['--library', library] : []),
+    ...(config.wholeService ? ['--service'] : []),
+    ...(config.wholeService && config.watcher === false ? ['--no-watcher'] : []),
+  ];
+}
+
+/** The process that listens on this computer. */
+export function buildEars(config: Extract<BrainConfig, { kind: 'ears' }>, library?: string): EarsProcess {
+  return new EarsProcess({ command: earsPython(config), args: earsArguments(config, library) });
 }
 
 export interface Listeners {

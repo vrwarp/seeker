@@ -49,6 +49,32 @@ songs which part of the service it is, [`leaving.py`](seeker_ears/leaving.py) he
 [`service.py`](seeker_ears/service.py) decides what is on the screen. On a
 MacBook Air (M4) both models and all the rest take about a third of a second for each second of sound.
 
+### The watcher
+
+With `wholeService: true`, a second look is taken at the slide that is up ([`watcher.py`](seeker_ears/watcher.py)). It is on
+unless you turn it off with `watcher: false` under `brain`. Two small learned models (120 KB, numpy only) weigh some fifty
+weak signs together: how well each slide fits the letters and the spoken words, whether the chords are those of an earlier
+Sunday, what usually follows, and what the follower itself believes.
+
+- **While people sing**, a slide that is clearly likelier than the one shown goes up instead (70% sure). It comes down again when
+  the signs turn against it.
+- **In a pause**, a slide that is probably wrong comes off until somebody sings again. The first slide of a song never does.
+- **It corrects only the screen.** What follows the song is not told, so its mistakes end at the latest with the next slide.
+- **It keeps off** while something other than a song is up, and after a person changed the slide, until Seeker itself goes on.
+
+Played through the sound of 62 recorded services, with it and without it (seconds a service that a really wrong slide is on
+the screen; seconds the screen is empty although people sing):
+
+| Services                  | Wrong without | Wrong with | Empty without | Empty with |
+| ------------------------- | ------------: | ---------: | ------------: | ---------: |
+| 12 it was built on        |          38.3 |       35.5 |          12.3 |       13.7 |
+| 13 for checking           |          46.6 |       44.1 |          10.2 |       11.6 |
+| 27 of 2024                |          49.3 |       44.9 |          11.9 |       13.0 |
+| 10 never looked at before |          73.0 |       67.8 |          11.3 |       12.5 |
+
+It is uneven: some services gain a lot, many nothing, a few lose a little. There are more wrong slides than before, but they are
+up for a shorter time. It has not been tried in a real service.
+
 ## How it works
 
 Once a second it takes the last ten seconds of sound and goes through these steps. Each is one file and knows nothing of

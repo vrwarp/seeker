@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { communionToday } from '../app/build.ts';
+import { communionToday, earsArguments } from '../app/build.ts';
 import { ConfigError, loadConfig, parseConfig, substituteEnv } from './config.ts';
 
 const env = { GEMINI_API_KEY: 'key-123', ORDO_PIN: '246810' };
@@ -225,6 +225,18 @@ describe('listening on this computer', () => {
       model: '/etc/seeker/model',
     });
     expect(paths('python3', '~/model')).toMatchObject({ python: 'python3', model: '~/model' });
+  });
+
+  it('takes a second look at the slide unless told not to', () => {
+    const args = (more: object) => {
+      const config = parseConfig({ brain: { kind: 'ears', ...more } }, '/etc/seeker', {}).brain;
+      return config.kind === 'ears' ? earsArguments(config) : [];
+    };
+    expect(args({ wholeService: true })).toContain('--service');
+    expect(args({ wholeService: true })).not.toContain('--no-watcher');
+    expect(args({ wholeService: true, watcher: true })).not.toContain('--no-watcher');
+    expect(args({ wholeService: true, watcher: false })).toContain('--no-watcher');
+    expect(args({ watcher: false })).not.toContain('--no-watcher');
   });
 
   it('follows whole services when asked, with communion on first Sundays', () => {
