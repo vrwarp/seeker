@@ -533,6 +533,8 @@ class FakeHub {
   ];
   screens = new Map<string, FakeScreen>([['out-1', { connected: true, bus: 'hub', shows: 'hub' }]]);
 
+  /** The content store: bytes by hash. */
+  files = new Map<string, Buffer>();
   requests: SeenRequest[] = [];
   upgrades: http.IncomingHttpHeaders[] = [];
   /** Every message a socket sent, parsed, in order. */
@@ -670,6 +672,18 @@ class FakeHub {
             200,
             role === 'operate' ? this.outputs : this.outputs.map(({ token: _token, ...output }) => output),
           );
+        return;
+      }
+      const file = /^\/api\/v1\/files\/([0-9a-f]{64})$/.exec(path)?.[1];
+      if (req.method === 'GET' && file) {
+        // routes-files.ts:52: any signed-in session, by the hash of the bytes.
+        const bytes = this.files.get(file);
+        if (role === null) fail(401, 'unauthorized', 'Sign in first');
+        else if (!bytes) fail(404, 'not_found', 'No such file');
+        else {
+          res.writeHead(200, { 'content-type': 'image/png' });
+          res.end(bytes);
+        }
         return;
       }
       fail(404, 'not_found', 'Unknown API route');
@@ -1499,6 +1513,65 @@ describe('OrdoPresenter: reading the service', () => {
       'Page one\nsecond box',
       'For God so loved the world',
     ]);
+  });
+});
+
+describe('OrdoPresenter: pictures of the slides', () => {
+  const hash = (digit: string) => digit.repeat(64);
+  const media = (id: string, file: string, more: Json = {}) => ({
+    ...{ id, name: id, kind: 'image', loop: false },
+    original: { hash: hash(file), bytes: 3, mime: 'image/png', path: 'x' },
+    ...more,
+  });
+  const picture = (mediaId: string, box: Json) => ({ id: mediaId, type: 'image', mediaId, box, text: '' });
+  const whole = { x: 0, y: 0, w: 1920, h: 1080, rotation: 0 };
+
+  it('gives what ordo shows whole, slide by slide, and nothing where it draws the parts itself', async () => {
+    const bare = (id: string, extra: Partial<FakeSlide>) => slide(id, '', { objects: [], ...extra });
+    const service = sundayService();
+    service.presentations['song-a'] = song('song-a', 'News', [
+      [
+        'news',
+        'News',
+        'N',
+        [
+          bare('page', { imported: { imageMediaId: 'm-page' } }),
+          slide('drawn', 'Only words'),
+          bare('ppt', {
+            imported: { imageMediaId: 'm-page' },
+            pptx: { show: 'picture', refMediaId: 'm-ppt' },
+          }),
+          bare('heavy', { prerender: { why: 'big' } }),
+          bare('photo', { objects: [picture('m-photo', whole)] }),
+          bare('corner', { objects: [picture('m-photo', { ...whole, w: 400, h: 300 })] }),
+          bare('gone', { imported: { imageMediaId: 'm-gone' } }),
+        ],
+      ],
+    ]);
+    Object.assign(service.media, {
+      'm-page': media('m-page', 'a'),
+      'm-ppt': media('m-ppt', 'b'),
+      'm-photo': media('m-photo', 'c', {
+        delivery: { hash: hash('d'), bytes: 3, mime: 'image/webp', path: 'x' },
+      }),
+      'm-gone': media('m-gone', 'f'),
+    });
+    service.prerenders = [
+      { presentationId: 'song-a', slideId: 'heavy', key: 'k', size: 3840, file: hash('9') },
+      { presentationId: 'song-a', slideId: 'heavy', key: 'k', size: 1920, file: hash('e') },
+    ];
+    const hub = await startHub(service);
+    for (const digit of ['a', 'b', 'c', 'd', 'e', '9'])
+      hub.files.set(hash(digit), Buffer.from([0xff, 0xd8, 0, 1]));
+    const driver = makeDriver(hub);
+    await driver.connect();
+
+    const pictures = await driver.slidePictures(DECK_A);
+    expect(pictures.map((one) => one !== null)).toEqual([true, false, true, true, true, false, false]);
+    expect(pictures[0]).toEqual(Buffer.from([0xff, 0xd8, 0, 1])); // bytes, not text
+    const asked = hub.requests.filter(({ path }) => path.includes('/files/'));
+    expect(asked.map(({ path }) => path.at(-1))).toEqual(['a', 'b', 'e', 'd', 'f']);
+    expect(pictures).toHaveLength((await driver.runningOrder())[0]!.slides.length);
   });
 });
 

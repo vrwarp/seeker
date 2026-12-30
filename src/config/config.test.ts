@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { communionToday, earsArguments } from '../app/build.ts';
+import { buildPieces, communionToday, earsArguments } from '../app/build.ts';
 import { ConfigError, loadConfig, parseConfig, substituteEnv } from './config.ts';
 
 const env = { GEMINI_API_KEY: 'key-123', ORDO_PIN: '246810' };
@@ -237,6 +237,52 @@ describe('listening on this computer', () => {
     expect(args({ wholeService: true, watcher: true })).not.toContain('--no-watcher');
     expect(args({ wholeService: true, watcher: false })).toContain('--no-watcher');
     expect(args({ watcher: false })).not.toContain('--no-watcher');
+  });
+
+  describe('the slides of the announcements', () => {
+    const brain = (announcements: object, more: object = { wholeService: true }) =>
+      parseConfig({ brain: { kind: 'ears', ...more, announcements } }, '/etc/seeker', {}).brain;
+
+    it('are followed only when the file says so, with a key from elsewhere and little money', () => {
+      const without = parseConfig({ brain: { kind: 'ears', wholeService: true } }, '/etc/seeker', {});
+      expect(without.brain).toEqual({ kind: 'ears', wholeService: true });
+      expect(brain({})).toMatchObject({
+        announcements: { keyEnv: 'ANTHROPIC_API_KEY', maxUsd: 0.25, withoutPictures: 'leave' },
+      });
+    });
+
+    it('take paths from the configuration file', () => {
+      expect(brain({ keyFile: 'key', pictures: 'slides' })).toMatchObject({
+        announcements: { keyFile: '/etc/seeker/key', pictures: '/etc/seeker/slides' },
+      });
+    });
+
+    it('do not take the key itself, and do not repeat it', () => {
+      const pasted = () => brain({ keyEnv: 'made-up-key-0' });
+      expect(pasted).toThrow('the name of an environment variable, not the key itself');
+      expect(pasted).not.toThrow('made-up-key-0');
+    });
+
+    it('need the whole service', () => {
+      expect(() => brain({}, {})).toThrow('needs brain.wholeService: true');
+    });
+
+    it('are given to the engine only then', async () => {
+      const presenter = { presenter: { kind: 'ordo', url: 'http://op.localhost:1', pin: '1' } };
+      const pieces = (more: object) =>
+        buildPieces(
+          parseConfig(
+            { ...presenter, brain: { kind: 'ears', python: '/no/python', wholeService: true, ...more } },
+            '/etc/seeker',
+            {},
+          ),
+        );
+      expect((await pieces({})).speaker).toBeUndefined();
+      const { speaker } = await pieces({ announcements: { maxUsd: 0.1 } });
+      expect(speaker?.budget.mostUsd).toBe(0.1);
+      expect(speaker?.follows('announcements')).toBe(true);
+      expect(speaker?.follows('sermon')).toBe(false);
+    });
   });
 
   it('follows whole services when asked, with communion on first Sundays', () => {

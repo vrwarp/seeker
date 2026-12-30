@@ -118,6 +118,24 @@ kept up to date from `library.delta`.
 In a production hub (two processes) sign-in and settings are answered by the library process; `/auth/me`
 and the socket by the live process (`LIVE_API_PATHS`, `apps/hub/src/liveproc.ts:42-52`).
 
+### `GET /files/:hash`: the picture of a slide
+
+Read in ordo's source at commit **915b26f** (2026-12-30) and **not tried against a hub**. Only `slidePictures()` uses it, which
+only `brain.announcements` asks for. The route (`apps/hub/src/routes-files.ts:52`, in the live process
+`apps/hub/src/liveproc.ts:496`) gives a file of the content store by its SHA-256, 64 hex digits, to any signed-in session.
+
+ordo has no route that draws a slide: its screens do that. So there is a picture only where a file shows the whole slide,
+looked for in the frozen playlist in this order:
+
+1. `slide.pptx.refMediaId` when `slide.pptx.show` is `picture`: a PowerPoint slide shown as its picture;
+2. `resolved.prerenders`, the smallest for the slide, when the slide has `prerender`: the picture made ahead of a heavy slide;
+3. `slide.imported.imageMediaId`: a page of a PDF, or a PowerPoint slide imported as a picture (`slideContent()`,
+   `packages/domain/src/content.ts`);
+4. the media of a picture object that covers the whole slide, when there is nothing else on it but text.
+
+A media id is looked up in `resolved.media`: `delivery`, else `original`, for a picture, `poster` for a clip. Text that ordo
+writes on top is not in the picture; the slide's words are sent beside it.
+
 ## WebSocket `/ws`
 
 JSON text frames, every message `{ t, v: 1, … }`. The session travels in the upgrade's `Cookie` header
@@ -504,3 +522,4 @@ and stage apps, built from the same source and run in headless Chrome.
 10. **ordo versions other than 0.16.0 and 0.32.0.** `test/live/ordo.live.test.ts` passes (8 tests, blanking among
     them) against a hub built from `a751a6c`, version 0.32.0, with a real output window. The takeover cases above
     were tried on 0.16.0 only.
+11. **Pictures of slides** (`GET /files/:hash`): read in the source only, see above.

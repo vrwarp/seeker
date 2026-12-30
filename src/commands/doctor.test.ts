@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryPresenter } from '../presenter/memory.ts';
-import { slideNumbers, wholeService } from './doctor.ts';
+import { announcementSlides, slideNumbers, wholeService } from './doctor.ts';
 
 const deck = {
   id: 'song',
@@ -72,5 +72,34 @@ describe('seeker doctor: the whole service', () => {
     expect((await wholeService(new MemoryPresenter([]), none)).level).toBe('FAIL');
     const silent = Object.assign(new MemoryPresenter([deck]), { runningOrder: undefined });
     expect((await wholeService(silent, none)).detail).toContain('does not tell Seeker its running order');
+  });
+});
+
+describe('seeker doctor: the slides of the announcements', () => {
+  const draft = { plan: { id: 'p', title: 'Sunday', items: [] }, pending: [] };
+  const talk = { id: 'talk', title: 'Sermon', slides: [{ text: 'Luke 15' }] };
+  const news = { id: 'news', title: 'Announcements', slides: [{ text: 'Welcome' }, { text: 'Picnic' }] };
+
+  it('says what would be sent, and that the key was not tried', async () => {
+    const presenter = new MemoryPresenter([deck, news, talk]);
+    const speaker = { check: async () => '2 slides, 2 with a picture' };
+    const result = await announcementSlides(presenter, draft, speaker);
+    expect(result.level).toBe('ok');
+    expect(result.detail).toContain('"Announcements": 2 slides, 2 with a picture');
+    expect(result.detail).toContain('sent to Anthropic; the key was not tried');
+  });
+
+  it('fails with what is missing, and says when there is nothing to follow', async () => {
+    const speaker = {
+      check: async () => {
+        throw new Error('there is no key in the environment variable SOME_KEY');
+      },
+    };
+    expect(await announcementSlides(new MemoryPresenter([deck, news, talk]), draft, speaker)).toEqual({
+      level: 'FAIL',
+      detail: 'there is no key in the environment variable SOME_KEY',
+    });
+    const none = await announcementSlides(new MemoryPresenter([deck, talk]), draft, speaker);
+    expect(none.level).toBe('note');
   });
 });

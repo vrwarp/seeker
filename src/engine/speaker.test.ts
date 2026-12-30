@@ -1,0 +1,480 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { ScriptedBrain } from '../brain/scripted.ts';
+import { ManualClock } from '../core/clock.ts';
+import {
+  DeskInChargeError,
+  type BrainUsage,
+  type Guide,
+  type GuideEvent,
+  type SeekerEvent,
+  type ServicePart,
+} from '../core/types.ts';
+import { itemFromDeck } from '../plan/deck.ts';
+import { MemoryPresenter } from '../presenter/memory.ts';
+import { SpeakerError } from '../speaker/claude.ts';
+import { Budget, SpeakerSlides, type SpeakerSlidesOptions } from '../speaker/follower.ts';
+import { FakeReader } from '../speaker/testing.ts';
+import { settle, TestAudio } from '../testing/fakes.ts';
+import { Engine, eventsOf } from './engine.ts';
+
+/** Says what it is told to say. */
+class TestGuide implements Guide {
+  readonly id = 'test';
+  say: (event: GuideEvent) => void = () => undefined;
+  async start(): Promise<void> {}
+  pushAudio(): void {}
+  moved(): void {}
+  opened(): void {}
+  screenIs(): void {}
+  async stop(): Promise<BrainUsage> {
+    const none = { audioSeconds: 0, audioVideoSeconds: 0, thinkingInputTokens: 0, thinkingOutputTokens: 0 };
+    return { ...none, estimatedCostUsd: 0 };
+  }
+  on(listener: (event: GuideEvent) => void): () => void {
+    this.say = listener;
+    return () => undefined;
+  }
+}
+
+const song = (id: string) => ({
+  id,
+  title: id,
+  slides: [
+    { text: `${id} first`, label: 'Verse 1' },
+    { text: `${id} second`, label: 'Chorus' },
+  ],
+});
+const NEWS = [
+  'Welcome',
+  'Picnic on Saturday',
+  'Old notice',
+  'Choir practice',
+  'Prayer list',
+  'Find out more',
+];
+const decks = () => [
+  song('alpha'),
+  { id: 'news', title: 'Announcements', slides: NEWS.map((text, at) => ({ text, enabled: at !== 2 })) },
+  { id: 'talk', title: 'Sermon', slides: [{ text: 'Luke 15' }, { text: 'The first point' }] },
+  song('gamma'),
+];
+
+const engines: Engine[] = [];
+afterEach(async () => {
+  for (const engine of engines.splice(0)) await engine.stop();
+});
+
+interface Setup {
+  armed?: boolean;
+  /** `false`: as it is without the setting. */
+  speaker?: false | Partial<SpeakerSlidesOptions>;
+  reader?: FakeReader;
+}
+
+async function begin({ armed = true, speaker = {}, reader = new FakeReader() }: Setup = {}) {
+  const presenter = new MemoryPresenter(decks());
+  const clock = new ManualClock();
+  const guide = new TestGuide();
+  const budget = new Budget(0.25);
+  const engine = new Engine({
+    plan: { id: 'plan', title: 'Sunday', items: [] },
+    presenter,
+    audio: new TestAudio(),
+    clock,
+    createBrain: () => new ScriptedBrain([]),
+    createGuide: () => guide,
+    adoptDeck: itemFromDeck,
+    policy: { armed },
+    ...(speaker
+      ? {
+          speaker: new SpeakerSlides({
+            parts: ['announcements'],
+            reader: async () => reader,
+            pictures: { of: async (deck) => deck.slides.map((slide) => Buffer.from(slide.text)) },
+            shrink: async (picture) => picture,
+            budget,
+            ...speaker,
+          }),
+        }
+      : {}),
+  });
+  engines.push(engine);
+  const events: SeekerEvent[] = [];
+  engine.on((event) => events.push(event));
+  await engine.start();
+  await settle();
+  const pass = async (seconds: number) => {
+    for (let i = 0; i < seconds; i += 1) {
+      await clock.advance(1000);
+      await settle();
+    }
+  };
+  /** Somebody speaks for two seconds, which is one question. */
+  const say = async (text: string, times = 1) => {
+    for (let i = 0; i < times; i += 1) {
+      guide.say({ type: 'transcript', source: 'room', text, final: true, streamId: 'words' });
+      await pass(2);
+    }
+  };
+  const part = async (name: ServicePart) => {
+    guide.say({ type: 'part', part: name, atMs: 0 });
+    await settle();
+  };
+  const sing = async (itemId: string, index: number) => {
+    guide.say({ type: 'due', itemId, index, atMs: 0, reason: 'sung', sure: 0.9 });
+    await settle();
+    await clock.advance(1);
+    await settle();
+  };
+  /** Up to the announcements, with their deck open and its follower at work. */
+  const announce = async () => {
+    await sing('alpha', 1);
+    await part('announcements');
+    await pass(1);
+  };
+  const shown = () => presenter.commands.map(({ deckId, index }) => `${deckId} ${index}`);
+  const errors = () => eventsOf(events, 'error').map(({ message }) => message);
+  const notes = () => eventsOf(events, 'note').map(({ text }) => text);
+  const answers = () => eventsOf(events, 'speaker.answer');
+  return {
+    ...{ engine, presenter, clock, guide, reader, budget, events, pass, say, part, sing, announce },
+    ...{ shown, errors, notes, answers },
+  };
+}
+
+describe('without the setting', () => {
+  it('leaves the announcements to people, and looks no more often than before', async () => {
+    const r = await begin({ speaker: false });
+    r.reader.always = 2;
+    await r.announce();
+    let looks = 0;
+    const currentIndex = r.presenter.currentIndex.bind(r.presenter);
+    r.presenter.currentIndex = (deck) => {
+      looks += 1;
+      return currentIndex(deck);
+    };
+    await r.say('there is a picnic', 5);
+    expect(looks).toBe(10); // the regular look, once a second
+    r.presenter.operatorGoTo(3);
+    await r.pass(6);
+    await r.sing('gamma', 0);
+    expect(r.shown()).toEqual(['alpha 1', 'news 0', 'gamma 0']);
+    expect(r.reader.asked).toHaveLength(0);
+    expect(r.answers()).toEqual([]);
+    expect(r.errors()).toEqual([]);
+  });
+});
+
+describe('following the announcements', () => {
+  it('puts up the slide the speaker has come to, counting only the slides that are shown', async () => {
+    const r = await begin();
+    await r.announce();
+    r.reader.answers = [1, 2, 2];
+    await r.say('good morning');
+    await r.say('there is a picnic');
+    expect(r.shown()).toEqual(['alpha 1', 'news 0', 'news 1']);
+    r.reader.always = 3; // the fourth of the deck: the third is hidden
+    await r.say('the choir meets on Tuesday', 2);
+    expect(r.shown().at(-1)).toBe('news 3');
+    expect(r.reader.asked[0]!.slides.map(({ words }) => words)).toEqual(NEWS.filter((_, at) => at !== 2));
+    expect(r.errors()).toEqual([]);
+  });
+
+  it('asks with everything said so far, and the slide that is up', async () => {
+    const r = await begin();
+    await r.announce();
+    r.reader.always = 2;
+    await r.say('good morning');
+    await r.pass(4);
+    await r.say('bring a blanket');
+    const last = r.reader.asked.at(-1)!;
+    expect(last.lines.map((line) => line.slice(line.indexOf(']') + 2))).toEqual([
+      'good morning',
+      '(silence)',
+      '(silence)',
+      'bring a blanket',
+    ]);
+    expect(last.lines[0]).toMatch(/^\[0:0\d\] /);
+    expect(last.question).toMatch(/^On the screen: slide 2, for 0 min \d s\. The last 30 seconds: /);
+    expect(last.question).toContain('"good morning bring a blanket"');
+    expect(r.reader.asked).toHaveLength(2); // none while nothing was said
+  });
+
+  it('needs more answers alike to jump, and more still to go back', async () => {
+    const r = await begin();
+    await r.announce();
+    r.reader.always = 4;
+    await r.say('pray for them');
+    expect(r.shown().at(-1)).toBe('news 0');
+    await r.say('pray for them');
+    expect(r.shown().at(-1)).toBe('news 4');
+    r.reader.always = 2;
+    await r.say('the picnic again', 2);
+    expect(r.shown().at(-1)).toBe('news 4');
+    await r.say('the picnic again');
+    expect(r.shown().at(-1)).toBe('news 1');
+  });
+
+  it('goes on when a person opened the deck', async () => {
+    const r = await begin();
+    await r.sing('alpha', 1);
+    r.presenter.operatorOpen('news', 0);
+    await r.pass(3);
+    expect(r.engine.status().item?.title).toBe('Announcements');
+    r.reader.answers = [2, 3];
+    r.reader.always = 3;
+    await r.say('there is a picnic');
+    await r.say('the choir', 3);
+    expect(r.shown()).toEqual(['alpha 1', 'news 1', 'news 3']);
+    expect(eventsOf(r.events, 'operator.override')).toEqual([]); // its own slides are no person's
+    expect(r.engine.status().currentIndex).toBe(3);
+  });
+
+  it('only says what it would show while it is not armed', async () => {
+    const r = await begin({ armed: false });
+    r.presenter.operatorOpen('news', 0);
+    await r.pass(3);
+    r.reader.always = 2;
+    await r.say('there is a picnic', 12);
+    expect(r.shown()).toEqual([]);
+    const would = r.notes().filter((text) => text.startsWith('Not armed'));
+    expect(would).toEqual(['Not armed: slide 2 of "Announcements" would be shown for what is said']);
+  });
+
+  it('leaves the sermon alone', async () => {
+    const r = await begin();
+    r.reader.always = 2;
+    await r.announce();
+    await r.part('sermon');
+    await r.pass(1);
+    const asked = r.reader.asked.length;
+    await r.say('the first point is this', 5);
+    expect(r.shown().at(-1)).toBe('talk 0');
+    expect(r.reader.asked).toHaveLength(asked);
+  });
+});
+
+describe('a person', () => {
+  it('goes first: nothing is asked or shown for a while, and their slide is where it goes on from', async () => {
+    const r = await begin();
+    await r.announce();
+    r.reader.always = 2;
+    r.presenter.operatorGoTo(4);
+    await r.say('there is a picnic', 2);
+    expect(r.reader.asked).toHaveLength(0);
+    expect(r.notes()).toContain('A person moved to slide 5 of "Announcements"');
+    await r.say('there is a picnic', 2);
+    expect(r.shown()).toEqual(['alpha 1', 'news 0']);
+    expect(r.reader.asked.at(-1)!.question).toContain('On the screen: slide 4,');
+  });
+
+  it('goes first when they move while the question is out', async () => {
+    const r = await begin();
+    await r.announce();
+    r.reader.hold = true;
+    r.reader.always = 2;
+    await r.say('there is a picnic');
+    expect(r.reader.asked).toHaveLength(1);
+    r.presenter.operatorGoTo(3); // not seen yet
+    r.reader.release();
+    await settle();
+    expect(r.shown()).toEqual(['alpha 1', 'news 0']);
+    expect(r.presenter.screen.index).toBe(3);
+  });
+
+  it('is not taken back to the slide they went away from until the model has agreed with them', async () => {
+    const r = await begin();
+    await r.announce();
+    r.reader.answers = [2];
+    r.reader.always = 2;
+    await r.say('there is a picnic');
+    r.presenter.operatorGoTo(3);
+    await r.pass(7);
+    await r.say('there is a picnic', 6);
+    expect(r.presenter.screen.index).toBe(3);
+    r.reader.answers = [3];
+    await r.say('the choir');
+    await r.say('back to the picnic', 3);
+    expect(r.presenter.screen.index).toBe(1);
+  });
+
+  it('who goes back to a slide that Seeker showed is a person too', async () => {
+    const r = await begin();
+    await r.announce();
+    r.reader.answers = [2];
+    r.reader.always = null;
+    await r.say('there is a picnic');
+    r.presenter.operatorGoTo(4);
+    await r.pass(7);
+    r.presenter.operatorGoTo(1);
+    await r.pass(1);
+    expect(r.notes().filter((text) => text.startsWith('A person moved'))).toHaveLength(2);
+  });
+
+  it('who chooses another item in the console ends it', async () => {
+    const r = await begin();
+    await r.announce();
+    r.reader.always = 2;
+    await r.engine.selectItem(r.engine.plan.items.find(({ title }) => title === 'alpha')!.id);
+    await r.say('there is a picnic', 3);
+    expect(r.shown()).toEqual(['alpha 1', 'news 0']);
+  });
+});
+
+describe('taking the screen back', () => {
+  it('ends it, and an answer that comes later is only written down', async () => {
+    const r = await begin();
+    await r.announce();
+    r.reader.hold = true;
+    r.reader.always = 2;
+    await r.say('there is a picnic');
+    await r.sing('gamma', 0);
+    expect(r.reader.signals[0]!.aborted).toBe(true);
+    r.reader.release();
+    await settle();
+    await r.say('a song', 5);
+    expect(r.shown()).toEqual(['alpha 1', 'news 0', 'gamma 0']);
+    expect(r.answers()).toMatchObject([{ index: 1, shown: 0, late: true }]);
+    expect(r.reader.asked).toHaveLength(1);
+  });
+
+  it('comes after a slide that is on its way, never before it', async () => {
+    const r = await begin();
+    await r.announce();
+    const goTo = r.presenter.goTo.bind(r.presenter);
+    let arrive: () => void = () => undefined;
+    r.presenter.goTo = async (deck, index) => {
+      if (deck.id === 'news') await new Promise<void>((resolve) => (arrive = resolve));
+      await goTo(deck, index);
+    };
+    r.reader.always = 2;
+    await r.say('there is a picnic');
+    await r.part('sermon');
+    expect(r.shown().at(-1)).toBe('news 0');
+    arrive();
+    await settle();
+    expect(r.shown().slice(-2)).toEqual(['news 1', 'talk 0']);
+  });
+
+  it('leaves nothing running when the service is stopped', async () => {
+    const r = await begin();
+    await r.announce();
+    r.reader.hold = true;
+    await r.say('there is a picnic');
+    await r.engine.stop();
+    expect(r.reader.signals[0]!.aborted).toBe(true);
+    r.reader.release();
+    const asked = r.reader.asked.length;
+    await r.say('and more', 5);
+    expect(r.reader.asked).toHaveLength(asked);
+  });
+});
+
+describe('when it does not work', () => {
+  const told = 'Seeker leaves these slides alone, and a person moves them: ';
+
+  it('says that there is no key, once, and leaves the slides alone', async () => {
+    const reader = async () => {
+      throw new SpeakerError('there is no key in the environment variable SOME_KEY', { forGood: true });
+    };
+    const r = await begin({ speaker: { reader } });
+    await r.announce();
+    await r.say('there is a picnic', 5);
+    expect(r.errors()).toEqual([`${told}there is no key in the environment variable SOME_KEY`]);
+    expect(r.shown()).toEqual(['alpha 1', 'news 0']);
+    await r.sing('gamma', 0);
+    expect(r.shown().at(-1)).toBe('gamma 0');
+  });
+
+  it('says which slides have no picture, and asks nothing', async () => {
+    const pictures = {
+      of: async () => [Buffer.from('1'), null, null, null, Buffer.from('5'), Buffer.from('6')],
+    };
+    const r = await begin({ speaker: { pictures } });
+    await r.announce();
+    await r.say('there is a picnic', 3);
+    expect(r.errors()[0]).toContain(`${told}"Announcements" has no picture for 2 of 5 slides (2, 4)`);
+    expect(r.reader.asked).toHaveLength(0);
+  });
+
+  it('says so when the pictures cannot be made small', async () => {
+    const shrink = async () => {
+      throw new Error('ffmpeg: not found');
+    };
+    const r = await begin({ speaker: { shrink } });
+    await r.announce();
+    expect(r.errors()[0]).toContain(
+      'for 5 of 5 slides (1, 2, 4, 5, 6): ffmpeg: not found. Export its slides',
+    );
+  });
+
+  it('goes by the words of the slides when it is told to', async () => {
+    const pictures = {
+      of: async () => {
+        throw new Error('none');
+      },
+    };
+    const r = await begin({ speaker: { pictures, withoutPictures: true } });
+    await r.announce();
+    r.reader.always = 2;
+    await r.say('there is a picnic');
+    expect(r.shown().at(-1)).toBe('news 1');
+    expect(r.reader.asked[0]!.slides.every(({ picture }) => picture === null)).toBe(true);
+  });
+
+  it('waits longer after each failure, says it once, and says when it works again', async () => {
+    const r = await begin();
+    await r.announce();
+    r.reader.always = new SpeakerError('Anthropic cannot be reached', { charged: true });
+    await r.say('there is a picnic', 15);
+    expect(r.errors()).toHaveLength(1);
+    expect(r.reader.asked.length).toBeLessThan(6);
+    expect(r.budget.spentUsd).toBeGreaterThan(0); // it may have been charged
+    r.reader.always = 2;
+    await r.say('there is a picnic', 16);
+    expect(r.notes()).toContain('Anthropic answers again: the slides are followed');
+    expect(r.shown().at(-1)).toBe('news 1');
+  });
+
+  it('stops before more is spent than was allowed', async () => {
+    const r = await begin({ speaker: { budget: new Budget(0.004) } });
+    await r.announce();
+    r.reader.always = 1;
+    await r.say('good morning', 10);
+    expect(r.reader.asked).toHaveLength(3);
+    expect(r.answers().at(-1)!.spentUsd).toBeLessThanOrEqual(0.004);
+    expect(r.errors()).toEqual([`${told}the $0.00 for this service are spent`]);
+  });
+
+  it('never sends more than 60,000 tokens', async () => {
+    const r = await begin();
+    await r.announce();
+    r.reader.always = 1;
+    await r.say('word '.repeat(40_000));
+    expect(r.reader.asked).toHaveLength(0);
+    expect(r.errors()).toEqual([`${told}there is too much to send by now`]);
+  });
+
+  it('keeps its hands off while the desk is in charge, and says why once', async () => {
+    const r = await begin();
+    await r.announce();
+    r.reader.always = 2;
+    r.presenter.failNext = new DeskInChargeError('The desk is driving the screens');
+    await r.say('there is a picnic', 2);
+    expect(r.shown().at(-1)).toBe('news 0');
+    expect(r.notes()).toContain('The desk is driving the screens');
+    expect(r.errors()).toEqual([]);
+    await r.say('there is a picnic', 5);
+    expect(r.shown().at(-1)).toBe('news 1');
+  });
+});
+
+it('adds what it cost to the cost of the service, and goes on counting after a restart', async () => {
+  const r = await begin();
+  r.budget.resume(0.1);
+  await r.announce();
+  r.reader.always = 1;
+  await r.say('good morning', 3);
+  expect(r.answers().at(-1)!.spentUsd).toBeCloseTo(0.103, 9);
+  expect((await r.engine.stop()).estimatedCostUsd).toBeCloseTo(0.003, 9);
+});

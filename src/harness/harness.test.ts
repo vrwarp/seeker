@@ -261,6 +261,28 @@ describe('surviving a crash', () => {
     expect(Date.parse(second.builds[0]!.part!.at)).toBe(first.clock.wall().getTime());
   });
 
+  it('hands over what following a speaker has cost, so that a restart is no new budget', async () => {
+    const store = join(dir, 'service.sqlite');
+    const first = world();
+    const before = await SeekerHarness.open({ store, host: first.host });
+    await before.follow(plan.title);
+    await until(() => first.engine()?.state === 'following');
+    first.engine()!.log.emit({
+      type: 'speaker.answer',
+      ...{ index: 1, shown: 0, tookMs: 800, promptTokens: 5000, cachedTokens: 4800 },
+      ...{ costUsd: 0.001, spentUsd: 0.07 },
+    });
+    first.engine()!.arm('desk');
+    await until(async () => (await before.service()).armed);
+
+    const second = world();
+    const after = await SeekerHarness.open({ store, host: second.host });
+    open.push(after);
+    await after.follow(plan.title);
+    await until(() => second.engine()?.state === 'following');
+    expect(second.builds[0]).toMatchObject({ resuming: true, speakerUsd: 0.07 });
+  });
+
   it('starts afresh instead when asked to', async () => {
     const store = join(dir, 'service.sqlite');
     const first = world();

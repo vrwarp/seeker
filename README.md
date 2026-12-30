@@ -148,7 +148,7 @@ and not only the song that is open:
 | The offering is announced | Puts the offering slide up, then the next song's first slide                                                        |
 | A slide looks wrong       | Puts up the one that is clearly sung, or in a pause none, by [many weak signs together](ears/README.md#the-watcher) |
 | The band leaves the sheet | Goes along when a slide that has followed here before, today or on an earlier Sunday, is plainly heard              |
-| Announcements             | Opens their deck and leaves the screen to whoever makes them                                                        |
+| Announcements             | Opens their deck and leaves the screen to whoever makes them, unless you [let it follow](#the-announcements-slides) |
 | The sermon begins         | Opens the sermon's deck on its first slide and **touches nothing until the sermon is over**                         |
 | The sermon is over        | Takes the screen back when the next song comes, or opens the communion deck                                         |
 | Communion                 | Keeps the song's words off the screen while communion is explained                                                  |
@@ -179,6 +179,40 @@ This has been tried on recordings only, never in a real service. Let it watch a 
 [What it got right and wrong](docs/research/whole-service/README.md) on 38 services it had not heard before: for example, it handed the
 screen to the preacher at the right time in 33 of 38 and took it back in 31. The rules in Seeker are written anew from the ones
 measured there, which had some refinements for songs that Seeker does not have.
+
+### The announcements' slides
+
+Seeker can also move the announcements' slides, by what is said. This is off unless you turn it on, and it has **never been
+used in a real service**. On recordings of 19 talks it was on the same slide as the operator 93 % of the time when up to 10
+seconds of lateness are allowed, and 83 % when none is ([results and limits](docs/research/speaker-slides/README.md)).
+
+**It sends the slides of that deck (pictures and words) and the transcript of the announcements to Anthropic**, whose
+model Claude Haiku 5.5 says which slide should be up. No sound is sent, and nothing from the rest of the service. Think
+of names on a prayer list before you turn it on. Add it to the whole service:
+
+```yaml
+brain:
+  kind: ears
+  wholeService: true
+  announcements:
+    keyEnv: ANTHROPIC_API_KEY # the variable that has the key; or keyFile: a file with nothing else in it
+    maxUsd: 0.25 # for one service; a talk cost about 2 cents
+    # pictures: slides/announcements # a folder with one picture for each slide, in order
+    # withoutPictures: words # go by the words alone where a slide has no picture; not measured
+```
+
+- **Pictures.** ordo has them for PDF pages, for PowerPoint slides shown as pictures, and for slides that are one big
+  picture. It draws other slides itself, and there is no picture of those to fetch. If any slide has none, Seeker says
+  so and leaves the deck alone. Then export the slides as images into a folder, or choose `withoutPictures: words`.
+  Pictures are made small with ffmpeg, which has to be installed.
+- **A person goes first.** After they move a slide, Seeker does nothing for five seconds and goes on from there.
+- **It ends** when the sermon begins or Seeker opens the next song. An answer that comes after that is not used.
+- **If anything fails**, the slide stays as it is and the console and journal say why: no key, no network, a slow answer, the
+  money spent, or a prompt of more than 60,000 tokens.
+- **While Seeker only watches**, it follows too and says which slides it would show. That also sends the slides and transcript,
+  and costs the same. Use it to try this out beside the operator.
+
+`node bin/seeker.mjs doctor` checks the key's place and the pictures, and sends nothing to Anthropic.
 
 ## Inputs: slides, lyrics, notes
 

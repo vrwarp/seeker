@@ -247,6 +247,7 @@ interface Mirror {
 interface Reply {
   status: number;
   body: string;
+  bytes: Buffer;
 }
 
 interface PendingCommand {
@@ -471,6 +472,24 @@ export class OrdoPresenter implements Presenter {
   }
 
   /**
+   * The pictures ordo keeps of whole slides (`wholePicture`), by the way a screen fetches them. A slide ordo draws from
+   * its parts has none. Read in ordo's source (commit 915b26f), not tried against a hub.
+   */
+  async slidePictures(deck: DeckRef): Promise<(Buffer | null)[]> {
+    this.#assertUp();
+    await this.#until(() => this.#synced, 'send its state');
+    const mirror = this.#mirror;
+    if (!mirror || deck.driver !== this.driver) return [];
+    const files = itemSlides(mirror, deck.id).map((cue) => wholePicture(mirror, cue));
+    const pictures: (Buffer | null)[] = [];
+    for (const file of files) {
+      const reply = file === null ? null : await this.#request('GET', `/files/${file}`);
+      pictures.push(reply?.status === 200 ? reply.bytes : null);
+    }
+    return pictures;
+  }
+
+  /**
    * Calls `listener` whenever another slide goes live, with the command that caused it, so the caller can
    * tell its own moves from the operator's without polling. Not part of `Presenter`. Returns a function that
    * stops the calls.
@@ -664,7 +683,8 @@ export class OrdoPresenter implements Presenter {
         response.on('end', () => {
           clearTimeout(timer);
           this.#storeCookies(response.headers['set-cookie']);
-          resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') });
+          const bytes = Buffer.concat(chunks);
+          resolve({ status: response.statusCode ?? 0, body: bytes.toString('utf8'), bytes });
         });
       });
       request.end(payload);
@@ -1680,6 +1700,51 @@ function storedSlide(mirror: Mirror, cue: OrdoCue): Record<string, unknown> | un
     }
   }
   return undefined;
+}
+
+/**
+ * The file of a picture that shows the whole of a slide, or null. As ordo draws it (`slideContent`,
+ * packages/domain/src/content.ts): the PowerPoint picture it is set to show, else its imported page. Before that, the
+ * picture ordo made ahead of a heavy slide (`ResolvedPlaylist.prerenders`), and last a slide that is nothing but one
+ * picture over all of it, with or without words. What is written on top comes with the slide's words.
+ */
+function wholePicture(mirror: Mirror, cue: OrdoCue): string | null {
+  const slide = storedSlide(mirror, cue);
+  if (!slide) return null;
+  const pptx = isRecord(slide.pptx) ? slide.pptx : {};
+  if (pptx.show === 'picture' && text(pptx.refMediaId) !== '')
+    return pictureFile(mirror, text(pptx.refMediaId));
+  if (isRecord(slide.prerender)) {
+    const made = list(mirror.resolved?.prerenders).filter(
+      (one): one is Record<string, unknown> =>
+        isRecord(one) && one.presentationId === cue.presentationId && one.slideId === cue.slideId,
+    );
+    const smallest = made.sort((a, b) => number(a.size) - number(b.size))[0];
+    if (smallest && CONTENT_HASH.test(text(smallest.file))) return text(smallest.file);
+  }
+  if (isRecord(slide.imported)) return pictureFile(mirror, text(slide.imported.imageMediaId));
+  const parts = list(slide.objects).filter(isRecord);
+  const pictures = parts.filter((part) => part.type !== 'text');
+  const only = pictures.length === 1 ? pictures[0] : undefined;
+  return only?.type === 'image' && coversSlide(only) ? pictureFile(mirror, text(only.mediaId)) : null;
+}
+
+const CONTENT_HASH = /^[0-9a-f]{64}$/;
+
+/** A slide is 1920 by 1080. */
+function coversSlide(image: Record<string, unknown>): boolean {
+  const box = isRecord(image.box) ? image.box : {};
+  const [x, y, w, h] = [number(box.x), number(box.y), number(box.w), number(box.h)];
+  return x <= 20 && y <= 20 && x + w >= 1900 && y + h >= 1060 && number(box.rotation) === 0;
+}
+
+/** A media item's own picture, or a clip's still. */
+function pictureFile(mirror: Mirror, mediaId: string): string | null {
+  const all = mirror.resolved?.media;
+  const media = isRecord(all) && isRecord(all[mediaId]) ? all[mediaId] : {};
+  const file = media.kind === 'image' ? (media.delivery ?? media.original) : media.poster;
+  if (!isRecord(file) || !text(file.mime).startsWith('image/')) return null;
+  return CONTENT_HASH.test(text(file.hash)) ? text(file.hash) : null;
 }
 
 function deckSlide(index: number, cue: OrdoCue, stored: Record<string, unknown> | undefined): DeckSlide {
