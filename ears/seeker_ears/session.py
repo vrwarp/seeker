@@ -26,6 +26,8 @@ UNHEARD_MS = 4000
 """So long without a letter, or with none that fit the song, and Seeker may go on by the band alone."""
 SUNG_AFTER_MS = 1000
 """A word heard by the other model so long after the last letter: they do sing, and the letters are missing."""
+WENT_ON_MS = 3000
+"""So long it counts that the band went on in the song."""
 FITS_RUN = 5
 """Letters in a row that the song has too. With fewer, what was heard is not to be used."""
 
@@ -121,6 +123,8 @@ class Session:
         self._talked = False
         self.last_word: float | None = None
         """When the model for spoken words last heard one, on the song's clock. Whoever runs that model says so."""
+        self._went_on: int | None = None
+        """When the band last was heard to play the song as on an earlier day."""
         self._came: tuple[float, int] | None = None
         """When the words of the slide on screen were expected, and its place in the order."""
 
@@ -192,6 +196,8 @@ class Session:
         self._singing_shown = report.sure > 0.7 and report.slide == self.in_song.shown
         measure = self.tempo.measure(now)
         self.talk.hear(t, self.evidence)
+        if self.talk.doubt and not self._nothing_shown and self._band_goes_on(now) and self.talk.on:
+            self.talk.anew()
         self.in_song.closed = self.talk.doubt >= 2
         self.in_song.follows(report)
         # Talk teaches nothing about the song, and moves nothing.
@@ -242,6 +248,17 @@ class Session:
         if not any(each.slide is not None for each in due):
             due += self._go_on_unheard(now)
         return Step(report, due, self.in_song.open, over, measure)
+
+    def _band_goes_on(self, now: int) -> bool:
+        """The band plays on in the song as on an earlier day: what sounds like talk is singing badly heard.
+
+        To be asked every second while there is doubt: a single second tells nothing, and nor do the first ones of a
+        new slide."""
+        order, place = self._deck_order, self._place
+        if self._earlier and 0 <= place < len(order) - 1:
+            if self._earlier.played(now, place, self._same[order[place]], self._same[order[place + 1]]):
+                self._went_on = now
+        return self._went_on is not None and now - self._went_on <= WENT_ON_MS
 
     def _go_on_unheard(self, now: int) -> list[Due]:
         """They sing, but the letters are of no use: go on along the plan as the band did on an earlier day."""

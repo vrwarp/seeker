@@ -126,8 +126,9 @@ def test_it_goes_on_with_the_band_when_they_sing_and_the_letters_are_of_no_use(t
         # Nobody sings, as far as is known: a rest. Another band: nothing to go by.
         assert all(due.why != "unheard" for due in shown(False, band(75, up=3), instead))
         assert all(due.why != "unheard" for due in shown(True, band(75, seed=8), instead))
-    # Clear words that are not the song's: somebody talks, whatever the band plays.
-    assert [due.slide for due in shown(True, band(75, up=3), clear) if due.at > began[4] - 2000] == []
+    # Clear words that are not the song's are talk, unless the band goes on in the song as it did then.
+    assert [due.slide for due in shown(True, band(75, up=3), clear)] == SUNG[1:]
+    assert [due.slide for due in shown(True, band(75, seed=8), clear) if due.at > began[4] - 2000] == []
 
 
 def test_another_band_playing_something_else_is_not_believed(tmp_path):

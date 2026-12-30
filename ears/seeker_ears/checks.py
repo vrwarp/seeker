@@ -281,6 +281,10 @@ class Talk:
             self.doubt = 0
         self.on = self.on or self.doubt >= self.SURE_STEPS
 
+    def anew(self) -> None:
+        """It was no talk after all."""
+        self.on, self.doubt = False, 0
+
     def _spoken(self, now: int, letters: list[tuple[int, str, float]]) -> bool:
         sure = [sure for at, _, sure in letters if at > now - self.WINDOW_MS]
         return len(sure) >= self.RATE * self.WINDOW_MS / 1000 and sum(sure) / len(sure) >= self.CLEAR
