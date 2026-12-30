@@ -58,6 +58,7 @@ class Recording:
         self._pairs: dict[tuple[str, str], list[int]] = {}
         self._asked = _Asked()
         self._unheard = _Asked()
+        self._played = _Asked()
         self._said: float | None = None
         self._right: list[bool] = []
 
@@ -117,6 +118,10 @@ class Recording:
             return None
         lengths = [self.starts[i][1] - self.starts[i - 1][1] for i in self._places(shown, to)]
         return told if any(abs(began + length - told[0]) < AS_LONG_MS for length in lengths) else None
+
+    def played(self, now: float, chords: np.ndarray, about: object, shown: str, to: str) -> bool:
+        """The band is somewhere between `shown` and `to`, as it was then."""
+        return self._tell(self._played, now, chords, about, shown, to) is not None and self._believed
 
     def _tell(
         self, asked: _Asked, now: float, chords: np.ndarray, about: object, shown: str, to: str
@@ -205,6 +210,11 @@ class Earlier:
         told = [r.when_unheard(now, self._chords, began + ahead, *texts) for r in self._recordings]
         at = max((t for t in told if t), key=lambda t: t[1], default=(None, 0))[0]
         return None if at is None else at - ahead
+
+    def played(self, now: float, about: object, shown: int, to: int) -> bool:
+        """The band plays between these slides as it did on one of the earlier days."""
+        texts = self._texts[shown], self._texts[to]
+        return any([r.played(now, self._chords, about, *texts) for r in self._recordings])
 
     def length(self, shown: int, to: int) -> float | None:
         """How long `shown` takes before `to`, when at least two recordings say the same."""
