@@ -81,6 +81,23 @@ def test_a_slide_not_sung_yet_today_comes_in_time_in_another_key(tmp_path):
     assert 100 < began[2] - with_it.at < 1100
 
 
+def test_a_song_found_late_is_compared_with_what_was_played_before(tmp_path):
+    kept(tmp_path)
+    heard, began = song()
+    sound = band(75, up=3)
+    start = 11_000  # the second slide is being sung: only now is the song found
+    late = {t - start: rows for t, rows in heard.items() if t > start}
+
+    def third(before):
+        session = Session(Song(GRACE, SUNG, earlier=find(tmp_path, TEXTS)), 1, before)
+        return next(d for d in listen(session, late, sound[start * 16 :]) if d.slide == 2)
+
+    with_it = third(sound[: start * 16])
+    assert with_it.why == "earlier"
+    assert 100 < began[2] - start - with_it.at < 1100
+    assert third(None).why != "earlier"
+
+
 def test_another_band_playing_something_else_is_not_believed(tmp_path):
     kept(tmp_path, seed=8)
     heard, _ = song()

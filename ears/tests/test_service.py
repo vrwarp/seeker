@@ -2,8 +2,8 @@ import numpy as np
 from singer import GRACE, sing
 
 from seeker_ears.parts import BACK, BLESSING, COMMUNION, END, SERMON
-from seeker_ears.service import Service, likeness
-from seeker_ears.session import Song
+from seeker_ears.service import BEFORE_S, Service, likeness
+from seeker_ears.session import Session, Song
 
 HOLY = {
     0: "Holy holy holy Lord God almighty early in the morning our song shall rise to thee",
@@ -276,3 +276,21 @@ def test_likeness_forgives_a_wrong_letter():
     assert likeness("amazinggrace", text) == 12
     assert likeness("amazimggrace", text) == 10
     assert likeness("xqz", text) <= 1
+
+
+def test_a_song_gets_the_sound_of_the_last_minute_before_it(monkeypatch):
+    given = []
+
+    def session(song, shown=None, before=None):
+        given.append(before)
+        return Session(song, shown, before)
+
+    monkeypatch.setattr("seeker_ears.service.Session", session)
+    service = Service([(n, Song(dict(s), list(s))) for n, s in enumerate(SONGS)], 2)
+    rows = sing([("", 4000)])[0]
+    for second in range(1, BEFORE_S + 11):
+        service.hear(1000 * second, rows, np.full(16_000, second, np.float32))
+    assert given == [None]  # the first song, before there was any sound
+    service._go(1)
+    service.hear(1000 * (BEFORE_S + 11), rows, np.zeros(16_000, np.float32))
+    assert given[1][::16_000].tolist() == list(range(11, BEFORE_S + 11))

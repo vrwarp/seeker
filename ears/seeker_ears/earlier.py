@@ -139,17 +139,24 @@ class Earlier:
         self._answer: float | None = None
         self._visit: tuple[int, int] | None = None
         """The last time through a slide that was asked about, and the slide that was to follow."""
+        self._before = self._chords
+
+    def after(self, chords: np.ndarray) -> None:
+        """What was played just before the song's clock began. Without it the first seconds are like no recording."""
+        self._before = chords
 
     def hear(self, chords: np.ndarray) -> None:
         """The song so far."""
-        self._chords = chords
+        self._chords = np.concatenate([self._before, chords]) if len(self._before) else chords
 
     def when(self, now: float, visit: int, began: float | None, shown: int, to: int) -> float | None:
         """When the first word of `to` will be sung, or None when no recording is sure. `began`: when `shown` did."""
+        # The recordings count from where the chords begin, which may be before the song's own clock.
+        ahead = len(self._before) * HOP_MS
         if self._visit and self._visit[0] != visit and began is not None:
             for recording in self._recordings:
                 if self._visit[1] == shown:
-                    recording.judge(began)
+                    recording.judge(began + ahead)
                 else:
                     recording.forget()
             self._visit = None
@@ -160,7 +167,8 @@ class Earlier:
                 r.when(now, self._chords, (visit, to), self._texts[shown], self._texts[to]) for r in self._recordings
             ]
             self._asked = asked
-            self._answer = max((t for t in told if t), key=lambda t: t[1], default=(None, 0))[0]
+            at = max((t for t in told if t), key=lambda t: t[1], default=(None, 0))[0]
+            self._answer = None if at is None else at - ahead
         return self._answer
 
     def length(self, shown: int, to: int) -> float | None:
