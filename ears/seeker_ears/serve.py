@@ -2,7 +2,8 @@
 
 In, one after another: a byte for the kind, four for the length (little-endian), then so many bytes.
   `J`: JSON. {"type": "start", "song": N, "slides": {"0": "words"}, "order": [0, 1], "breaks": [[1, 2, 1]], "shown": 0,
-        "next": ["words of the song after it"], "sections": [0, 1]}: where in the order each section begins, if known
+        "next": ["words of the song after it"], "sections": [0, 1]}: where in the order each section begins, if known.
+        "planned": false says that the order is only the deck's: that of the last time is better, where there is one
        {"type": "moved", "slide": 3}: a person changed the slide. {"type": "screen", "slide": 3}: slide 3 is still up.
        {"type": "stop"}
      For a whole service, in place of start:
@@ -33,6 +34,7 @@ import numpy as np
 from .afterwards import Keeper, settle_later
 from .earlier import find as find_earlier
 from .follower import STEP_MS
+from .last_time import go_by_last_time
 from .learn import learn
 from .service import Service
 from .session import Session, Song
@@ -125,6 +127,8 @@ class Server:
         song = song_of(message)
         if self._library:
             song.earlier = find_earlier(self._library, list(song.texts.values()))
+            if message.get("planned") is False:
+                go_by_last_time(song, message)
         return song
 
     def _write_down(self, song: Song, session: Session, message: dict) -> None:

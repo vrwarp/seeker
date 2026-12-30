@@ -63,6 +63,7 @@ describe('what the listener is told of a song', () => {
     expect(earsSong({ ...song, arrangement })).toEqual({
       slides: { 0: song.cues[0]!.text, 1: song.cues[1]!.text, 2: song.cues[2]!.text },
       order: [0, 1, 2, 0, 1, 2],
+      planned: true,
       // The intro and the interlude have no slide on one side. "Tag" names words the deck does not have, not a break.
       breaks: [
         [1, 2, 1],
@@ -83,8 +84,11 @@ describe('what the listener is told of a song', () => {
   });
 
   it('is the deck itself without an arrangement, or with one that names none of its slides', () => {
-    expect(earsSong(song)).toMatchObject({ order: [0, 1, 2], breaks: [] });
-    expect(earsSong({ ...song, arrangement: ['Bridge', 'Turnaround'] })).toMatchObject({ order: [0, 1, 2] });
+    expect(earsSong(song)).toMatchObject({ order: [0, 1, 2], planned: false, breaks: [] });
+    expect(earsSong({ ...song, arrangement: ['Bridge', 'Turnaround'] })).toMatchObject({
+      order: [0, 1, 2],
+      planned: false,
+    });
   });
 
   it('says where the sections begin when only the deck does, each round of one by itself', () => {

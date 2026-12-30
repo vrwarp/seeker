@@ -9,6 +9,8 @@ export interface EarsSong {
   slides: Record<string, string>;
   /** The slides in the order planned, repeats included. */
   order: number[];
+  /** `false`: nobody planned it, `order` is the deck's. The listener then goes by the order of the last time, if it can. */
+  planned: boolean;
   /** Between a slide and the one planned next: how many times four measures nobody sings. A half is two measures. */
   breaks: [from: number, to: number, times: number][];
   /** Where in `order` each section begins: bands leave the plan at the end of one. Empty when the deck does not say. */
@@ -53,7 +55,9 @@ export function earsSong(item: Item): EarsSong {
     names.push(part.entry);
     order.push(...part.indices);
   }
-  return order.length > 0 ? { slides, order, breaks, sections, names } : { slides, ...deckOrder(item) };
+  return order.length > 0
+    ? { slides, order, planned: true, breaks, sections, names }
+    : { slides, planned: false, ...deckOrder(item) };
 }
 
 /**
