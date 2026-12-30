@@ -15,13 +15,17 @@ from .follower import STEP_MS, Follower, Report
 from .learned import Learned
 from .letters import Evidence, clean, longest_run, packed
 from .tempo import Tempo
-from .timekeeper import Due, Timekeeper
+from .timekeeper import AHEAD_MS, Due, Timekeeper
 
 QUIET_MS = 4000
 """How long after its last letter a song is over."""
 NEXT_MS = 8000
 NEXT_RUN = 14
 """Letters in a row of the next song that count as hearing it. While a song is sung it never led by more than 8."""
+UNHEARD_MS = 4000
+"""So long without a letter, and Seeker may go on by the band alone."""
+SUNG_AFTER_MS = 1000
+"""A word heard by the other model so long after the last letter: they do sing, and the letters are missing."""
 
 
 @dataclass
@@ -113,6 +117,10 @@ class Session:
         self._seen: set[int | None] = set()
         """The slides that have been up."""
         self._talked = False
+        self.last_word: float | None = None
+        """When the model for spoken words last heard one, on the song's clock. Whoever runs that model says so."""
+        self._came: tuple[float, int] | None = None
+        """When the words of the slide on screen were expected, and its place in the order."""
 
     def _tell(self, slide: int) -> None:
         self.timekeeper.moved(slide)
@@ -226,7 +234,36 @@ class Session:
         if plain is not None and not any(each.slide is not None for each in due):
             due = [self._show_plain(now, plain)]
         self._find_break(report, measure, due)
-        return Step(report, due, self.in_song.open, self._over(now), measure)
+        over = self._over(now)
+        for each in due:
+            self._came = (each.at + AHEAD_MS, self._place) if each.slide is not None else None
+        if not any(each.slide is not None for each in due):
+            due += self._go_on_unheard(now)
+        return Step(report, due, self.in_song.open, over, measure)
+
+    def _go_on_unheard(self, now: int) -> list[Due]:
+        """They sing, but no letters come: go on along the plan as the band did on an earlier day.
+
+        That they sing must be known from the other model. Without letters alone it is a rest as a rule, and then this
+        would run ahead of the band."""
+        quiet = self.evidence.quiet_since()
+        sung = self.last_word is not None and self.last_word > quiet + SUNG_AFTER_MS
+        if not sung or quiet >= now - UNHEARD_MS or not self._earlier or not self._came:
+            return []
+        began, place = self._came
+        order = self._deck_order
+        if self._nothing_shown or self.talk.on or place != self._place or place + 1 >= len(order):
+            return []
+        shown, to = self._same[order[place]], self._same[order[place + 1]]
+        if shown == to or self.timekeeper.breaks.get(place, 0):
+            return []
+        at = self._earlier.when_unheard(now, began, shown, to)
+        if at is None or not -1500 < at - AHEAD_MS - now < STEP_MS:
+            return []
+        self.moved(order[place + 1])
+        self._place = place + 1
+        self._came = (at, self._place)
+        return [Due(float(max(now, at - AHEAD_MS)), self.screen, "unheard")]
 
     def _find_break(self, report: Report, measure: float | None, due: list[Due]) -> None:
         """Adds to `due` what comes of a break that the plan has and nobody had found the place of."""

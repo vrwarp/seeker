@@ -32,6 +32,16 @@ SAME_LENGTH_MS = 500
 """Recordings whose slide took as long, give or take this, agree."""
 SHARED = 0.45
 MOST = 3
+AS_LONG_MS = 1200
+"""Without the words, a slide's end is believed only when the slide was about as long in the recording."""
+
+
+class _Asked:
+    """One question put to a recording again and again, and the estimates of the last seconds."""
+
+    def __init__(self) -> None:
+        self.about: object = None
+        self.found: list[tuple[float, float, float]] = []
 
 
 class Recording:
@@ -46,8 +56,8 @@ class Recording:
         self._keys = np.zeros(12)
         self._key_at = -KEY_EVERY_MS
         self._pairs: dict[tuple[str, str], list[int]] = {}
-        self._found: list[tuple[float, float, float]] = []
-        self._about: object = None
+        self._asked = _Asked()
+        self._unheard = _Asked()
         self._said: float | None = None
         self._right: list[bool] = []
 
@@ -93,14 +103,32 @@ class Recording:
 
     def when(self, now: float, chords: np.ndarray, about: object, shown: str, to: str) -> tuple[float, float] | None:
         """When `to` begins, and how alike the sound is. `about`: whose estimates belong together."""
+        told = self._tell(self._asked, now, chords, about, shown, to)
+        if told:
+            self._said = told[0]
+        return told if told and self._believed else None
+
+    def when_unheard(
+        self, now: float, chords: np.ndarray, began: float, shown: str, to: str
+    ) -> tuple[float, float] | None:
+        """The same when no word of `shown` was heard: it went up for words expected at `began`."""
+        told = self._tell(self._unheard, now, chords, (began, shown, to), shown, to)
+        if not told or not self._believed:
+            return None
+        lengths = [self.starts[i][1] - self.starts[i - 1][1] for i in self._places(shown, to)]
+        return told if any(abs(began + length - told[0]) < AS_LONG_MS for length in lengths) else None
+
+    def _tell(
+        self, asked: _Asked, now: float, chords: np.ndarray, about: object, shown: str, to: str
+    ) -> tuple[float, float] | None:
         end = len(chords) * HOP_MS
         lately = even(chords[-int(90_000 / HOP_MS) :])
         if end - self._key_at >= KEY_EVERY_MS and end > 7000:
             self._key_at = end
             some = lately[-int(max(LENGTHS_MS) / HOP_MS) :]
             self._keys += self._alike(some, list(range(12)), (0.97, 1.0, 1.03)).max(1)
-        if about != self._about:
-            self._about, self._found = about, []
+        if about != asked.about:
+            asked.about, asked.found = about, []
         places = self._places(shown, to)
         if not places or end <= 7000:
             return None
@@ -117,16 +145,15 @@ class Recording:
                     there = (int(begin / HOP_MS) + int(part.argmax()) + 1) * HOP_MS
                     best = float(part.max()), end + until - there
             if best and best[0] >= 0.1:
-                self._found.append((now, best[1], best[0]))
-        found = [(at, like) for told, at, like in self._found if told > now - LATELY_MS]
+                asked.found.append((now, best[1], best[0]))
+        found = [(at, like) for told, at, like in asked.found if told > now - LATELY_MS]
         if len(found) < 2:
             return None
         at, like = np.array(found).T
         close = np.abs(at - np.median(at)) < CLOSE_MS
         if close.mean() < AGREE or like.mean() < LIKE:
             return None
-        self._said = float(at[close].mean())
-        return (self._said, float(like.mean())) if self._believed else None
+        return float(at[close].mean()), float(like.mean())
 
 
 class Earlier:
@@ -170,6 +197,14 @@ class Earlier:
             at = max((t for t in told if t), key=lambda t: t[1], default=(None, 0))[0]
             self._answer = None if at is None else at - ahead
         return self._answer
+
+    def when_unheard(self, now: float, began: float, shown: int, to: int) -> float | None:
+        """When `to` begins, going by the band alone: the words of `shown` were expected at `began`, and none came."""
+        ahead = len(self._before) * HOP_MS
+        texts = self._texts[shown], self._texts[to]
+        told = [r.when_unheard(now, self._chords, began + ahead, *texts) for r in self._recordings]
+        at = max((t for t in told if t), key=lambda t: t[1], default=(None, 0))[0]
+        return None if at is None else at - ahead
 
     def length(self, shown: int, to: int) -> float | None:
         """How long `shown` takes before `to`, when at least two recordings say the same."""

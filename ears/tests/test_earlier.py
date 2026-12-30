@@ -98,6 +98,29 @@ def test_a_song_found_late_is_compared_with_what_was_played_before(tmp_path):
     assert third(None).why != "earlier"
 
 
+def test_it_goes_on_with_the_band_when_they_sing_and_no_letters_come(tmp_path):
+    kept(tmp_path)
+    heard, began = song()
+    silence = windows(sing([("", 80_000)])[0])
+    deaf = {t: heard[t] if t <= 16_000 else rows for t, rows in silence if t in heard}  # after the second slide
+
+    def shown(sung, sound):
+        session = Session(Song(GRACE, SUNG, earlier=find(tmp_path, TEXTS)), 0)
+        out = []
+        for t, rows in deaf.items():
+            session.last_word = t - 2000 if sung else None
+            step = session.hear(t, rows, sound[(t - 1000) * 16 : t * 16])
+            out += [due for due in step.due if due.slide is not None] if step else []
+        return out
+
+    alone = [due for due in shown(True, band(75, up=3)) if due.why == "unheard"]
+    assert [due.slide for due in alone] == SUNG[3:]
+    assert all(100 < at - due.at < 1300 for at, due in zip(began[3:], alone))
+    # Nobody sings, as far as is known: a rest. Another band: nothing to go by.
+    assert all(due.why != "unheard" for due in shown(False, band(75, up=3)))
+    assert all(due.why != "unheard" for due in shown(True, band(75, seed=8)))
+
+
 def test_another_band_playing_something_else_is_not_believed(tmp_path):
     kept(tmp_path, seed=8)
     heard, _ = song()

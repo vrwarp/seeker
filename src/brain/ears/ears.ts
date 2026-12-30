@@ -32,6 +32,7 @@ export const REASONS: Record<string, string> = {
   heard: 'its words are sung',
   waited: 'the slide before is over',
   plain: 'plainly being sung',
+  unheard: 'by the band, while no words are made out',
   opening: 'ready before it is sung',
   over: 'the song is over',
   unsung: 'nobody has sung it',
