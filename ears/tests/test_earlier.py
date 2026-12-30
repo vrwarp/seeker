@@ -5,7 +5,7 @@ from singer import GRACE, sing, windows
 
 from seeker_ears.afterwards import Keeper, settle
 from seeker_ears.chords import RATE, Chords
-from seeker_ears.earlier import find
+from seeker_ears.earlier import Earlier, find
 from seeker_ears.serve import Server
 from seeker_ears.session import Session, Song
 
@@ -86,6 +86,31 @@ def test_another_band_playing_something_else_is_not_believed(tmp_path):
     heard, _ = song()
     shown = listen(Session(Song(GRACE, SUNG, earlier=find(tmp_path, TEXTS)), 0), heard, band(75))
     assert shown and all(d.why != "earlier" for d in shown)
+
+
+def test_two_other_bands_that_agree_tell_how_long_a_slide_takes(tmp_path):
+    for seed in (8, 9):
+        kept(tmp_path / str(seed), seed=seed)
+    heard, began = song()
+
+    def third(*seeds):
+        earlier = [recording for seed in seeds for recording in find(tmp_path / str(seed), TEXTS)]
+        shown = listen(Session(Song(GRACE, SUNG, earlier=earlier), 0), heard, band(75))
+        return next(d for d in shown if d.slide == 2)
+
+    assert 100 < began[2] - third(8, 9).at < 1100
+    assert third(8).why != "earlier"  # one alone may have waited for its own reasons
+
+
+def test_how_long_a_slide_takes_is_not_said_when_recordings_differ(tmp_path):
+    kept(tmp_path)
+    (one,) = find(tmp_path, TEXTS)
+    (other,) = find(tmp_path, TEXTS)
+    both = Earlier([one, other], dict(enumerate(text.lower() for text in TEXTS)))
+    assert both.length(1, 2) is not None
+    assert both.length(3, 1) is None  # never sung in this order
+    other.starts = [(text, at * 1.2) for text, at in other.starts]
+    assert both.length(1, 2) is None
 
 
 def test_only_the_same_song_is_found_and_half_a_file_is_passed_over(tmp_path):

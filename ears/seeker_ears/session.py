@@ -90,10 +90,10 @@ class Session:
         words = {k: len(text.split()) for k, text in texts.items()}
         self.chords = Chords()
         self._earlier = Earlier(song.earlier, texts) if song.earlier else None
-        when = self._earlier.when if self._earlier else None
+        when, length = (self._earlier.when, self._earlier.length) if self._earlier else (None, None)
         learned = Learned(lambda: self.chords.rows)
         self.timekeeper = Timekeeper(
-            self.follower.chain, len(order), words, breaks, first, None, when, learned, self.evidence.opening
+            self.follower.chain, len(order), words, breaks, first, None, when, learned, self.evidence.opening, length
         )
         self.proof = Proof(order, {k: len(text.replace(" ", "")) for k, text in texts.items()}, first)
         self.in_song = InSong(order, first)
