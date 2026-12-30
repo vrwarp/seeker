@@ -32,6 +32,7 @@ audio:
 #   brain:
 #     kind: ears
 #     wholeService: true               # also the first slides, the offering and the sermon; needs ordo. See README.md
+#     watcher: true                    # with wholeService: a second look at the slide that is up; false turns it off
 #     communionOnFirstSundays: false   # true if there is communion then and the running order does not say so
 brain:
   kind: duplex1

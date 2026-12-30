@@ -15,7 +15,8 @@ from .follower import STEP_MS
 from .leaving import Leaving
 from .letters import SYMBOLS, Evidence, clean, longest_run, packed
 from .parts import ANNOUNCEMENTS, BACK, BLESSING, COMMUNION, END, SERMON, SHORTEST_SERMON, Parts, spoken
-from .session import Session, Song
+from .session import Belief, Session, Song
+from .watcher import Watcher
 
 HEARD_RUN = 14
 """Letters in a row, or points of likeness, that count as hearing a song which is not expected."""
@@ -360,8 +361,9 @@ class _Listening:
 class Service:
     """Give it words with `word` as they come and a second of sound with `hear`, once a second. Times in ms."""
 
-    def __init__(self, songs: list[tuple[int, Song]], before: int, communion=False, announcements=False):
-        """`songs`: in the order planned, each with a number of the caller's. `before`: how many precede the sermon."""
+    def __init__(self, songs: list[tuple[int, Song]], before: int, communion=False, announcements=False, watcher=None):
+        """`songs`: in the order planned, each with a number of the caller's. `before`: how many precede the sermon.
+        `watcher`: who takes a second look at the slide that is up, if anybody."""
         self.songs = [_Part(number, song, at) for at, (number, song) in enumerate(songs)]
         self.before = before
         self.parts = Parts(before, len(songs), communion, announcements)
@@ -371,6 +373,11 @@ class Service:
         self._words: deque[tuple[float, str]] = deque()
         self._waiting: deque[tuple[float, str]] = deque()
         self._screen = _Screen(self)
+        self._watcher: Watcher | None = watcher
+        self.watcher_failed: str | None = None
+        """Why there is no second look any more, until somebody has said so."""
+        self._believed: tuple[_Part, Belief] | None = None
+        """What is thought of the song that was listened to in this step."""
         self._at = 0
         """The song that is listened for: a place in `songs`."""
         self._on: _Listening | None = None
@@ -445,6 +452,8 @@ class Service:
             self._changed = self.now
             self._follow(slide)
         self._screen.person(part, slide)
+        if self._watcher:
+            self._watcher.person(number, slide, self.now)
 
     def screen_is(self, number: int | None, slide: int) -> None:
         """What was asked for did not happen: this slide is still up, or with no `number` something else."""
@@ -452,6 +461,11 @@ class Service:
         if part and self._on and self._on.part is part:
             self._on.session.screen_is(slide)
         self._screen.stays(part, slide)
+        if self._watcher:
+            if part:
+                self._watcher.person(part.number, slide, self.now)
+            else:
+                self._watcher.nothing_of_a_song()
 
     def opened(self, name: str, since: float | None = None) -> None:
         """A person opened what belongs to this part of the service. `since`: when, ms, if it was before now."""
@@ -513,6 +527,8 @@ class Service:
         while self._waiting and self._waiting[0][0] <= self.now:
             now, word = self._waiting.popleft()
             self._words.append((now, spoken(word)))
+            if self._watcher:
+                self._watcher.word(now - WORD_LAG_S, word)
             self.parts.word(now, word)
             self._hear_blessing(now)
         while self._words and self._words[0][0] < self.now - 60:
@@ -568,6 +584,7 @@ class Service:
             self._screen.leaving.rows(round(self.now), rows)
         self._take_words()
         self.parts.tick(self.now)
+        self._believed = None
         step = self._listen(rows, sound) if rows is not None else None
         self._sound.append(sound)
         news, self.parts.news = self.parts.news, []
@@ -575,6 +592,11 @@ class Service:
         for _, name in news:
             self._screen.part(name)
         shows = self._screen.step()
+        if self._watcher:
+            try:
+                shows = shows + self._look_again(rows, sound, shows)
+            except Exception as error:  # the service goes on without it
+                self._watcher, self.watcher_failed = None, f"{type(error).__name__}: {error}"
         on = self._on
         told = ServiceStep(shows, [(1000 * at, name) for at, name in news], on.part.number if on else None)
         if on and step:
@@ -582,6 +604,20 @@ class Service:
             told.in_song, told.measure = step.in_song, step.measure
             told.heard = on.session.evidence.text(round(t) - on.origin - 1200).strip()
         return told
+
+    def _look_again(self, rows: np.ndarray | None, sound: np.ndarray, shows: list[Show]) -> list[Show]:
+        """What the watcher changes on the screen. Nothing else in here gets to know of it."""
+        watcher = self._watcher
+        watcher.hear(self.now, rows, sound)
+        for show in shows:
+            watcher.shown(show.song, show.slide, show.at / 1000, show.why)
+        if self._screen.up is None:
+            watcher.nothing_of_a_song()
+        if self._believed is None:
+            return []
+        part, belief = self._believed
+        change = watcher.step(self.now, part.number, part.song, belief, bool(shows))
+        return [Show(1000 * self.now, change.song, change.slide, change.why)] if change else []
 
     def _listen(self, rows: np.ndarray, sound: np.ndarray):
         now, parts = self.now, self.parts
@@ -609,6 +645,8 @@ class Service:
         step = on.session.hear(round(1000 * now) - on.origin, rows, sound)
         if step is None:
             return None
+        if self._watcher:
+            self._believed = on.part, on.session.belief(step)
         for due in step.due:
             self._screen.due((on.origin + due.at) / 1000, on.part, due.slide, due.why)
         self._screen.settle()

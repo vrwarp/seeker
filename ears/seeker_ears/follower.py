@@ -316,6 +316,21 @@ class Follower:
         a, b = self.first[c], self.last[c] + 1
         return mass, by_place, c, int(np.bincount(self.word_at[a:b], mass[a:b]).argmax())
 
+    @property
+    def off(self) -> float:
+        """How likely it is that nobody sings this song."""
+        return float(self._off)
+
+    def beliefs(self) -> dict[int, tuple[float, float]]:
+        """For each slide, over all its places in the order: how likely it is being sung, and how likely it is still
+        waited for. What is next to nothing is left out."""
+        by_place = np.bincount(self.place_of, self._on + self._gap, len(self.chain))
+        out: dict[int, tuple[float, float]] = {}
+        for slide, sung, waits in zip(self.chain, by_place, self._before):
+            before = out.get(slide, (0.0, 0.0))
+            out[slide] = before[0] + float(sung), before[1] + float(waits)
+        return {k: (round(a, 4), round(b, 4)) for k, (a, b) in out.items() if a + b > 0.0005}
+
     def _keep_to_front(self) -> None:
         """A band may repeat a section that the plan has only once, early on. What it sings next is then heard as what
         followed that section the first time, and the song would seem to go on from there. When it is also what the plan

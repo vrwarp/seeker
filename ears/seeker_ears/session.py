@@ -49,6 +49,20 @@ class Song:
 
 
 @dataclass
+class Belief:
+    slides: dict[int, tuple[float, float]]
+    """Of each slide with words: how likely it is being sung, and how likely it is waited for."""
+    off: float
+    """How likely it is that nobody sings this song."""
+    slide: int
+    word: int
+    sure: float
+    talk: bool
+    doubt: int
+    in_song: bool
+
+
+@dataclass
 class Step:
     report: Report
     due: list[Due]
@@ -248,6 +262,21 @@ class Session:
         if not any(each.slide is not None for each in due):
             due += self._go_on_unheard(now)
         return Step(report, due, self.in_song.open, over, measure)
+
+    def belief(self, step: Step) -> Belief:
+        """What is thought at the end of this step, for whoever takes a second look."""
+        slides, report = self.follower.beliefs(), step.report
+        talk = self.talk
+        return Belief(
+            slides,
+            round(self.follower.off, 3),
+            report.slide,
+            report.word,
+            report.sure,
+            bool(talk.on),
+            talk.doubt,
+            bool(self.in_song.open),
+        )
 
     def _band_goes_on(self, now: int) -> bool:
         """The band plays on in the song as on an earlier day: what sounds like talk is singing badly heard.

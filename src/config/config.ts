@@ -83,6 +83,11 @@ const brain = z.discriminatedUnion('kind', [
      * the word recognizer; see ears/README.md.
      */
     wholeService: z.boolean().optional(),
+    /**
+     * `false`: with `wholeService`, no second look at the slide that is up. Otherwise a slide that is clearly not what is
+     * sung is replaced, and one that is probably wrong comes off in a pause; see ears/README.md.
+     */
+    watcher: z.boolean().optional(),
     /** There is communion on the first Sunday of a month, though the running order does not say so. */
     communionOnFirstSundays: z.boolean().optional(),
   }),

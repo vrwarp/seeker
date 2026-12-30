@@ -142,16 +142,17 @@ Other commands: `seeker plan --prompt` shows the plan and exactly what the model
 With `brain.kind: ears` and `wholeService: true`, one listener follows the service from the first song to the blessing
 and not only the song that is open:
 
-| When                      | What Seeker does                                                                                       |
-| ------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Before a song             | Opens it on its first slide before it is sung, but not while somebody is still talking                 |
-| The offering is announced | Puts the offering slide up, then the next song's first slide                                           |
-| The band leaves the sheet | Goes along when a slide that has followed here before, today or on an earlier Sunday, is plainly heard |
-| Announcements             | Opens their deck and leaves the screen to whoever makes them                                           |
-| The sermon begins         | Opens the sermon's deck on its first slide and **touches nothing until the sermon is over**            |
-| The sermon is over        | Takes the screen back when the next song comes, or opens the communion deck                            |
-| Communion                 | Keeps the song's words off the screen while communion is explained                                     |
-| The blessing              | Opens its deck; without one, takes the last song's words off                                           |
+| When                      | What Seeker does                                                                                                    |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Before a song             | Opens it on its first slide before it is sung, but not while somebody is still talking                              |
+| The offering is announced | Puts the offering slide up, then the next song's first slide                                                        |
+| A slide looks wrong       | Puts up the one that is clearly sung, or in a pause none, by [many weak signs together](ears/README.md#the-watcher) |
+| The band leaves the sheet | Goes along when a slide that has followed here before, today or on an earlier Sunday, is plainly heard              |
+| Announcements             | Opens their deck and leaves the screen to whoever makes them                                                        |
+| The sermon begins         | Opens the sermon's deck on its first slide and **touches nothing until the sermon is over**                         |
+| The sermon is over        | Takes the screen back when the next song comes, or opens the communion deck                                         |
+| Communion                 | Keeps the song's words off the screen while communion is explained                                                  |
+| The blessing              | Opens its deck; without one, takes the last song's words off                                                        |
 
 It needs three things:
 

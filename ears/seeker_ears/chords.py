@@ -53,6 +53,11 @@ class Chords:
         self._rest = sound[new * HOP :]
         self._count += new
 
+    def forget(self, keep: int) -> None:
+        """Only the last `keep` rows are still wanted. Asked for often, it does the work now and then."""
+        if len(self.rows) > keep * 4 // 3:
+            self._rows = [self.rows[-keep:].copy()]
+
     @property
     def rows(self) -> np.ndarray:
         if len(self._rows) > 1:

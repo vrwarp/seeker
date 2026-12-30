@@ -40,6 +40,7 @@ from .learn import learn
 from .service import Service
 from .session import Session, Song
 from .slips import slips
+from .watcher import Watcher
 from .words import Words
 
 RATE = 16_000
@@ -87,13 +88,15 @@ class Server:
         library: Path | None = None,
         settle: Callable[[Path], object] = settle_later,
         words: Words | None = None,
+        watcher: bool = True,
     ):
-        """`library`: the folder with what was heard of songs on other days. `words`: what a whole service needs."""
+        """`library`: the folder with what was heard of songs on other days. `words`: what a whole service needs.
+        `watcher`: whether a whole service gets a second look at the slide that is up."""
         self._hear, self._send, self._library, self._settle = hear, send, library, settle
         self._keeper: Keeper | None = None
         self._session: Session | None = None
         self._service: Service | None = None
-        self._words = words
+        self._words, self._watch = words, watcher
         self._plans: dict[int, dict] = {}
         """What the songs of the service came as, by the song."""
         self._slips: list[dict] = []
@@ -151,7 +154,11 @@ class Server:
         songs = [(int(each["song"]), self._song_of(each)) for each in message["songs"]]
         self._plans = {id(song): each for (_, song), each in zip(songs, message["songs"])}
         self._service = Service(
-            songs, int(message["before"]), bool(message.get("communion")), bool(message.get("announcements"))
+            songs,
+            int(message["before"]),
+            bool(message.get("communion")),
+            bool(message.get("announcements")),
+            Watcher() if self._watch else None,
         )
         self._service.now = float(message.get("now", 0)) / 1000
         self._sound, self._kept = Sound(), None
@@ -270,6 +277,9 @@ class Server:
         if self._words.failed:
             self._send({"type": "error", "message": f"spoken words are not heard: {self._words.failed}"})
             self._words.failed = None
+        if service.watcher_failed:
+            self._send({"type": "error", "message": f"slides get no second look any more: {service.watcher_failed}"})
+            service.watcher_failed = None
         self._send(
             {
                 "type": "service",
@@ -305,6 +315,7 @@ def serve(
     out: TextIO,
     library: Path | None = None,
     words: Words | None = None,
+    watcher: bool = True,
 ) -> None:
     """Until the input ends, which is how Seeker says goodbye, even when it crashes."""
 
@@ -312,7 +323,7 @@ def serve(
         out.write(json.dumps(message) + "\n")
         out.flush()
 
-    server = Server(hear, send, library, words=words)
+    server = Server(hear, send, library, words=words, watcher=watcher)
     waiting: deque[tuple[bytes, bytes]] = deque()
     came = threading.Condition()
     over = False
@@ -368,6 +379,7 @@ def main() -> None:
     parser.add_argument(
         "--service", action="store_true", help="be ready for whole services: also load, or fetch, the word recognizer"
     )
+    parser.add_argument("--no-watcher", action="store_true", help="whole services: no second look at the slide shown")
     args = parser.parse_args()
     if args.learn and not args.library:
         parser.error("--learn needs a --library to put them in")
@@ -410,7 +422,7 @@ def main() -> None:
         + "\n"
     )
     out.flush()
-    serve(listener.hear, sys.stdin.buffer, out, args.library, words)
+    serve(listener.hear, sys.stdin.buffer, out, args.library, words, not args.no_watcher)
 
 
 if __name__ == "__main__":
