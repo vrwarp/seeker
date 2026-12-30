@@ -124,7 +124,7 @@ def test_the_screen_is_handed_over_and_nothing_is_shown_during_the_sermon():
 
 def test_the_screen_comes_back_after_the_prayer_and_the_response_opens():
     day = to_the_sermon()
-    day.say(TALK, 170)
+    day.say(TALK, 210)
     shown = len(day.shows)
     day.say(PRAYER)
     day.quiet(1)
@@ -138,7 +138,7 @@ def test_the_screen_comes_back_after_the_prayer_and_the_response_opens():
 
 def test_the_response_song_itself_ends_the_sermon():
     day = to_the_sermon()
-    day.say(TALK, 170)
+    day.say(TALK, 210)
     day.sung(2)
     day.sung(2)
     assert BACK in day.parts
@@ -147,7 +147,7 @@ def test_the_response_song_itself_ends_the_sermon():
 
 def test_no_words_of_songs_during_the_blessing():
     day = to_the_sermon()
-    day.say(TALK, 170)
+    day.say(TALK, 210)
     day.say(PRAYER)
     day.quiet(9)
     day.sung(2)
@@ -161,7 +161,7 @@ def test_no_words_of_songs_during_the_blessing():
 
 def test_the_communion_song_is_not_put_up_over_the_explanation():
     day = to_the_sermon(communion=True)
-    day.say(TALK, 170)
+    day.say(TALK, 210)
     day.say(PRAYER)
     day.quiet(1)
     day.say("as we come to the table to take communion")

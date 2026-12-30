@@ -10,8 +10,8 @@ import re
 OFFERING, ANNOUNCEMENTS, SERMON, BACK = "offering", "announcements", "sermon", "after-sermon"
 COMMUNION, BLESSING, END = "communion", "blessing", "end"
 
-SHORTEST_SERMON = 18 * 60
-"""Seconds. A prayer or a song before that is still part of the sermon."""
+SHORTEST_SERMON = 24 * 60
+"""Seconds. A prayer or a song before that is still part of the sermon. The shortest of 52 sermons took 26.7 minutes."""
 
 _OFFERING = re.compile(
     r"\b(time of (free ?\w* )?offering|(in|of|our|your|the|through) (tithes and )?offerings?|offering (this|if|bag)"

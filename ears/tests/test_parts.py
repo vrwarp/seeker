@@ -100,11 +100,12 @@ def test_planned_announcements_come_first():
 
 def test_a_prayer_ends_the_sermon_but_not_an_early_one():
     day = sermon()
-    day.talk(300)
-    day.say(PRAYER)
-    day.say(AMEN)
-    assert BACK not in day.found
-    day.talk(1000)
+    for minutes in (5, 15):  # five minutes in, then twenty
+        day.talk(60 * minutes)
+        day.say(PRAYER)
+        day.say(AMEN)
+        assert BACK not in day.found
+    day.talk(600)
     day.say(PRAYER)
     day.say(AMEN)
     assert day.found == [SERMON, BACK]
@@ -112,7 +113,7 @@ def test_a_prayer_ends_the_sermon_but_not_an_early_one():
 
 def test_communion_is_told_with_the_way_back_when_the_sermon_ends_in_it():
     day = sermon(communion=True)
-    day.talk(1200)
+    day.talk(1500)
     day.say("as we come to the communion today")
     assert COMMUNION not in day.found
     day.say(PRAYER)
@@ -122,7 +123,7 @@ def test_communion_is_told_with_the_way_back_when_the_sermon_ends_in_it():
 
 def test_the_blessing_after_the_last_song_and_the_end():
     day = sermon()
-    day.talk(1200)
+    day.talk(1500)
     day.song(2)
     assert day.found == [SERMON, BACK]
     day.say("please receive the benediction")
@@ -133,7 +134,7 @@ def test_the_blessing_after_the_last_song_and_the_end():
 
 def test_a_blessing_at_the_pace_of_singing_is_none():
     day = sermon()
-    day.talk(1200)
+    day.talk(1500)
     day.song(2)
     day.say("dear lord")
     day.talk(5)
@@ -147,14 +148,14 @@ def test_a_blessing_at_the_pace_of_singing_is_none():
 
 def test_a_sermon_without_a_prayer_ends_when_the_preacher_moves_to_communion():
     day = sermon(communion=True)
-    day.talk(1200)
+    day.talk(1500)
     day.say("we are going to move into a time of communion")
     assert day.found == [SERMON, BACK, COMMUNION]
 
 
 def test_in_a_prayer_the_same_words_end_nothing():
     day = sermon(communion=True)
-    day.talk(1200)
+    day.talk(1500)
     day.say(PRAYER)
     day.say("as we move into this time of communion")
     assert day.found == [SERMON]
@@ -164,7 +165,7 @@ def test_in_a_prayer_the_same_words_end_nothing():
 
 def test_bread_and_cup_are_communion_once_the_sermon_is_over():
     day = sermon(communion=True)
-    day.talk(1200)
+    day.talk(1500)
     day.say(PRAYER)
     day.say(AMEN)
     day.say("come and take one of the bread in the cup back to your seat")
@@ -173,6 +174,6 @@ def test_bread_and_cup_are_communion_once_the_sermon_is_over():
 
 def test_without_communion_in_the_plan_nobody_waits_for_it():
     day = sermon()
-    day.talk(1200)
+    day.talk(1500)
     day.say("we are going to move into a time of communion")
     assert day.found == [SERMON]
