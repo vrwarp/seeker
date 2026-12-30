@@ -55,11 +55,18 @@ export interface EarsServiceStep {
 export type EarsAnswer =
   | { type: 'ready'; device: string; loadMs: number }
   | { type: 'started'; song: number | null }
+  /** A song was sung otherwise than its order says, the last times. Nothing was changed. */
+  | { type: 'slips'; title: string; what: string[] }
   | EarsStep
   | EarsServiceStep
   | { type: 'error'; message: string }
   /** Not from the process: it is gone, and `stop` was not called. */
   | { type: 'gone'; message: string };
+
+/** For people to read. */
+export function slipsIn({ title, what }: { title: string; what: string[] }): string {
+  return `"${title}" is probably in the wrong order. The last times, ${what.join('; ')}`;
+}
 
 export type EarsServiceSong = { song: number; title: string } & EarsSong;
 

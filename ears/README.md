@@ -79,6 +79,10 @@ turns it off.
 A song that comes without an arrangement is followed in the order of the last time it was sung, not in that of the deck
 ([`last_time.py`](seeker_ears/last_time.py)). An arrangement always goes first, and is still the best: check the running order for songs that have none.
 
+Some slips in an arrangement or a deck come back every time: two slides the wrong way round, or one that is missing. When most of
+the last times agree on it and none speaks against it, the log says so when the song or the service begins ([`slips.py`](seeker_ears/slips.py)).
+Nothing is changed: the slides are followed as they came until a person corrects them.
+
 The folder is only on the computer that Seeker runs on. To use another one, copy it there while Seeker is not running, and keep a
 copy somewhere private in case it is lost:
 

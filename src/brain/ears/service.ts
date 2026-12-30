@@ -14,7 +14,13 @@ import type {
   ServicePart,
 } from '../../core/types.ts';
 import { REASONS, RESTART_MS, SLOW_MS } from './ears.ts';
-import type { EarsAnswer, EarsProcess, EarsServiceSong, EarsServiceStep } from './process.ts';
+import {
+  slipsIn,
+  type EarsAnswer,
+  type EarsProcess,
+  type EarsServiceSong,
+  type EarsServiceStep,
+} from './process.ts';
 import { earsSong } from './song.ts';
 
 export class ServiceEars implements Guide {
@@ -146,6 +152,9 @@ export class ServiceEars implements Guide {
     switch (answer.type) {
       case 'service':
         this.#step(answer);
+        return;
+      case 'slips':
+        this.#emit({ type: 'status', status: 'listening', detail: slipsIn(answer) });
         return;
       case 'error':
         this.#emit({ type: 'error', message: answer.message, fatal: false });
