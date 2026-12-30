@@ -23,9 +23,11 @@ NEXT_MS = 8000
 NEXT_RUN = 14
 """Letters in a row of the next song that count as hearing it. While a song is sung it never led by more than 8."""
 UNHEARD_MS = 4000
-"""So long without a letter, and Seeker may go on by the band alone."""
+"""So long without a letter, or with none that fit the song, and Seeker may go on by the band alone."""
 SUNG_AFTER_MS = 1000
 """A word heard by the other model so long after the last letter: they do sing, and the letters are missing."""
+FITS_RUN = 5
+"""Letters in a row that the song has too. With fewer, what was heard is not to be used."""
 
 
 @dataclass
@@ -242,13 +244,8 @@ class Session:
         return Step(report, due, self.in_song.open, over, measure)
 
     def _go_on_unheard(self, now: int) -> list[Due]:
-        """They sing, but no letters come: go on along the plan as the band did on an earlier day.
-
-        That they sing must be known from the other model. Without letters alone it is a rest as a rule, and then this
-        would run ahead of the band."""
-        quiet = self.evidence.quiet_since()
-        sung = self.last_word is not None and self.last_word > quiet + SUNG_AFTER_MS
-        if not sung or quiet >= now - UNHEARD_MS or not self._earlier or not self._came:
+        """They sing, but the letters are of no use: go on along the plan as the band did on an earlier day."""
+        if not self._sung_unheard(now) or not self._earlier or not self._came:
             return []
         began, place = self._came
         order = self._deck_order
@@ -264,6 +261,18 @@ class Session:
         self._place = place + 1
         self._came = (at, self._place)
         return [Due(float(max(now, at - AHEAD_MS)), self.screen, "unheard")]
+
+    def _sung_unheard(self, now: int) -> bool:
+        """No letters come, or none that fit the song, and yet they sing.
+
+        That they sing must be known from the other model. Without letters alone it is a rest as a rule, and then this
+        would run ahead of the band."""
+        if self.last_word is None:
+            return False
+        since, quiet = now - UNHEARD_MS, self.evidence.quiet_since()
+        if quiet < since:
+            return self.last_word > quiet + SUNG_AFTER_MS
+        return self.last_word > since and longest_run(self.evidence.text(since), self.evidence.song) < FITS_RUN
 
     def _find_break(self, report: Report, measure: float | None, due: list[Due]) -> None:
         """Adds to `due` what comes of a break that the plan has and nobody had found the place of."""

@@ -98,13 +98,19 @@ def test_a_song_found_late_is_compared_with_what_was_played_before(tmp_path):
     assert third(None).why != "earlier"
 
 
-def test_it_goes_on_with_the_band_when_they_sing_and_no_letters_come(tmp_path):
+def garbled(text):
+    return "".join(chr((ord(c) - 97 + 7) % 26 + 97) if c.isalpha() else c for c in text.lower())
+
+
+def test_it_goes_on_with_the_band_when_they_sing_and_the_letters_are_of_no_use(tmp_path):
     kept(tmp_path)
     heard, began = song()
-    silence = windows(sing([("", 80_000)])[0])
-    deaf = {t: heard[t] if t <= 16_000 else rows for t, rows in silence if t in heard}  # after the second slide
+    silence = sing([("", 80_000)])[0]
+    clear = sing([*((garbled(text), rest) for text, rest in PARTS), ("", 16_000)])[0]
+    unsure = np.where(clear > -1, -0.5, clear)
 
-    def shown(sung, sound):
+    def shown(sung, sound, instead):
+        deaf = {t: heard[t] if t <= 16_000 else rows for t, rows in windows(instead) if t in heard}
         session = Session(Song(GRACE, SUNG, earlier=find(tmp_path, TEXTS)), 0)
         out = []
         for t, rows in deaf.items():
@@ -113,12 +119,15 @@ def test_it_goes_on_with_the_band_when_they_sing_and_no_letters_come(tmp_path):
             out += [due for due in step.due if due.slide is not None] if step else []
         return out
 
-    alone = [due for due in shown(True, band(75, up=3)) if due.why == "unheard"]
-    assert [due.slide for due in alone] == SUNG[3:]
-    assert all(100 < at - due.at < 1300 for at, due in zip(began[3:], alone))
-    # Nobody sings, as far as is known: a rest. Another band: nothing to go by.
-    assert all(due.why != "unheard" for due in shown(False, band(75, up=3)))
-    assert all(due.why != "unheard" for due in shown(True, band(75, seed=8)))
+    for instead in silence, unsure:
+        alone = [due for due in shown(True, band(75, up=3), instead) if due.why == "unheard"]
+        assert [due.slide for due in alone] == SUNG[3:]
+        assert all(100 < at - due.at < 1300 for at, due in zip(began[3:], alone))
+        # Nobody sings, as far as is known: a rest. Another band: nothing to go by.
+        assert all(due.why != "unheard" for due in shown(False, band(75, up=3), instead))
+        assert all(due.why != "unheard" for due in shown(True, band(75, seed=8), instead))
+    # Clear words that are not the song's: somebody talks, whatever the band plays.
+    assert [due.slide for due in shown(True, band(75, up=3), clear) if due.at > began[4] - 2000] == []
 
 
 def test_another_band_playing_something_else_is_not_believed(tmp_path):
