@@ -17,6 +17,7 @@ import { EarsProcess } from '../brain/ears/process.ts';
 import { ServiceEars } from '../brain/ears/service.ts';
 import { ScriptedBrain, type ScriptStep } from '../brain/scripted.ts';
 import type {
+  AnnouncementsConfig,
   AudioConfig,
   BrainConfig,
   FollowerName,
@@ -34,6 +35,9 @@ import type { DeckItems } from '../plan/running-order.ts';
 import { MemoryPresenter } from '../presenter/memory.ts';
 import { OrdoPresenter } from '../presenter/ordo.ts';
 import { ProPresenterPresenter } from '../presenter/propresenter.ts';
+import { ClaudeReader, readKey } from '../speaker/claude.ts';
+import { Budget, SpeakerSlides } from '../speaker/follower.ts';
+import { FolderPictures, PresenterPictures, shrink } from '../speaker/pictures.ts';
 import { AtSlideEndTimekeeper } from '../timekeeper/at-slide-end.ts';
 
 /**
@@ -187,9 +191,25 @@ export async function buildPlan(config: SeekerConfig): Promise<PlanDraft> {
   return { plan: { id: `service-${today}`, title: `Service ${today}`, items: [] }, pending: [] };
 }
 
+/** What follows the slides of the announcements. The key is read when they begin, not before. */
+export function buildSpeaker(config: AnnouncementsConfig, presenter: Presenter): SpeakerSlides {
+  const { keyEnv, keyFile, maxUsd, pictures, withoutPictures } = config;
+  return new SpeakerSlides({
+    parts: ['announcements'],
+    reader: async () =>
+      new ClaudeReader(await readKey({ env: keyEnv, ...(keyFile ? { file: keyFile } : {}) })),
+    pictures: pictures ? new FolderPictures(pictures) : new PresenterPictures(presenter),
+    shrink,
+    budget: new Budget(maxUsd),
+    withoutPictures: withoutPictures === 'words',
+  });
+}
+
 export interface Pieces {
   draft: PlanDraft;
   presenter: Presenter;
+  /** Only when the configuration asks for it. */
+  speaker?: SpeakerSlides;
   createBrain: (item: Item) => Brain;
   createGuide?: () => Guide;
 }
@@ -202,7 +222,13 @@ export async function buildPieces(config: SeekerConfig): Promise<Pieces> {
     wire: config.journal.verbose,
     library: songLibrary(config.data),
   });
-  return { draft, presenter, ...listeners };
+  const announcements = config.brain.kind === 'ears' ? config.brain.announcements : undefined;
+  return {
+    draft,
+    presenter,
+    ...listeners,
+    ...(announcements ? { speaker: buildSpeaker(announcements, presenter) } : {}),
+  };
 }
 
 /** The engine's settings as the engine takes them. Replays use it too, so that they run what a service would. */
@@ -247,10 +273,12 @@ export function buildEngine(
     armed: boolean;
     resuming: boolean;
     part?: PartSince;
+    speakerUsd?: number;
   },
   sessionDir: string,
 ): Engine {
   const { draft } = pieces;
+  if (resume.speakerUsd) pieces.speaker?.budget.resume(resume.speakerUsd);
   // The audio source exists before the engine whose log its gaps belong in.
   let reportGap = (_missingMs: number): void => undefined;
   const options: EngineOptions = {
@@ -265,6 +293,7 @@ export function buildEngine(
     ...(pieces.createGuide
       ? { createGuide: pieces.createGuide, communion: communionToday(config.brain) }
       : {}),
+    ...(pieces.speaker ? { speaker: pieces.speaker } : {}),
     ...buildFollowing(config),
     ...deckItems(draft),
     policy: {

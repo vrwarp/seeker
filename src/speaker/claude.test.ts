@@ -1,0 +1,210 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  ClaudeReader,
+  mostItCosts,
+  promptContent,
+  promptTokens,
+  readKey,
+  SpeakerError,
+  type SpeakerQuestion,
+} from './claude.ts';
+import { SPEAKER_RULES } from './rules.ts';
+
+const KEY = 'made-up-key-for-this-test';
+const rules = SPEAKER_RULES.announcements!;
+const question: SpeakerQuestion = {
+  rules,
+  slides: [
+    { words: 'Welcome', picture: Buffer.from('one') },
+    { words: '', picture: Buffer.from('two') },
+    { words: 'Picnic / Saturday', picture: null },
+  ],
+  lines: ['[0:02] good morning', '[0:04] (silence)'],
+  question: 'Which slide should be up now?',
+};
+
+const cleanUp: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  for (const clean of cleanUp.splice(0)) await clean();
+});
+
+/** Stands in for the API on this computer. */
+async function api(status: number, reply: unknown) {
+  const seen: { headers: http.IncomingHttpHeaders; body: Record<string, unknown> }[] = [];
+  const server = http.createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk) => {
+      body += chunk;
+    });
+    request.on('end', () => {
+      seen.push({ headers: request.headers, body: JSON.parse(body) });
+      if (reply === undefined) return; // never answers
+      response.writeHead(status, { 'content-type': 'application/json' });
+      response.end(JSON.stringify(reply));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  cleanUp.push(async () => {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  });
+  const baseURL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return { reader: new ClaudeReader(KEY, { baseURL }), seen };
+}
+
+const message = (text: string, more: object = {}) => ({
+  id: 'msg_1',
+  type: 'message',
+  role: 'assistant',
+  model: rules.model,
+  content: [{ type: 'text', text }],
+  stop_reason: 'end_turn',
+  usage: {
+    input_tokens: 100,
+    cache_creation_input_tokens: 200,
+    cache_read_input_tokens: 4000,
+    output_tokens: 50,
+  },
+  ...more,
+});
+
+const failure = async (asking: Promise<unknown>): Promise<SpeakerError> => {
+  const error = await asking.then(
+    () => null,
+    (thrown: unknown) => thrown,
+  );
+  expect(error).toBeInstanceOf(SpeakerError);
+  return error as SpeakerError;
+};
+
+describe('the prompt', () => {
+  it('has the slides first, then what was said, then the question', () => {
+    const content = promptContent(question);
+    expect(content.map((block) => (block.type === 'text' ? block.text : block.type))).toEqual([
+      'Slide 1. Its words: Welcome',
+      'image',
+      'Slide 2. Its words: (none, a picture)',
+      'image',
+      'Slide 3. Its words: Picnic / Saturday',
+      'That is the whole deck, 3 slides. The transcript begins.',
+      '[0:02] good morning',
+      '[0:04] (silence)',
+      'Which slide should be up now?',
+    ]);
+  });
+
+  it('marks the deck and the last line for the cache, not the question that changes', () => {
+    const marked = promptContent(question).filter((block) => 'cache_control' in block && block.cache_control);
+    expect(marked.map((block) => block.type === 'text' && block.text)).toEqual([
+      'That is the whole deck, 3 slides. The transcript begins.',
+      '[0:04] (silence)',
+    ]);
+  });
+
+  it('is guessed rather too long than too short', () => {
+    const pictures = 2 * 450;
+    expect(promptTokens(question)).toBeGreaterThan(pictures + rules.system.length / 4);
+    const longer = { ...question, lines: [...question.lines, 'x'.repeat(3000)] };
+    expect(promptTokens(longer)).toBeGreaterThanOrEqual(promptTokens(question) + 1000);
+    expect(mostItCosts(question)).toBeGreaterThan(0.00075); // the room for the answer alone
+  });
+});
+
+describe('asking Claude', () => {
+  it('sends the model, the effort and the form of the answer, and reads slide and cost', async () => {
+    const { reader, seen } = await api(200, message('{"slide":2}'));
+    const answer = await reader.ask(question, new AbortController().signal);
+    expect(answer.slide).toBe(2);
+    expect(answer.usage.promptTokens).toBe(4300);
+    expect(answer.usage.cachedTokens).toBe(4000);
+    expect(answer.usage.costUsd).toBeCloseTo((100 * 0.1 + 200 * 0.125 + 4000 * 0.01 + 50 * 0.5) / 1e6, 12);
+    expect(seen[0]!.body).toMatchObject({
+      model: 'claude-haiku-5-5',
+      max_tokens: 1500,
+      output_config: {
+        effort: 'low',
+        format: { type: 'json_schema', schema: { required: ['slide'], additionalProperties: false } },
+      },
+    });
+    expect(seen[0]!.headers['x-api-key']).toBe(KEY);
+    expect(JSON.stringify(seen[0]!.body)).not.toContain(KEY);
+  });
+
+  it.each([
+    ['a slide the deck does not have', message('{"slide":4}')],
+    ['no number', message('{"slide":"two"}')],
+    ['something else', message('Slide two')],
+    ['an answer cut short', message('{"slide":2}', { stop_reason: 'max_tokens' })],
+    ['a refusal', message('', { stop_reason: 'refusal', content: [] })],
+  ])('takes %s for no answer, and still counts what it cost', async (_what, reply) => {
+    const { reader } = await api(200, reply);
+    const answer = await reader.ask(question, new AbortController().signal);
+    expect(answer.slide).toBeNull();
+    expect(answer.usage.costUsd).toBeGreaterThan(0);
+  });
+
+  it.each([
+    [401, true, 'the key is not accepted'],
+    [400, true, 'Anthropic answered 400'],
+    [429, false, 'too many questions'],
+    [529, false, 'overloaded'],
+  ])(
+    'says in its own words what a %i means, asks once, and never names the key',
+    async (status, forGood, said) => {
+      const { reader, seen } = await api(status, {
+        type: 'error',
+        error: { type: 'x', message: `no: ${KEY}` },
+      });
+      const error = await failure(reader.ask(question, new AbortController().signal));
+      expect(error.message).toContain(said);
+      expect(error.forGood).toBe(forGood);
+      expect(`${error.message} ${error.stack} ${JSON.stringify(error)}`).not.toContain(KEY);
+      expect(error.cause).toBeUndefined();
+      expect(seen).toHaveLength(1);
+    },
+  );
+
+  it('does not wait longer than the rules say', async () => {
+    const { reader } = await api(200, undefined);
+    const hasty = { ...question, rules: { ...rules, answerWithinMs: 100 } };
+    const error = await failure(reader.ask(hasty, new AbortController().signal));
+    expect(error).toMatchObject({ forGood: false, charged: true });
+    expect(error.message).toContain('did not answer within 0.1 s');
+  });
+
+  it('gives up a question that nobody waits for any more', async () => {
+    const { reader } = await api(200, undefined);
+    const abort = new AbortController();
+    const asking = failure(reader.ask(question, abort.signal));
+    setTimeout(() => abort.abort(), 50);
+    expect((await asking).message).toBe('the question was withdrawn');
+  });
+
+  it('says that nobody is there', async () => {
+    const reader = new ClaudeReader(KEY, { baseURL: 'http://127.0.0.1:1' });
+    const error = await failure(reader.ask(question, new AbortController().signal));
+    expect(error).toMatchObject({ message: 'Anthropic cannot be reached', forGood: false });
+  });
+});
+
+describe('the key', () => {
+  it('comes from the environment, or from a file', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'seeker-key-'));
+    cleanUp.push(() => rm(dir, { recursive: true }));
+    await writeFile(join(dir, 'key'), `${KEY}\n`);
+    expect(await readKey({ env: 'SOME_KEY' }, { SOME_KEY: KEY })).toBe(KEY);
+    expect(await readKey({ env: 'SOME_KEY', file: join(dir, 'key') }, {})).toBe(KEY);
+  });
+
+  it('is asked for by where it should be, and what is there is not repeated', async () => {
+    expect((await failure(readKey({ env: 'SOME_KEY' }, {}))).message).toContain('variable SOME_KEY');
+    expect((await failure(readKey({ env: 'X', file: '/no/such/file' }))).message).toContain('/no/such/file');
+    const two = await failure(readKey({ env: 'SOME_KEY' }, { SOME_KEY: 'two\nlines' }));
+    expect(two.message).toBe('what is in the environment variable SOME_KEY is no key');
+  });
+});

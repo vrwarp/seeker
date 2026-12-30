@@ -9,6 +9,8 @@
  * each part lives in its own folder and depends only on these types.
  */
 
+import type { Clock } from './clock.ts';
+
 // ---------------------------------------------------------------------------------------------------------
 // The plan: what the service contains
 // ---------------------------------------------------------------------------------------------------------
@@ -271,6 +273,11 @@ export interface Presenter {
    * cannot say. Optional: Seeker uses it only to check that a slide number means the slide it expects.
    */
   screenText?(): Promise<string | null>;
+  /**
+   * What each slide of `deck` looks like, in its order: picture files as the presenter keeps them, null where it has
+   * none. Changes nothing. Optional: only following somebody who speaks needs it.
+   */
+  slidePictures?(deck: DeckRef): Promise<(Buffer | null)[]>;
   close(): Promise<void>;
 }
 
@@ -414,6 +421,59 @@ export interface Guide {
   screenIs(itemId: string | null, index: number): void;
   stop(): Promise<BrainUsage>;
   on(listener: (event: GuideEvent) => void): () => void;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Speaker: which slide of a talk?
+// ---------------------------------------------------------------------------------------------------------
+
+/** An answer about the slides of a talk, for the journal. Slides by their index in the deck. */
+export interface SpeakerReport {
+  /** The slide that should be up; null when the answer names none. */
+  index: number | null;
+  /** The one that was up when it was asked. */
+  shown: number;
+  /** The screen or the part of the service had changed before it came, so nothing was done with it. */
+  late?: true;
+  tookMs: number;
+  promptTokens: number;
+  cachedTokens: number;
+  costUsd: number;
+  /** In this service so far. */
+  spentUsd: number;
+}
+
+/** What a follower of a talk is given for one deck, and how it reaches the engine. */
+export interface SpeakerContext {
+  /** With the slide that is up. */
+  deck: Deck;
+  clock: Clock;
+  /** A person has just moved: this is not the time to ask. */
+  yielding(): boolean;
+  /** Ask for a slide. Dropped when `stale` says so by the time it would come up. Resolves once that is settled. */
+  show(index: number, stale: () => boolean): Promise<void>;
+  answered(report: SpeakerReport): void;
+  note(text: string): void;
+  /** It does not work, now or any more. */
+  fault(text: string): void;
+}
+
+/** One deck being followed. It ends with `stop`; nothing is asked for after that. */
+export interface SpeakerRun {
+  hear(text: string): void;
+  /** The slide that is really up; null for something that is not this deck's. Said again, it changes nothing. */
+  screen(index: number | null, byPerson: boolean): void;
+  stop(): void;
+}
+
+/** Follows the slides of somebody who speaks, where a guide hands the screen over to them. */
+export interface SpeakerFollower {
+  /** Whether it is to follow the slides of this part of the service. */
+  follows(part: ServicePart): boolean;
+  /** Whether it could follow this deck. Says what it has, or rejects with what is missing. Asks no model. */
+  check(deck: Deck): Promise<string>;
+  /** Never throws because of what is missing: that is said through the context. */
+  begin(part: ServicePart, context: SpeakerContext): SpeakerRun;
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -615,6 +675,7 @@ export type SeekerEventBody =
   /** The words on screen compared with the slide the presenter reports. `shows`: the slide they belong to. */
   | { type: 'presenter.check'; index: number; verdict: 'match' | 'mismatch' | 'unknown'; shows?: number }
   | { type: 'operator.override'; from: number | null; to: number; yieldMs: number }
+  | ({ type: 'speaker.answer' } & SpeakerReport)
   | { type: 'usage'; usage: BrainUsage }
   | { type: 'error'; where: string; message: string }
   | { type: 'note'; text: string };

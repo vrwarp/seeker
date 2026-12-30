@@ -26,6 +26,10 @@
  * With a guide (`EngineOptions.guide`) one listener follows the whole service instead: it says which song is sung, puts
  * the first slide up before the singing, hands the screen to the preacher and takes it back. Its slides go through the
  * same arbiter, and a person who opens something else is followed as ever.
+ *
+ * With a speaker follower as well (`EngineOptions.speaker`) the slides of whoever the guide hands the screen to are
+ * followed too, from the moment their deck is up until the part is over or Seeker takes the screen back. It waits in the
+ * same queue as everything else, and a person who moves a slide goes first.
  */
 
 import { type Clock, systemClock } from '../core/clock.ts';
@@ -76,6 +80,8 @@ import {
   type PartSince,
   type ServicePart,
   type SoundSpan,
+  type SpeakerFollower,
+  type SpeakerRun,
   type Timekeeper,
   type TimekeeperContext,
 } from '../core/types.ts';
@@ -142,6 +148,8 @@ export interface EngineOptions {
    * goes from item to item with `createBrain`. Called once.
    */
   createGuide?: () => Guide;
+  /** What follows the slides of somebody who speaks. It needs the guide. Without it a person moves those. */
+  speaker?: SpeakerFollower;
   /** Whether there is communion though no item says so. */
   communion?: boolean;
   /** What keeps the place in an item. Default: the lyric tracker. */
@@ -216,6 +224,16 @@ interface Following {
   trackerAsked: { move: string; at: number } | null;
   /** What comes after this item, once it is over: null before that. `next` is opened when it is named aloud. */
   over: { next: Deck | null; heard: string } | null;
+}
+
+/** The deck of somebody who speaks, being followed. */
+interface Speaking {
+  deck: Deck;
+  run: SpeakerRun;
+  /** What is on the screen of it, and who put it there. The item followed may be the song before. */
+  tracking: TrackingState;
+  /** What was last said would be shown, while Seeker only watches: once is enough. */
+  would: string | null;
 }
 
 /** Stands in for the brain of an item while a guide follows the service: passes on what happens on the screen. */
@@ -321,6 +339,9 @@ export class Engine {
   #lastDeck: DeckRef | null = null;
   /** The part of the service it is, while a guide is followed. */
   #part: ServicePart | null = null;
+  #speaking: Speaking | null = null;
+  /** Seeker took the screen back from whoever speaks, or a person chose something else: their slides are over. */
+  #takenBack = false;
   readonly #soundListeners = new Set<(frame: AudioFrame) => void>();
   readonly #counts = { fired: 0, refused: 0, overrides: 0, bySource: {} as Record<string, number> };
 
@@ -435,6 +456,7 @@ export class Engine {
     this.#setState('stopping', reason);
     this.#cancelPlanned(this.#following);
     this.#cancelDue(this.#following);
+    this.#endSpeaking();
     this.#abort.abort();
     await this.#options.audio.stop().catch(() => undefined);
     await Promise.allSettled(this.#loops);
@@ -483,7 +505,10 @@ export class Engine {
    */
   blank(source: ProposalSource = 'operator'): Promise<BlankResult> {
     const following = this.#following;
-    if (isHuman(source)) this.#dropPlans(following);
+    if (isHuman(source)) {
+      this.#dropPlans(following);
+      if (this.#speaking) this.#speaking.tracking.overrideAt = this.#clock.now();
+    }
     const run = this.#queue.then(() => this.#blank(source, following));
     this.#queue = run.catch(() => undefined);
     return run;
@@ -509,6 +534,7 @@ export class Engine {
   async selectItem(itemId: string): Promise<void> {
     const item = this.#plan.items.find((candidate) => candidate.id === itemId);
     if (!item) throw new Error(`The plan has no item ${itemId}`);
+    if (this.#speaking && !sameDeck(item.deck, this.#speaking.deck.ref)) this.#takeBack();
     await this.#switchTo(item, null, 'selected', true);
   }
 
@@ -722,6 +748,7 @@ export class Engine {
           streamId: event.streamId,
           ...(event.sung ? { sung: event.sung } : {}),
         });
+        if (event.source === 'room' && event.final) this.#speaking?.run.hear(event.text);
         if (!following || event.source !== 'room' || !event.final) return;
         this.#listenForNext(following, event.text);
         if (event.text.trim() !== '' && !following.brain.keepsPlace)
@@ -1091,6 +1118,8 @@ export class Engine {
   #partIs(part: ServicePart | null, since?: string): void {
     if (part === this.#part) return;
     this.#part = part;
+    this.#endSpeaking();
+    this.#takenBack = false;
     this.log.emit({ type: 'service.part', part, ...(since ? { since } : {}) });
   }
 
@@ -1163,6 +1192,7 @@ export class Engine {
       this.#guide?.screenIs(null, 0);
       return false;
     }
+    this.#takeBack();
     this.log.emit({ type: 'note', text: `Next is "${song.item.title}"` });
     this.#guiding = true;
     try {
@@ -1185,6 +1215,8 @@ export class Engine {
     if (!this.#armed) return;
     // A person who just moved may be opening it at this very moment.
     while (this.#yieldsNow()) await this.#clock.sleep(this.#policy.reconcileMs, this.#abort.signal);
+    // The last slide of whoever spoke before may be on its way.
+    if (this.#options.speaker) await this.#queue;
     if (stale() || !this.#armed) return;
     const following = this.#following;
     const live = await presenter.activeDeck();
@@ -1210,6 +1242,7 @@ export class Engine {
     this.#lastDeck = deck.ref;
     if (following) following.chosenOver = deck.ref;
     this.log.emit({ type: 'note', text: `Opened "${deck.title}"` });
+    this.#takenBack = false;
   }
 
   #yieldsNow(): boolean {
@@ -1222,6 +1255,7 @@ export class Engine {
     if (!this.#guide || sameDeck(deck.ref, this.#lastDeck)) return;
     this.#lastDeck = deck.ref;
     this.#guideTurn += 1;
+    this.#takenBack = false;
     const part = this.#partOf(deck);
     if (part) {
       this.#guide.opened(part);
@@ -1230,6 +1264,146 @@ export class Engine {
       this.#guide.moved(item, index);
       this.#songOpened(item);
     }
+  }
+
+  // -----------------------------------------------------------------------------------------------------
+  // The speaker: slides of the part that is somebody else's
+  // -----------------------------------------------------------------------------------------------------
+
+  /**
+   * Look at the slides of whoever speaks: begin to follow them once their deck is up, and notice a person who moves
+   * them. In the queue, so that a slide which is on its way is not taken for a person's.
+   */
+  #lookAtSpeaker(): Promise<void> {
+    const { speaker } = this.#options;
+    const part = this.#part;
+    const deck = part && speaker?.follows(part) ? this.#order?.parts.get(part) : undefined;
+    if (!speaker || !part || !deck || this.#takenBack) return Promise.resolve();
+    const over = () => this.#part !== part || this.#takenBack || this.#abort.signal.aborted;
+    const run = this.#queue.then(async () => {
+      if (over()) return;
+      const index = await this.#options.presenter.currentIndex(deck.ref);
+      if (over()) return;
+      if (this.#speaking) {
+        this.#sawSpeaker(this.#speaking, index);
+        return;
+      }
+      if (index === null) return;
+      const live = await this.#options.presenter.activeDeck();
+      if (over() || !live || live.currentIndex === null || !sameDeck(live.ref, deck.ref)) return;
+      this.#beginSpeaking(speaker, part, live, live.currentIndex);
+    });
+    this.#queue = run.catch(() => undefined);
+    return run;
+  }
+
+  #beginSpeaking(speaker: SpeakerFollower, part: ServicePart, deck: Deck, index: number): void {
+    const tracking = initialTrackingState(Math.max(...deck.slides.map((slide) => slide.index)) + 1);
+    tracking.currentIndex = index;
+    this.log.emit({
+      type: 'note',
+      text: `Following the slides of "${deck.title}" by what is said. A person who moves one goes first`,
+    });
+    const run = speaker.begin(part, {
+      deck,
+      clock: this.#clock,
+      yielding: () => isYielding(tracking, this.#speakerPolicy(), this.#clock.now()),
+      show: (wanted, stale) => this.#showForSpeaker(run, wanted, stale),
+      answered: (report) => {
+        this.#spent = addUsage(this.#spent, { ...zeroUsage(), estimatedCostUsd: report.costUsd });
+        this.log.emit({ type: 'speaker.answer', ...report });
+      },
+      note: (text) => this.log.emit({ type: 'note', text }),
+      fault: (message) => this.log.emit({ type: 'error', where: 'speaker slides', message }),
+    });
+    this.#speaking = { deck, run, tracking, would: null };
+  }
+
+  /** A talk may go anywhere in its deck; how much it takes to get there is for its follower to judge. */
+  #speakerPolicy(): TriggerPolicy {
+    return { yieldMs: this.#policy.yieldMs, maxJump: null, allowNonlinear: true };
+  }
+
+  /** Take in what is really up of the speaker's deck. False when a person has just moved, or it is not up at all. */
+  #sawSpeaker(speaking: Speaking, index: number | null): boolean {
+    const { tracking, run } = speaking;
+    if (index === null) {
+      run.screen(null, false);
+      return false;
+    }
+    const now = this.#clock.now();
+    if (observe(tracking, index, now).kind === 'unchanged') {
+      run.screen(tracking.currentIndex, false);
+      return true;
+    }
+    // Slides Seeker puts up are taken note of before the next look: whatever else is new is a person's, also when
+    // they go back to one that Seeker once showed.
+    tracking.overrideAt = now;
+    run.screen(index, true);
+    this.log.emit({ type: 'note', text: `A person moved to slide ${index + 1} of "${speaking.deck.title}"` });
+    return false;
+  }
+
+  /** Put up a slide for whoever speaks, after everything that was asked for before. */
+  #showForSpeaker(run: SpeakerRun, index: number, stale: () => boolean): Promise<void> {
+    const shown = this.#queue.then(async () => {
+      const speaking = this.#speaking;
+      const over = () => stale() || speaking !== this.#speaking || this.#state !== 'following';
+      if (!speaking || speaking.run !== run || over()) return;
+      const { deck, tracking } = speaking;
+      const { presenter } = this.#options;
+      // A person may have moved since the last regular look.
+      const observed = await presenter.currentIndex(deck.ref);
+      if (over() || !this.#sawSpeaker(speaking, observed)) return;
+      const verdict = evaluateTrigger(tracking, index, this.#speakerPolicy(), this.#clock.now());
+      if (!verdict.allow) return;
+      const slide = `slide ${index + 1} of "${deck.title}"`;
+      if (!this.#armed) {
+        const move = `${tracking.currentIndex}>${index}`;
+        if (speaking.would === move) return;
+        speaking.would = move;
+        this.log.emit({ type: 'note', text: `Not armed: ${slide} would be shown for what is said` });
+        return;
+      }
+      try {
+        await withTimeout(
+          presenter.goTo(deck.ref, index),
+          this.#policy.presenterTimeoutMs,
+          'The presenter did not answer in time',
+        );
+      } catch (error) {
+        this.#presenterRefused(error as Error);
+        return;
+      }
+      this.#presenterTook();
+      recordCommand(tracking, index, this.#clock.now());
+      // When a person opened the deck, it is the item that is followed as well.
+      const following = this.#following;
+      if (following && sameDeck(following.deck, deck.ref)) {
+        recordCommand(following.tracking, index, this.#clock.now());
+        this.#moved(following, index, 'model');
+      }
+      this.#counts.fired += 1;
+      this.#counts.bySource['speaker'] = (this.#counts.bySource['speaker'] ?? 0) + 1;
+      this.log.emit({ type: 'note', text: `Showed ${slide} for what is said` });
+      run.screen(index, false);
+    });
+    this.#queue = shown.catch(() => undefined);
+    return shown.catch((error: Error) => {
+      this.log.emit({ type: 'error', where: 'speaker slides', message: error.message });
+    });
+  }
+
+  /** The screen is no longer theirs, though the part of the service may be the same. */
+  #takeBack(): void {
+    this.#endSpeaking();
+    this.#takenBack = true;
+  }
+
+  /** Nothing the follower still has to say is listened to. */
+  #endSpeaking(): void {
+    this.#speaking?.run.stop();
+    this.#speaking = null;
   }
 
   // -----------------------------------------------------------------------------------------------------
@@ -1439,6 +1613,7 @@ export class Engine {
       try {
         if (following) await this.#reconcile(following);
         else if (this.#policy.followPresenter) await this.#lookForDeck();
+        if (this.#options.speaker) await this.#lookAtSpeaker();
       } catch (error) {
         this.log.emit({ type: 'error', where: 'reconcile', message: (error as Error).message });
       }

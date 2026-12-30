@@ -3,13 +3,13 @@
 import { execFile } from 'node:child_process';
 import { access, constants, mkdir } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { buildEars, buildPlan, buildPresenter, deckItems } from '../app/build.ts';
+import { buildEars, buildPlan, buildPresenter, buildSpeaker, deckItems } from '../app/build.ts';
 import { getModel } from '../brain/live/http.ts';
 import { probeLiveSocket } from '../brain/live/reach.ts';
 import type { Io } from '../cli.ts';
 import { loadConfig } from '../config/config.ts';
 import { checkScreen } from '../core/screen.ts';
-import type { Cue, Deck, Presenter } from '../core/types.ts';
+import type { Cue, Deck, Presenter, SpeakerFollower } from '../core/types.ts';
 import type { PlanDraft } from '../plan/index.ts';
 import { describeOrder, itemForDeck, runningOrder } from '../plan/running-order.ts';
 
@@ -175,6 +175,13 @@ export async function doctorCommand(argv: readonly string[], io: Io): Promise<nu
         if (whole.level === 'ok') pass('whole service', whole.detail);
         else fail('whole service', whole.detail);
         for (const note of whole.notes) io.out(`  note  whole service: ${note}`);
+        if (config.brain.announcements) {
+          const speaker = buildSpeaker(config.brain.announcements, presenter);
+          const slides = await announcementSlides(presenter, draft, speaker);
+          if (slides.level === 'ok') pass('announcement slides', slides.detail);
+          else if (slides.level === 'FAIL') fail('announcement slides', slides.detail);
+          else io.out(`  note  announcement slides: ${slides.detail}`);
+        }
       }
       await presenter.close();
     } catch (error) {
@@ -204,4 +211,25 @@ export async function wholeService(
   if (order.songs.length === 0)
     return { level: 'FAIL', detail: 'the running order has no songs Seeker can follow', notes: order.notes };
   return { level: 'ok', detail: describeOrder(order), notes: order.notes };
+}
+
+/** Whether the slides of the announcements can be followed: a key, and pictures. Nothing is sent. */
+export async function announcementSlides(
+  presenter: Presenter,
+  draft: PlanDraft,
+  speaker: Pick<SpeakerFollower, 'check'>,
+): Promise<{ level: 'ok' | 'FAIL' | 'note'; detail: string }> {
+  const items = deckItems(draft);
+  const order = runningOrder((await presenter.runningOrder?.()) ?? [], (deck) =>
+    itemForDeck(draft.plan, deck, items, true),
+  );
+  const deck = order.parts.get('announcements');
+  if (!deck) return { level: 'note', detail: 'the running order has no announcements to follow' };
+  try {
+    const has = await speaker.check(deck);
+    const detail = `"${deck.title}": ${has}. They and what is said then are sent to Anthropic; the key was not tried`;
+    return { level: 'ok', detail };
+  } catch (error) {
+    return { level: 'FAIL', detail: (error as Error).message };
+  }
 }

@@ -34,6 +34,12 @@ audio:
 #     wholeService: true               # also the first slides, the offering and the sermon; needs ordo. See README.md
 #     watcher: true                    # with wholeService: a second look at the slide that is up; false turns it off
 #     communionOnFirstSundays: false   # true if there is communion then and the running order does not say so
+#     # Also move the announcements' slides, by what is said. Off unless this is here; never used in a real service yet.
+#     # It SENDS THE SLIDES AND THE TRANSCRIPT OF THE ANNOUNCEMENTS TO ANTHROPIC. See README.md first.
+#     announcements:
+#       keyEnv: ANTHROPIC_API_KEY      # the name of the variable that has the key, never the key; or keyFile: a path
+#       maxUsd: 0.25                   # the most to spend in one service
+#       pictures: slides/announcements # one picture for each slide, in order; without it, what ordo has
 brain:
   kind: duplex1
   apiKey: ${GEMINI_API_KEY}

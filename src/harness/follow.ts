@@ -25,6 +25,8 @@ export type FollowCheckpoint = {
   armed: boolean;
   /** The part of the service it is. Not there in stores of older versions. */
   part?: PartSince | null;
+  /** What following a speaker's slides has cost, so that a restart does not begin a new budget. */
+  speakerUsd?: number;
   /** Invocations so far; above 0 means this run is a resumption. */
   starts: number;
   startedAt: string;
@@ -46,6 +48,7 @@ export interface FollowHost {
     armed: boolean;
     resuming: boolean;
     part?: PartSince;
+    speakerUsd?: number;
   }): Promise<Engine> | Engine;
   /** The engine that is live, or null once it has stopped: how the console and the copilot reach it. */
   onEngine?(engine: Engine | null): void;
@@ -95,6 +98,7 @@ export function createFollowTask(host: FollowHost) {
           armed: checkpoint.armed,
           resuming,
           ...(checkpoint.part ? { part: checkpoint.part } : {}),
+          ...(checkpoint.speakerUsd ? { speakerUsd: checkpoint.speakerUsd } : {}),
         });
         // Commits are made one after another, in the order the events happened.
         let chain: Promise<void> = Promise.resolve();
@@ -118,6 +122,7 @@ export function createFollowTask(host: FollowHost) {
               ...next,
               part: event.part ? { part: event.part, at: event.since ?? event.at } : null,
             };
+          if (event.type === 'speaker.answer') next = { ...next, speakerUsd: event.spentUsd };
           const moved = next !== checkpoint;
           checkpoint = next;
           if (!record && !moved && event.type !== 'usage') return;

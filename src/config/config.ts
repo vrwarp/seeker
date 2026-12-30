@@ -88,6 +88,29 @@ const brain = z.discriminatedUnion('kind', [
      * sung is replaced, and one that is probably wrong comes off in a pause; see ears/README.md.
      */
     watcher: z.boolean().optional(),
+    /**
+     * With `wholeService`: follow the announcements' slides too, by what is said. **This sends the slides of that deck
+     * (pictures and words) and the transcript of the announcements to Anthropic**, whose model says which slide should
+     * be up. Not there: a person moves those slides, and nothing is sent. Never used in a real service so far; see
+     * docs/research/speaker-slides/README.md.
+     */
+    announcements: z
+      .strictObject({
+        /** The environment variable that has the Anthropic key: its name, not the key. */
+        keyEnv: z
+          .string()
+          .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'the name of an environment variable, not the key itself')
+          .default('ANTHROPIC_API_KEY'),
+        /** Or a file that has the key and nothing else. */
+        keyFile: z.string().optional(),
+        /** What may be spent in one service, in US dollars. After that a person moves the slides. */
+        maxUsd: z.number().positive().default(0.25),
+        /** A folder with one picture for each slide, in order. Default: what the presenter has. */
+        pictures: z.string().optional(),
+        /** Slides without pictures: `leave` them to a person, or follow them by their `words`, which was not measured. */
+        withoutPictures: z.enum(['leave', 'words']).default('leave'),
+      })
+      .optional(),
     /** There is communion on the first Sunday of a month, though the running order does not say so. */
     communionOnFirstSundays: z.boolean().optional(),
   }),
@@ -200,6 +223,7 @@ const schema = z.strictObject({
 export type SeekerConfig = z.infer<typeof schema>;
 export type AudioConfig = SeekerConfig['audio'];
 export type BrainConfig = SeekerConfig['brain'];
+export type AnnouncementsConfig = NonNullable<Extract<BrainConfig, { kind: 'ears' }>['announcements']>;
 export type PresenterConfig = SeekerConfig['presenter'];
 
 /** A configuration problem, worded for the person who has to fix the file. */
@@ -259,6 +283,11 @@ export function parseConfig(
     if (config.brain.python?.includes('/')) config.brain.python = at(config.brain.python);
     if (config.brain.model && !config.brain.model.startsWith('~'))
       config.brain.model = at(config.brain.model);
+    const { announcements } = config.brain;
+    if (announcements && !config.brain.wholeService)
+      throw new ConfigError('brain.announcements needs brain.wholeService: true, which finds them');
+    if (announcements?.keyFile) announcements.keyFile = at(announcements.keyFile);
+    if (announcements?.pictures) announcements.pictures = at(announcements.pictures);
   }
   config.data = at(config.data);
   const loopback = ['127.0.0.1', 'localhost', '::1'].includes(config.console.host);
