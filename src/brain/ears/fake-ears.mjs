@@ -1,6 +1,7 @@
 /**
  * Stands in for the listener's process in tests: speaks its format, hears nothing. What it was told goes back out on
  * `heard` lines' text, so that a test can look at it. `--fail`: ends before it is ready. `--die`: ends at the first sound.
+ * `--slips`: says that the order of a song is probably wrong.
  */
 const say = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 if (process.argv.includes('--fail')) {
@@ -31,6 +32,15 @@ process.stdin.on('data', (data) => {
         samples = 0;
         say({ type: 'started', song });
       }
+      if (process.argv.includes('--slips') && (order.type === 'start' || order.type === 'service'))
+        say({
+          type: 'slips',
+          title: 'Grace',
+          what: [
+            'slides 5 and 6 came the other way round',
+            'slide 2 was sung before slide 3 and is missing there',
+          ],
+        });
       continue;
     }
     if (process.argv.includes('--die')) process.exit(3);

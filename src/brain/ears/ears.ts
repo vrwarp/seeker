@@ -15,7 +15,7 @@ import type {
   Decision,
   ProposalSource,
 } from '../../core/types.ts';
-import type { EarsAnswer, EarsProcess, EarsStep } from './process.ts';
+import { slipsIn, type EarsAnswer, type EarsProcess, type EarsStep } from './process.ts';
 import { earsSong } from './song.ts';
 
 /** A step comes every second. When it takes longer than this, the slides are going to be late. */
@@ -146,6 +146,9 @@ export class EarsBrain implements Brain {
     switch (answer.type) {
       case 'step':
         if (answer.song === this.#song) this.#step(answer);
+        return;
+      case 'slips':
+        this.#emit({ type: 'status', status: 'listening', detail: slipsIn(answer) });
         return;
       case 'error':
         this.#emit({ type: 'error', message: answer.message, fatal: false });

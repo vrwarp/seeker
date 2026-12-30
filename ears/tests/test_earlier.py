@@ -153,6 +153,19 @@ def test_the_server_goes_by_the_last_time_only_when_nobody_planned_the_order(tmp
     assert server._session.follower.planned == len(GRACE)  # an older Seeker does not say
 
 
+def test_the_server_says_what_is_probably_wrong_in_an_order_and_keeps_to_it(tmp_path, monkeypatch):
+    kept(tmp_path)
+    monkeypatch.setattr("seeker_ears.slips.LEAST_TIMES", 1)
+    sent = []
+    server = Server(lambda window: None, sent.append, tmp_path, settle)
+    slides = {str(k): v for k, v in GRACE.items()}
+    turned = [SUNG[1], SUNG[0], *SUNG[2:]]
+    server.order({"type": "start", "song": 1, "title": "Grace", "slides": slides, "order": turned, "planned": True})
+    found = [m for m in sent if m["type"] == "slips"]
+    assert [m["title"] for m in found] == ["Grace"] and found[0]["what"]
+    assert server._session.follower.chain[:2] == turned[:2]
+
+
 def test_a_recording_that_was_wrong_twice_is_not_believed_until_it_is_right_again(tmp_path):
     kept(tmp_path)
     (recording,) = find(tmp_path, TEXTS)

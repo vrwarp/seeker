@@ -116,6 +116,18 @@ describe('listening to a whole service', () => {
     await r.guide.stop();
   });
 
+  it('says when the order of a song is probably wrong', async () => {
+    const r = listen('--slips');
+    await r.guide.start(context);
+    await vi.waitFor(() =>
+      expect(r.of('status').at(-1)).toMatchObject({
+        status: 'listening',
+        detail:
+          '"Grace" is probably in the wrong order. The last times, slides 5 and 6 came the other way round; slide 2 was sung before slide 3 and is missing there',
+      }),
+    );
+  });
+
   it('says why when the process cannot start', async () => {
     const r = listen('--fail');
     await expect(r.guide.start(context)).rejects.toThrow('not on this computer');

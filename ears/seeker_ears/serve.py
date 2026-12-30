@@ -17,6 +17,7 @@ In, one after another: a byte for the kind, four for the length (little-endian),
 
 Out, one JSON object a line: ready, started, step, error. A step says how long it took and how far behind it is, so
 that a computer that is too slow shows. A step of a service has a song in each `due`, and `parts`: what part began.
+`slips` says of a song by its `title` `what` is probably wrong in its order, because the earlier Sundays agree on it.
 """
 
 import json
@@ -38,6 +39,7 @@ from .last_time import go_by_last_time
 from .learn import learn
 from .service import Service
 from .session import Session, Song
+from .slips import slips
 from .words import Words
 
 RATE = 16_000
@@ -94,6 +96,8 @@ class Server:
         self._words = words
         self._plans: dict[int, dict] = {}
         """What the songs of the service came as, by the song."""
+        self._slips: list[dict] = []
+        """What to say of the order of songs, once they have started."""
         self._song = None
         self._sound = Sound()
         self._origin: float | None = None
@@ -114,6 +118,7 @@ class Server:
             self._write_down(song, self._session, message)
             self._song, self._origin, self._next, self._sent = message.get("song"), None, STEP_MS, 0
             self._send({"type": "started", "song": self._song, "earlier": len(song.earlier)})
+            self._say_slips()
         elif kind == "service":
             self._begin_service(message)
         elif self._service:
@@ -129,6 +134,8 @@ class Server:
             song.earlier = find_earlier(self._library, list(song.texts.values()))
             if message.get("planned") is False:
                 go_by_last_time(song, message)
+            elif what := slips(song):
+                self._slips.append({"type": "slips", "title": str(message.get("title", "")), "what": what})
         return song
 
     def _write_down(self, song: Song, session: Session, message: dict) -> None:
@@ -149,6 +156,12 @@ class Server:
         self._service.now = float(message.get("now", 0)) / 1000
         self._sound, self._kept = Sound(), None
         self._send({"type": "started", "song": None, "earlier": sum(len(song.earlier) for _, song in songs)})
+        self._say_slips()
+
+    def _say_slips(self) -> None:
+        found, self._slips = self._slips, []
+        for message in found:
+            self._send(message)
 
     def _order_in_service(self, service: Service, message: dict) -> None:
         kind = message.get("type")
@@ -163,6 +176,7 @@ class Server:
             song = self._song_of(message["song"])
             self._plans[id(song)] = message["song"]
             service.add(int(message["song"]["song"]), song)
+            self._say_slips()
 
     def keep(self) -> None:
         """The song is over: write down what was heard of it."""
