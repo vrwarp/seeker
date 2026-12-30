@@ -39,6 +39,8 @@ TALK_WORDS = 8
 OFFERING_SLIDE_S = 12
 """A slide about the offering stays up at least so long. People at the desk leave it for 13 to 46 seconds."""
 RETRY_S = 5
+BEFORE_S = 60
+"""So much of the sound before a song's clock began is kept, to compare with earlier recordings."""
 
 
 @dataclass
@@ -383,6 +385,8 @@ class Service:
         self._guessed: _Part | None = None
         """A song that had not been sung when the blessing seemed to begin."""
         self._rows: deque[np.ndarray] = deque(maxlen=2)
+        self._sound: deque[np.ndarray] = deque(maxlen=BEFORE_S)
+        """The seconds before this one. A song is often found by its words, when the band has long begun."""
 
     @property
     def following(self) -> tuple[Song, Session, int] | None:
@@ -547,7 +551,7 @@ class Service:
         part = self.songs[self._at]
         after = self.songs[self._at + 1 : self._at + 2]
         part.song.next = [text for each in after for text in each.song.texts.values()]
-        session = Session(part.song, shown)
+        session = Session(part.song, shown, np.concatenate(self._sound) if self._sound else None)
         self._on = _Listening(part, session, round(1000 * self.now) - STEP_MS)
         if self._return:
             self._on.heard, self._on.since, self._return = True, self.now - 99, False
@@ -565,6 +569,7 @@ class Service:
         self._take_words()
         self.parts.tick(self.now)
         step = self._listen(rows, sound) if rows is not None else None
+        self._sound.append(sound)
         news, self.parts.news = self.parts.news, []
         # A slide that is due now was found from what came before the news.
         for _, name in news:

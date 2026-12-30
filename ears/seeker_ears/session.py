@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .checks import InSong, Plain, Proof, Rest, Talk
-from .chords import Chords
+from .chords import RATE, Chords
 from .earlier import Earlier, Recording
 from .follower import STEP_MS, Follower, Report
 from .learned import Learned
@@ -64,7 +64,8 @@ def _starts(song: Song, sung: set[int]) -> list[int]:
 
 
 class Session:
-    def __init__(self, song: Song, shown: int | None = None):
+    def __init__(self, song: Song, shown: int | None = None, before: np.ndarray | None = None):
+        """`before`: the sound just before the song's clock begins, if there is any."""
         texts = {k: clean(text) for k, text in song.texts.items()}
         texts = {k: text for k, text in texts.items() if text}
         if not texts:
@@ -90,6 +91,10 @@ class Session:
         words = {k: len(text.split()) for k, text in texts.items()}
         self.chords = Chords()
         self._earlier = Earlier(song.earlier, texts) if song.earlier else None
+        if self._earlier and before is not None and len(before):
+            chords = Chords()
+            chords.hear(1000 * len(before) / RATE, before)
+            self._earlier.after(chords.rows)
         when, length = (self._earlier.when, self._earlier.length) if self._earlier else (None, None)
         learned = Learned(lambda: self.chords.rows)
         self.timekeeper = Timekeeper(
