@@ -605,6 +605,7 @@ class Service:
             self._follow()
         self._hear_old(rows, sound)
         on = self._on
+        on.session.last_word = 1000 * (self._words[-1][0] - WORD_LAG_S) - on.origin if self._words else None
         step = on.session.hear(round(1000 * now) - on.origin, rows, sound)
         if step is None:
             return None
