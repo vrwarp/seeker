@@ -1,6 +1,7 @@
 """When is the next slide due? Shortly before its first word: a slide that comes with its words is late.
 
-In order of trust: an earlier recording of the song says so, which is believed even before the slide's end is near; the
+In order of trust: an earlier recording of the song says so, which is believed even before the slide's end is near; two
+earlier recordings agree on how long the slide takes, which counts once half of its words were heard; the
 same slide led to the same next one before, so it will take as long again; the slide's last letter was heard, and the
 next begins after the usual gap; its last words are near, at the pace of the singing. The last two are then put on a
 whole number of measures from where the slide began, because songs are built that way.
@@ -94,15 +95,18 @@ class Timekeeper:
         earlier: Callable[[float, int, float | None, int, int], float | None] | None = None,
         learned: Learned | None = None,
         opening: Callable[[int, int, float], int | None] | None = None,
+        length: Callable[[int, int], float | None] | None = None,
     ):
         """`breaks`: after which places of the plan nobody sings, and for how many times four measures (a half: two).
         `earlier`: asks an earlier recording of the song when a slide begins; see `earlier.py`.
-        `opening`: when the first word of a slide was really heard, between two moments; see `Evidence.opening`."""
+        `opening`: when the first word of a slide was really heard, between two moments; see `Evidence.opening`.
+        `length`: how long a slide took before the next one on earlier Sundays."""
         self.s = settings or Settings()
         self.chain, self.planned, self.words, self.breaks = chain, planned, words, breaks or {}
         self._earlier = earlier
         self._learned_timing = learned
         self._opening = opening
+        self._length = length
         self._openings: dict[tuple[int, int, float], int] = {}
         self._sure = 0.0
         self.shown = chain[0] if shown is None else shown
@@ -266,6 +270,9 @@ class Timekeeper:
             at = self._earlier(now, visit.number, self._began(visit), self.shown, to)
             if at is not None:
                 return at, "earlier"
+            at = self._as_long_as_last_time(now, visit, to)
+            if at is not None:
+                return at, "earlier"
         again = self._as_before(visit, to)
         if len(again) >= 2:
             return median(again), "again"
@@ -282,6 +289,14 @@ class Timekeeper:
             if whole is not None:
                 return whole, "measures"
         return due, why
+
+    def _as_long_as_last_time(self, now: int, visit: Visit, to: int) -> float | None:
+        """From where the slide began. In a rest that is sometimes heard seconds too soon: words must follow it."""
+        length = self._length(self.shown, to) if self._length else None
+        began = self._began(visit)
+        if length is None or began is None or began + length < now - 500:
+            return None
+        return began + length if visit.furthest + 1 >= self.words.get(self.shown, 1) / 2 else None
 
     def _weighed(
         self, now: int, visit: Visit, to: int, measure: float | None, rule: float | None, why: str

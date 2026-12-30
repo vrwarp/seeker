@@ -28,6 +28,8 @@ recording is believed. Other music with the same words is believed in one moment
 RIGHT_MS = 700
 JUDGED = 4
 """What a recording said of the last slides is held against it: more misses than hits, and it is not believed."""
+SAME_LENGTH_MS = 500
+"""Recordings whose slide took as long, give or take this, agree."""
 SHARED = 0.45
 MOST = 3
 
@@ -68,6 +70,11 @@ class Recording:
             s = self.starts
             self._pairs[shown, to] = [i for i in range(1, len(s)) if alike(s[i - 1][0], shown) and alike(s[i][0], to)]
         return self._pairs[shown, to]
+
+    def length(self, shown: str, to: str) -> float | None:
+        """How long `shown` took here when `to` came next."""
+        took = [self.starts[i][1] - self.starts[i - 1][1] for i in self._places(shown, to)]
+        return float(np.median(took)) if took else None
 
     def judge(self, began: float) -> None:
         """A slide began: was that what this recording had said?"""
@@ -155,6 +162,14 @@ class Earlier:
             self._asked = asked
             self._answer = max((t for t in told if t), key=lambda t: t[1], default=(None, 0))[0]
         return self._answer
+
+    def length(self, shown: int, to: int) -> float | None:
+        """How long `shown` takes before `to`, when at least two recordings say the same."""
+        told = [r.length(self._texts[shown], self._texts[to]) for r in self._recordings]
+        took = [length for length in told if length is not None]
+        if len(took) < 2 or max(took) - min(took) >= SAME_LENGTH_MS:
+            return None
+        return float(np.median(took))
 
 
 def find(folder: Path, texts: list[str]) -> list[Recording]:
