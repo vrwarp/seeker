@@ -142,6 +142,17 @@ def test_the_server_keeps_a_song_and_follows_it_the_next_time(tmp_path):
     assert list((tmp_path / "songs").glob("*.npz"))
 
 
+def test_the_server_goes_by_the_last_time_only_when_nobody_planned_the_order(tmp_path):
+    kept(tmp_path)
+    server = Server(lambda window: None, lambda message: None, tmp_path, settle)
+    order = {"type": "start", "song": 1, "slides": {str(k): v for k, v in GRACE.items()}, "order": sorted(GRACE)}
+    for planned, way in ((True, sorted(GRACE)), (False, SUNG)):
+        server.order({**order, "planned": planned})
+        assert server._session.follower.chain[: len(way)] == way
+    server.order(dict(order))
+    assert server._session.follower.planned == len(GRACE)  # an older Seeker does not say
+
+
 def test_a_recording_that_was_wrong_twice_is_not_believed_until_it_is_right_again(tmp_path):
     kept(tmp_path)
     (recording,) = find(tmp_path, TEXTS)
