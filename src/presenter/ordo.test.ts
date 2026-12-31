@@ -15,7 +15,9 @@ import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
+import { earsSong } from '../brain/ears/song.ts';
 import { type DeckRef, DeskInChargeError } from '../core/types.ts';
+import { itemFromDeck } from '../plan/deck.ts';
 import {
   isOwnCommand,
   type OrdoChange,
@@ -1602,6 +1604,24 @@ describe('OrdoPresenter: what comes next', () => {
     expect(hub.got('live.event')).toEqual([]);
     await driver.goTo(DECK_B, 0);
     expect(await driver.currentIndex(DECK_B)).toBe(0);
+  });
+
+  it('hands over a song as it is arranged, which the listener takes for planned', async () => {
+    const { driver } = await connected();
+    const songs = (await driver.runningOrder())
+      .map((deck) => itemFromDeck(deck))
+      .filter(({ kind }) => kind === 'song')
+      .map((item) => ({ arrangement: item.arrangement, ...earsSong(item) }));
+    // Song A has no arrangement. Song B is Verse 1, Chorus, Verse 2, Chorus and a hidden bridge.
+    expect(songs).toMatchObject([
+      { arrangement: undefined, planned: false },
+      {
+        arrangement: undefined,
+        planned: true,
+        order: [0, 1, 2, 3],
+        names: ['Verse 1', 'Chorus', 'Verse 2', 'Chorus'],
+      },
+    ]);
   });
 
   it('says so when nothing comes after, or the deck is not in the playlist', async () => {

@@ -55,14 +55,20 @@ class Numbers:
         return next((n for n, mine in enumerate(self.words, 1) if alike(mine, words)), None)
 
     def slides(self, order: list[int], sheet: list[int]) -> list[int]:
-        """Back to the slides of the deck. Of those with the same words the next one, if possible one of the sheet's."""
+        """Back to the slides of the deck. What is as on the sheet keeps its slide: a deck may be laid out in the
+        order of the sheet, with a slide of its own for each repeat. Otherwise, of those with the same words, the next
+        one, if possible one of the sheet's."""
+        sheet = [k for k in sheet if k in self._of]
         out: list[int] = []
         last = 0
-        for number in order:
-            same = [k for k, mine in self._of.items() if mine == number]
-            same = [k for k in same if k in sheet] or same
-            last = min(same, key=lambda k: (k <= last, abs(k - last)))
-            out.append(last)
+        for what, a, _, c, d in SequenceMatcher(None, self.of(sheet), order, autojunk=False).get_opcodes():
+            for number in order[c:d]:
+                same = [k for k, mine in self._of.items() if mine == number]
+                same = [k for k in same if k in sheet] or same
+                last = (
+                    sheet[a + len(out) - c] if what == "equal" else min(same, key=lambda k: (k <= last, abs(k - last)))
+                )
+                out.append(last)
         return out
 
 

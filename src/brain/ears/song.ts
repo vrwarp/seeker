@@ -9,7 +9,10 @@ export interface EarsSong {
   slides: Record<string, string>;
   /** The slides in the order planned, repeats included. */
   order: number[];
-  /** `false`: nobody planned it, `order` is the deck's. The listener then goes by the order of the last time, if it can. */
+  /**
+   * `false`: nobody planned it, `order` is the deck's, with every section once. The listener then goes by the order of the
+   * last time, if it can.
+   */
   planned: boolean;
   /** Between a slide and the one planned next: how many times four measures nobody sings. A half is two measures. */
   breaks: [from: number, to: number, times: number][];
@@ -55,21 +58,20 @@ export function earsSong(item: Item): EarsSong {
     names.push(part.entry);
     order.push(...part.indices);
   }
-  return order.length > 0
-    ? { slides, order, planned: true, breaks, sections, names }
-    : { slides, planned: false, ...deckOrder(item) };
+  if (order.length > 0) return { slides, order, planned: true, breaks, sections, names };
+  return { slides, ...deckOrder(item) };
 }
 
 /**
  * The deck as it stands. Singing stops at an empty slide between two different sections. Between two rounds of the same
  * section the band goes straight on, and a blank would hide the first words.
  */
-function deckOrder(item: Item): Pick<EarsSong, 'order' | 'breaks' | 'sections' | 'names'> {
+function deckOrder(item: Item): Omit<EarsSong, 'slides'> {
   // A slide called "Blank" is one, whatever small print is on it.
   const blank = (cue: Item['cues'][number]) => /^blank$/i.test(cue.label.trim());
   const sung = item.cues.filter((cue) => !blank(cue));
   if (sung.length === 0)
-    return { order: item.cues.map((cue) => cue.index), breaks: [], sections: [], names: [] };
+    return { order: item.cues.map((cue) => cue.index), planned: false, breaks: [], sections: [], names: [] };
   const empty = [...(item.empty ?? []), ...item.cues.filter(blank).map((cue) => cue.index)];
   const breaks: EarsSong['breaks'] = [];
   for (const [at, to] of sung.entries()) {
@@ -79,7 +81,18 @@ function deckOrder(item: Item): Pick<EarsSong, 'order' | 'breaks' | 'sections' |
   }
   const sections = deckSections(sung);
   const names = sections.map((at) => sung[at]?.label ?? '');
-  return { order: sung.map((cue) => cue.index), breaks, sections, names };
+  const planned = laidOut(sections.map((at) => sung[at]!));
+  return { order: sung.map((cue) => cue.index), planned, breaks, sections, names };
+}
+
+/**
+ * Whether the deck is in the order of the service, as ordo hands a song over that has an arrangement: a section that is sung
+ * again after another one is there again. The same slides twice in a row say nothing: they may be how the deck was made.
+ * `sections`: the first slide of each.
+ */
+function laidOut(sections: Item['cues']): boolean {
+  const begins = sections.map(({ label, text }) => `${label}\n${text}`);
+  return begins.some((begin, at) => begin !== begins[at - 1] && begins.indexOf(begin) < at);
 }
 
 /**

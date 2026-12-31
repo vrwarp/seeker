@@ -124,6 +124,7 @@ turns it off.
 
 A song that comes without an arrangement is followed in the order of the last time it was sung, not in that of the deck
 ([`last_time.py`](seeker_ears/last_time.py)). An arrangement always goes first, and is still the best: check the running order for songs that have none.
+A deck that has a section again after another one, as ordo hands over a song with an arrangement, is such a plan itself.
 
 Some slips in an arrangement or a deck come back every time: two slides the wrong way round, or one that is missing. When most of
 the last times agree on it and none speaks against it, the log says so when the song or the service begins ([`slips.py`](seeker_ears/slips.py)).
