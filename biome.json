@@ -8,6 +8,7 @@
       "!**/.venv",
       "!**/.pytest_cache",
       "!golden-data",
+      "!sync/data",
       "!docs",
       "!.github",
       "!reports",

@@ -91,6 +91,32 @@ jobs:
       - name: Test
         run: pytest -q
 
+  sync:
+    name: script guide, Seeker Sync (python 3.12)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sync
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: sync/pyproject.toml
+
+      # With the listener of ears/, but without any model: the tests have made-up words.
+      - name: Install
+        run: pip install uv && uv sync --locked
+
+      - name: Lint and format
+        run: uv run --locked ruff check . && uv run --locked ruff format --check .
+
+      - name: Test
+        run: uv run --locked pytest -q
+
   ears:
     name: listener on this computer (python 3.12)
     runs-on: ubuntu-latest

@@ -24,6 +24,7 @@ describe('parseConfig', () => {
       },
       follower: 'tracker',
       timekeeper: 'at-slide-end',
+      sync: { port: 8585 },
       presenter: { kind: 'propresenter', host: '127.0.0.1', protocol: 'http', timeoutMs: 2000 },
       engine: {
         armed: false,

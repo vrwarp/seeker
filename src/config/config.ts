@@ -210,6 +210,27 @@ const engine = z
     maxSessionMinutes: 180,
   });
 
+/** The script guide, `seeker sync`; see sync/README.md. */
+const sync = z.strictObject({
+  /** How the speaker marks a script: what the colours mean, and which verses are read from the screen. */
+  speaker: z.string().optional(),
+  /** The Python that `sync/` is installed in. Default: its own, in sync/.venv. */
+  python: z.string().optional(),
+  port: z.number().int().min(0).max(65535).default(8585),
+  /**
+   * Read the words of slides that are only a picture, so that the guide can use them. **This sends the pictures of the
+   * sermon's slides to Anthropic**, once; never the script, and nothing that is said. Not there: only slides that have
+   * words of their own are used.
+   */
+  readPictures: z
+    .strictObject({
+      ...anthropicKey,
+      /** What may be spent in one service, in US dollars. */
+      maxUsd: z.number().positive().default(0.25),
+    })
+    .optional(),
+});
+
 const schema = z.strictObject({
   /** The service plan file. Without one, Seeker follows whatever deck the presenter has live. */
   plan: z.string().optional(),
@@ -247,6 +268,7 @@ const schema = z.strictObject({
       recordAudio: z.boolean().default(false),
     })
     .default({ verbose: false, recordAudio: false }),
+  sync: sync.default({ port: 8585 }),
   /** Where the durable store, journals and recordings go. */
   data: z.string().default('.seeker'),
 });
@@ -256,6 +278,7 @@ export type AudioConfig = SeekerConfig['audio'];
 export type BrainConfig = SeekerConfig['brain'];
 export type AnnouncementsConfig = NonNullable<Extract<BrainConfig, { kind: 'ears' }>['announcements']>;
 export type SermonConfig = NonNullable<Extract<BrainConfig, { kind: 'ears' }>['sermon']>;
+export type SyncConfig = SeekerConfig['sync'];
 export type PresenterConfig = SeekerConfig['presenter'];
 
 /** A configuration problem, worded for the person who has to fix the file. */
@@ -326,6 +349,10 @@ export function parseConfig(
     if (announcements?.pictures) announcements.pictures = at(announcements.pictures);
     if (announcements?.text) announcements.text = at(announcements.text);
   }
+  if (config.sync.speaker) config.sync.speaker = at(config.sync.speaker);
+  if (config.sync.python?.includes('/')) config.sync.python = at(config.sync.python);
+  if (config.sync.readPictures?.keyFile)
+    config.sync.readPictures.keyFile = at(config.sync.readPictures.keyFile);
   config.data = at(config.data);
   const loopback = ['127.0.0.1', 'localhost', '::1'].includes(config.console.host);
   if (config.console.enabled && !loopback && config.console.token === '') {

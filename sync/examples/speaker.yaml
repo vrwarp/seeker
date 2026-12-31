@@ -1,0 +1,15 @@
+# How a speaker marks a script. Copy it for yours, and name the copy with --speaker.
+
+# What the colours of highlights in a PDF mean: slide (a new slide comes up), time (when it should be), or nothing.
+marks:
+  green: slide
+  cyan: time
+  yellow: nothing
+
+# A slide mark that is nothing but this is read aloud from the screen, and is not in the script. `number` is a verse, with or
+# without its chapter, and `reference` a place such as Luke 15:4-7. The brackets are what the speaker puts around it.
+readings:
+  - "[number]"
+  - "[number-number]"
+  - "[reference]"
+  - "number-number"

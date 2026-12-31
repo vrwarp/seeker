@@ -1,0 +1,100 @@
+"""What a speaker's own shorthand stands for, learned from sermons that were followed.
+
+Where a piece of the script was not made out, but the pieces around it were, what it stands for is probably among
+the few words that were said there. Once is chance. When the same word is there again and again, far more often
+than people say it otherwise, that is what the piece means.
+
+What is kept is only counts, a small file for each sermon, on this computer. They belong to the speaker and are not
+part of this program.
+"""
+
+import json
+from collections import Counter, defaultdict
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .follower import Follower
+from .script import Script
+from .shorthand import RARE, Learned, plain
+
+BESIDE = 4
+"""So many pieces around it, at most, are the nearest ones that were made out."""
+AMONG = 9
+"""So many words, at most, were said between those."""
+
+
+@dataclass
+class Seen:
+    """Of each piece that was not made out: how often it was looked for, among how many words, and what they were."""
+
+    times: Counter[str] = field(default_factory=Counter)
+    among: Counter[str] = field(default_factory=Counter)
+    said: Counter[str] = field(default_factory=Counter)
+    """Every word that was said."""
+    words: dict[str, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
+
+    def add(self, other: "Seen") -> None:
+        self.times += other.times
+        self.among += other.among
+        self.said += other.said
+        for piece, words in other.words.items():
+            self.words[piece] += words
+
+    def save(self, file: Path) -> None:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        kept = {"times": self.times, "among": self.among, "said": self.said, "words": self.words}
+        new = file.with_suffix(".new")
+        new.write_text(json.dumps(kept, ensure_ascii=False))
+        new.replace(file)
+
+    @classmethod
+    def load(cls, file: Path) -> "Seen":
+        kept = json.loads(file.read_text())
+        words = defaultdict(Counter, {piece: Counter(found) for piece, found in kept["words"].items()})
+        return cls(Counter(kept["times"]), Counter(kept["among"]), Counter(kept["said"]), words)
+
+
+def look(script: Script, follower: Follower, heard: list[str]) -> Seen:
+    """`heard`: every word that `follower` was given, in order."""
+    names = [piece for _, piece in script.atoms()]
+    seen, way = Seen(said=Counter(plain(word) for word in heard)), follower.way()
+    for (before, start), (after, end) in zip(way, way[1:]):
+        if not (1 < after - before <= BESIDE and 1 < end - start <= AMONG):
+            continue
+        said = {plain(word) for word in heard[start + 1 : end]} - {""}
+        for piece in set(names[before + 1 : after]):
+            seen.times[piece] += 1
+            seen.among[piece] += len(said)
+            seen.words[piece].update(said)
+    return seen
+
+
+TIMES = 3
+SHARE = 0.2
+LIFT = 5.0
+SPARE = 0.2
+
+
+def meanings(seen: Iterable[Seen]) -> Learned:
+    every = Seen()
+    for one in seen:
+        every.add(one)
+    often, found = Learned(said=every.said).often(), {}
+    for piece, words in every.words.items():
+        times, among = every.times[piece], every.among[piece]
+        fits = {
+            word: min(1.0, 2 * count / times)
+            for word, count in words.items()
+            if word != piece
+            and count >= TIMES
+            and count / times >= SHARE
+            and count >= LIFT * (among * often.get(word, RARE) + SPARE)
+        }
+        if fits:
+            found[piece] = fits
+    return Learned(found, every.said)
+
+
+def load(folder: Path) -> Learned:
+    return meanings(Seen.load(file) for file in sorted(folder.glob("*.json")))

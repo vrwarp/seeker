@@ -1,0 +1,271 @@
+/* Dark, because it is read in a dim booth. Yellow is where the speaker is, green is a mark in the script.
+   How strong the yellow is, --k, says how sure the place is. */
+:root {
+  color-scheme: dark;
+  --plane: #0b0b0b;
+  --surface: #191919;
+  --hairline: #303030;
+  --ink: #efefef;
+  --quiet: #9c9c9c;
+  --passed: #757575;
+  --k: 1;
+  --said: #ffd75e;
+  --here: #1d2b3b;
+  --cue: #35c759;
+  --cue-wash: #14351d;
+  --bad: #ff6b6b;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--plane);
+  color: var(--ink);
+  font:
+    20px / 1.6 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+}
+header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 24px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--hairline);
+}
+.next {
+  flex: 1 1 320px;
+  display: flex;
+  gap: 14px;
+  align-items: baseline;
+  min-width: 0;
+}
+.count {
+  color: var(--cue);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.cue {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.far {
+  color: var(--quiet);
+  white-space: nowrap;
+}
+.next.soon .far {
+  color: var(--said);
+  font-weight: 600;
+}
+.tools {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 15px;
+  flex-shrink: 0;
+}
+.state {
+  color: var(--quiet);
+  max-width: 340px;
+}
+.state.bad {
+  color: var(--bad);
+}
+.off {
+  background: #5a3a00;
+  color: #ffd9a0;
+  border-radius: 999px;
+  padding: 3px 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.reading {
+  background: #14354a;
+  color: #bfe3ff;
+  border-radius: 999px;
+  padding: 3px 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.note {
+  color: var(--quiet);
+  font-size: 13px;
+}
+.slide {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cue);
+  border: 1px solid var(--cue);
+  border-radius: 6px;
+  padding: 0 6px;
+  margin-right: 6px;
+  vertical-align: 2px;
+}
+.slide.up {
+  background: var(--cue);
+  color: #06210d;
+}
+button {
+  font: inherit;
+  font-size: 15px;
+  color: var(--ink);
+  background: #2a2a2a;
+  border: 1px solid #6a6a6a;
+  border-radius: 8px;
+  padding: 6px 14px;
+  cursor: pointer;
+}
+button:focus-visible,
+.w:focus-visible {
+  outline: 3px solid #84b9f3;
+  outline-offset: 2px;
+}
+main {
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 24px 24px 60vh;
+}
+main p,
+main h2 {
+  margin: 0 0 6px;
+  padding: 4px 12px;
+  border-left: 4px solid transparent;
+  border-radius: 4px;
+  transition:
+    background-color 0.9s ease-out,
+    border-color 0.9s ease-out;
+}
+main h2 {
+  font-size: 22px;
+  margin-top: 26px;
+}
+main p.sub {
+  margin-left: 36px;
+}
+main .here {
+  background: var(--here);
+  border-left-color: color-mix(in srgb, var(--said) calc(var(--k) * 100%), transparent);
+}
+.w {
+  cursor: pointer;
+  border-radius: 3px;
+  transition:
+    color 0.9s ease-out,
+    background-color 0.9s ease-out,
+    box-shadow 0.9s ease-out;
+}
+.w:hover {
+  background: #333;
+}
+.w.passed {
+  color: var(--passed);
+}
+.w.said {
+  color: var(--said);
+}
+.w.soft {
+  color: color-mix(in srgb, var(--said) calc(var(--k) * 100%), var(--ink));
+}
+/* Never so bright that the yellow words cannot be read on it while it fades. */
+.w.at {
+  --mark: color-mix(in srgb, var(--said) calc(var(--k) * 42%), transparent);
+  background: var(--mark);
+  box-shadow: 0 0 0 3px var(--mark);
+}
+/* It comes quickly and goes slowly, so that the eye can go along. */
+.w.at,
+.w.said {
+  transition-duration: 0.35s;
+}
+.w.at,
+.w.at.soft {
+  color: var(--ink);
+}
+.w.guess {
+  background: color-mix(in srgb, var(--said) calc(var(--g) * 70%), transparent);
+  outline: 2px dashed color-mix(in srgb, var(--said) 60%, transparent);
+  outline-offset: 2px;
+}
+main .maybe {
+  background: color-mix(in srgb, var(--here) 60%, transparent);
+  border-left: 4px dashed var(--said);
+}
+.w.cue-word {
+  background: var(--cue-wash);
+  box-shadow: inset 0 -3px var(--cue);
+}
+.w.cue-word.at {
+  background: color-mix(in srgb, var(--said) calc(var(--k) * 42%), var(--cue-wash));
+}
+.w.clock {
+  color: #6fc6d6;
+  font-size: 15px;
+  cursor: default;
+}
+#back {
+  position: fixed;
+  right: 24px;
+  bottom: 64px;
+  z-index: 2;
+  background: var(--said);
+  color: #1a1400;
+  border: 0;
+  font-weight: 600;
+  padding: 10px 18px;
+}
+footer {
+  position: fixed;
+  inset: auto 0 0;
+  padding: 10px 24px;
+  background: var(--surface);
+  border-top: 1px solid var(--hairline);
+  color: var(--quiet);
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  display: flex;
+  gap: 10px;
+}
+footer .line {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: flex-end;
+  overflow: hidden;
+}
+footer #heard {
+  flex-shrink: 0;
+  min-width: 100%;
+}
+footer .label {
+  font-weight: 600;
+}
+@media (max-width: 760px) {
+  header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  body {
+    font-size: 18px;
+  }
+  main p.sub {
+    margin-left: 14px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .w,
+  main p,
+  main h2 {
+    transition: none;
+  }
+}

@@ -52,16 +52,27 @@ export interface EarsServiceStep {
   parts: { at: number; part: ServicePart }[];
 }
 
+interface Ready {
+  type: 'ready';
+  device: string;
+  loadMs: number;
+}
+/** Not from the process: it is gone, and `stop` was not called. */
+interface Gone {
+  type: 'gone';
+  message: string;
+}
+const isReady = (answer: { type: string }): answer is Ready => answer.type === 'ready';
+
 export type EarsAnswer =
-  | { type: 'ready'; device: string; loadMs: number }
+  | Ready
   | { type: 'started'; song: number | null }
   /** A song was sung otherwise than its order says, the last times. Nothing was changed. */
   | { type: 'slips'; title: string; what: string[] }
   | EarsStep
   | EarsServiceStep
   | { type: 'error'; message: string }
-  /** Not from the process: it is gone, and `stop` was not called. */
-  | { type: 'gone'; message: string };
+  | Gone;
 
 /** For people to read. */
 export function slipsIn({ title, what }: { title: string; what: string[] }): string {
@@ -98,9 +109,10 @@ export interface EarsCommand {
 /** About 20 s of sound. When the process is that far behind, new sound is dropped until it has caught up. */
 const MOST_WAITING = 20 * 32_000;
 
-export class EarsProcess {
+/** `Order` and `Answer`: what another program that speaks the format is told and says, such as the script guide. */
+export class EarsProcess<Order = EarsOrder, Answer extends { type: string } = EarsAnswer> {
   readonly #how: EarsCommand;
-  readonly #listeners = new Set<(answer: EarsAnswer) => void>();
+  readonly #listeners = new Set<(answer: Answer | Gone) => void>();
   #child: ChildProcess | null = null;
   #ready: Promise<{ device: string; loadMs: number }> | null = null;
   #complaints = '';
@@ -109,7 +121,7 @@ export class EarsProcess {
     this.#how = how;
   }
 
-  on(listener: (answer: EarsAnswer) => void): () => void {
+  on(listener: (answer: Answer | Gone) => void): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
   }
@@ -120,7 +132,7 @@ export class EarsProcess {
     return this.#ready;
   }
 
-  order(order: EarsOrder): void {
+  order(order: Order): void {
     this.#send('J', Buffer.from(JSON.stringify(order)));
   }
 
@@ -161,8 +173,8 @@ export class EarsProcess {
         rest = lines.pop() ?? '';
         for (const line of lines) {
           if (line.trim() === '') continue;
-          const answer = JSON.parse(line) as EarsAnswer;
-          if (answer.type === 'ready') {
+          const answer = JSON.parse(line) as Answer;
+          if (isReady(answer)) {
             // Somebody waits for the model to load; after that it must not keep Seeker alive on its own.
             child.unref();
             for (const pipe of [child.stdin, child.stdout, child.stderr]) unref(pipe);
@@ -183,7 +195,7 @@ export class EarsProcess {
     });
   }
 
-  #tell(answer: EarsAnswer): void {
+  #tell(answer: Answer | Gone): void {
     for (const listener of [...this.#listeners]) listener(answer);
   }
 }
