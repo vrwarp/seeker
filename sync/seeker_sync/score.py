@@ -1,8 +1,9 @@
 """How well the follower keeps the place on past sermons: `python -m seeker_sync.score [build|test|all]`.
 
-`LEARN=0` goes without what was learned from other sermons, `SLIDES=0` without the slides. The words come 2 s after
-they were said, or `LATE` seconds; live it is about 1.4. A sermon's slide times say when the speaker reached each green
-mark, so between them it is known which stretch of the script is right.
+`LEARN=0` goes without what was learned from other sermons, `SLIDES=0` without the slides and `GUIDE=0` without the
+guides to the shorthand. The words come 2 s after they were said, or `LATE` seconds; live it is about 1.4. A sermon's
+slide times say when the speaker reached each green mark, so between them it is known which stretch of the script is
+right.
 """
 
 import os
@@ -14,6 +15,7 @@ from concurrent.futures import Executor, ProcessPoolExecutor
 import numpy as np
 
 from .follower import Follower, Habits
+from .glossary import with_guide
 from .learn import Seen, look, meanings
 from .library import Sermon, build, sermons
 from .shorthand import Learned, pieces
@@ -24,6 +26,7 @@ STEP_S = 0.25
 EARLY_S, SOON_S = 1.0, 5.0
 """A mark is reached in time from so long before it is said to so long after."""
 LEARN = os.environ.get("LEARN", "1") != "0"
+GUIDE = os.environ.get("GUIDE", "1") != "0"
 SLIDES = os.environ.get("SLIDES", "1") != "0"
 WORKERS = int(os.environ.get("WORKERS", 4))
 
@@ -39,7 +42,7 @@ def seen_in(sermon: Sermon) -> tuple[str, Seen] | None:
     if not sermon.words:
         return None
     script, about = sermon.read(), sermon.about
-    follower, heard = Follower(script), []
+    follower, heard = Follower(script, learned=with_guide(None, guide_of(sermon))), []
     for at, word in sermon.words:
         if about.get("starts_s", 0) <= at <= about.get("ends_s", 1e9):
             for piece in pieces(word):
@@ -50,6 +53,7 @@ def seen_in(sermon: Sermon) -> tuple[str, Seen] | None:
 
 def replay(job: tuple[Sermon, Learned | None], habits: Habits | None = None) -> dict | None:
     sermon, learned = job
+    learned = with_guide(learned, guide_of(sermon))
     script = sermon.read()
     times = pairs(sermon.slides, len(script.cues)) if sermon.slides else None
     if times is None or not sermon.words:
@@ -95,6 +99,10 @@ def learned_for(chosen: list[Sermon], pool: Executor) -> list[Learned]:
     teachers = [s for s in sermons() if _date(s) in adjusted or not (s.slides and s.words)]
     taught = dict(filter(None, pool.map(seen_in, teachers)))
     return [meanings(seen for name, seen in taught.items() if name != s.folder.name) for s in chosen]
+
+
+def guide_of(sermon: Sermon) -> list[dict]:
+    return sermon.guide if GUIDE else []
 
 
 def _in_time(late: list[float]) -> int:

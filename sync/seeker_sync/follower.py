@@ -112,7 +112,8 @@ class Follower:
         self._words = [i for i, _ in script.atoms()]
         names = [atom for _, atom in script.atoms()]
         distinct = sorted(set(names))
-        self._lexicon = Lexicon(distinct, together(learned, script.conventions.said))
+        self._written = script.conventions.said
+        self._lexicon = Lexicon(distinct, together(learned, self._written))
         index = {atom: k for k, atom in enumerate(distinct)}
         kind = np.array([index[atom] for atom in names])
         self._where = [np.flatnonzero(kind == k) + 1 for k in range(len(distinct))]
@@ -134,6 +135,10 @@ class Follower:
         self._easier = 0, 0
         """Which mark, counted from 1, and until how many words were heard."""
         self._start(0)
+
+    def knows(self, learned: Learned) -> None:
+        """More became known of the speaker's shorthand. The place stays."""
+        self._lexicon = Lexicon(self._lexicon.distinct, together(learned, self._written))
 
     def slides(self, of_marks: Sequence[Sequence[str]]) -> None:
         """For every mark the words on its slides. Where they are read aloud, that says where the speaker is."""

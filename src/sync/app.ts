@@ -5,7 +5,7 @@
 
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildAudio, buildPresenter, claude, pictureWords } from '../app/build.ts';
+import { buildAudio, buildPresenter, claude, pictureWords, shorthandGuides } from '../app/build.ts';
 import { EarsProcess } from '../brain/ears/process.ts';
 import type { SeekerConfig } from '../config/config.ts';
 import { ConsoleServer } from '../console/server.ts';
@@ -14,7 +14,14 @@ import { Engine } from '../engine/engine.ts';
 import { FolderPictures, PresenterPictures } from '../speaker/pictures.ts';
 import { Budget } from '../speaker/follower.ts';
 import { wordsOf } from '../speaker/slides.ts';
-import { type GuideAnswer, type GuideOrder, ScriptGuide, type ScriptSource } from './guide.ts';
+import {
+  type GuideAnswer,
+  type GuideOrder,
+  ScriptGuide,
+  type ScriptSource,
+  type ShownScript,
+} from './guide.ts';
+import type { ShorthandGuides } from './shorthand.ts';
 import { WatchedPresenter } from './watched.ts';
 
 const FOLDER = fileURLToPath(new URL('../../sync', import.meta.url));
@@ -37,6 +44,7 @@ export interface SyncOptions {
   /** Told of everything that happens. */
   listener?: SeekerEventListener;
   /** For tests. */
+  guides?: Pick<ShorthandGuides, 'of'>;
   audio?: AudioSource;
   presenter?: Presenter;
   process?: EarsProcess<GuideOrder, GuideAnswer>;
@@ -77,6 +85,7 @@ export async function startSync(options: SyncOptions): Promise<Sync> {
   const presenter = new WatchedPresenter(real);
   let engine: Engine | null = null;
   let server: ConsoleServer | null = null;
+  let stopExplaining = (): void => undefined;
   try {
     const script = options.script ? await guide.open(options.script) : null;
     const purse = new Budget(config.sync.readPictures?.maxUsd ?? 0);
@@ -120,6 +129,9 @@ export async function startSync(options: SyncOptions): Promise<Sync> {
         type: 'note',
         text: `The words of ${given?.length} slides were read off their pictures, for $${purse.spentUsd.toFixed(3)}`,
       });
+    const explain = explainer(options, guide, (text) => following.log.emit({ type: 'note', text }));
+    if (script) explain.of(script);
+    stopExplaining = explain.stop;
     const slides = new SlideWatch(presenter, guide, config, (text) =>
       following.log.emit({ type: 'note', text }),
     );
@@ -143,7 +155,7 @@ export async function startSync(options: SyncOptions): Promise<Sync> {
           run: async ({ name, data }) => {
             if (typeof name !== 'string' || typeof data !== 'string')
               throw new Error('Send a name and the file.');
-            await guide.open({ name, data });
+            explain.of(await guide.open({ name, data }));
           },
         },
         'POST /api/place': {
@@ -162,12 +174,14 @@ export async function startSync(options: SyncOptions): Promise<Sync> {
       console,
       close: async () => {
         slides.stop();
+        explain.stop();
         await following.stop('stopped');
         await console.close();
         guide.close();
       },
     };
   } catch (error) {
+    stopExplaining();
     await engine?.stop('it did not start').catch(() => undefined);
     await server?.close();
     guide.close();
@@ -176,6 +190,44 @@ export async function startSync(options: SyncOptions): Promise<Sync> {
 }
 
 const emptyPlan = () => ({ id: 'script-guide', title: 'Script guide', items: [] });
+
+/**
+ * Has a guide to the shorthand of each script written, while the script is already followed: it takes up to a minute, and
+ * the place is kept without it too.
+ */
+function explainer(
+  { config, guides }: SyncOptions,
+  guide: ScriptGuide,
+  note: (text: string) => void,
+): { of(script: ShownScript): void; stop(): void } {
+  const asked = config.sync.explainShorthand;
+  if (!asked) return { of: () => undefined, stop: () => undefined };
+  const all = guides ?? shorthandGuides(claude(asked), config.data);
+  const purse = new Budget(asked.maxUsd);
+  let abort = new AbortController();
+  return {
+    of: (script) => {
+      abort.abort();
+      abort = new AbortController();
+      const { signal } = abort;
+      const before = purse.spentUsd;
+      all.of(script, purse, signal).then(
+        (found) => {
+          if (signal.aborted) return;
+          guide.shorthand(found);
+          const cost = purse.spentUsd - before;
+          note(
+            `The shorthand is explained: ${found.length} pieces${cost > 0 ? `, for $${cost.toFixed(3)}` : ', from the last time'}`,
+          );
+        },
+        (error: Error) => {
+          if (!signal.aborted) note(`The shorthand is not explained: ${error.message}`);
+        },
+      );
+    },
+    stop: () => abort.abort(),
+  };
+}
 
 /** The words on the pictures in a folder, one for each slide. */
 async function wordsIn(folder: string, purse: Budget, config: SeekerConfig): Promise<string[]> {

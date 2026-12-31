@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EarsProcess } from '../brain/ears/process.ts';
 import { main } from '../cli.ts';
 import { seconds } from '../commands/sync.ts';
@@ -138,6 +138,36 @@ describe('the script guide', () => {
     await until(() => events.filter((e) => e.type === 'brain.status' && e.status === 'listening').length > 1);
     await until(() => sync!.guide.state?.at === 0);
     expect((await ask('/api/script')).body['script'].title).toBe('/talks/lost.txt');
+  });
+});
+
+describe('a guide to the shorthand', () => {
+  const guides = { of: async () => [{ short: 'ppl', means: ['people'] }] };
+  const title = async () => (await ask('/api/script')).body['script'].title;
+  const asking = () =>
+    parseConfig({ brain: { kind: 'scripted' }, sync: { port: 0, explainShorthand: {} } }, dir, {});
+
+  it('is not asked for unless the configuration says so', async () => {
+    const of = vi.fn(guides.of);
+    await start({ guides: { of } });
+    await ask('/api/script', { name: 'new.txt', data: 'x' });
+    expect(of).not.toHaveBeenCalled();
+  });
+
+  it('is given to the follower for every script, and again when its process was started again', async () => {
+    await start({ config: asking(), guides });
+    await until(async () => (await title()) === '/talks/lost.txt + ppl');
+    await ask('/api/script', { name: 'new.txt', data: 'x' });
+    await until(async () => (await title()) === 'new.txt + ppl');
+    await ask('/api/place', { word: 1 }); // the stand-in dies of it
+    await until(() => events.filter((e) => e.type === 'brain.status' && e.status === 'listening').length > 1);
+    await until(async () => (await title()) === 'new.txt + ppl');
+  });
+
+  it('is done without when it cannot be had, and that is said', async () => {
+    await start({ config: asking(), guides: { of: () => Promise.reject(new Error('no key')) } });
+    await until(() => events.some((e) => e.type === 'note' && e.text.includes('not explained: no key')));
+    expect(await title()).toBe('/talks/lost.txt');
   });
 });
 

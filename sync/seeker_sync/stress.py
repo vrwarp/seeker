@@ -14,8 +14,9 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 
 from .follower import Follower, Habits
+from .glossary import with_guide
 from .library import Sermon, build, sermons
-from .score import LEARN, SLIDES, WORKERS, learned_for, pairs
+from .score import LEARN, SLIDES, WORKERS, guide_of, learned_for, pairs
 from .script import Script
 from .shorthand import Learned
 from .slides import pair
@@ -58,6 +59,7 @@ HELP, PASSAGE, SHARE = float(os.environ.get("HELP", 0)), 40, 0.3
 
 def one(job: tuple[Sermon, Sermon, Habits | None, Learned | None]) -> dict:
     sermon, other, habits, learned = job
+    learned = with_guide(learned, guide_of(sermon))
     script = sermon.read()
     start, end = sermon.about["starts_s"], sermon.about["ends_s"]
     words = [(t, w) for t, w in sermon.words if start <= t <= end]

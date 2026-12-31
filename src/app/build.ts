@@ -48,6 +48,7 @@ import { SaidWords } from '../speaker/said.ts';
 import { readParagraphs } from '../speaker/text.ts';
 import { PictureWords } from '../speaker/words.ts';
 import { FolderPictures, PresenterPictures, shrink } from '../speaker/pictures.ts';
+import { ShorthandGuides } from '../sync/shorthand.ts';
 import { AtSlideEndTimekeeper } from '../timekeeper/at-slide-end.ts';
 
 /**
@@ -228,6 +229,10 @@ export const claude =
 /** Reads the words of slides that are only a picture, and keeps them in the data folder. */
 export const pictureWords = (reader: () => Promise<ClaudeReader>, data: string) =>
   new PictureWords({ reader, shrink, folder: join(data, 'slide-words') });
+
+/** Writes a guide to the shorthand of a script, and keeps it in the data folder. */
+export const shorthandGuides = (reader: () => Promise<ClaudeReader>, data: string) =>
+  new ShorthandGuides(reader, join(data, 'shorthand-guides'));
 
 /** What follows the slides of the announcements. The key is read when they begin, not before. */
 export function buildSpeaker(config: AnnouncementsConfig, presenter: Presenter, data: string): SpeakerSlides {

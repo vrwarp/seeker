@@ -3,6 +3,7 @@
 The format is that of `seeker_ears.serve`. The orders here:
   {"type": "script", "path": "/a/script.pdf"}, or "name" and "data" (base64) when it is not on this disk
   {"type": "slides", "words": ["the words of slide 1", ...]}: the deck of the talk
+  {"type": "shorthand", "guide": [{"short": "ppl", "means": ["people"]}, ...]}: what this script's shorthand stands for
   {"type": "place", "word": 12}: a person says that the speaker is at this word of the script, -1 for its beginning
   {"type": "pause", "on": true}
   {"type": "heard", "words": [[1.2, "the"], ...]}: made out before, for a rehearsal without any sound
@@ -24,6 +25,7 @@ from seeker_ears.words import Words
 
 from . import conventions, learn
 from .follower import Follower
+from .glossary import with_guide
 from .script import Script, read
 from .shorthand import Learned, pieces
 from .slides import pair
@@ -58,6 +60,7 @@ class Server:
 
     def _clear(self) -> None:
         self._follower: Follower | None = Follower(self._script, learned=self._learned) if self._script else None
+        self._known = self._learned
         self._of: list[list[int]] = []
         self._heard: list[str] = []
         self._times: deque[float] = deque(maxlen=5000)
@@ -78,6 +81,11 @@ class Server:
         elif kind == "slides":
             self._slides = [str(text) for text in message["words"]]
             self._match()
+        elif kind == "shorthand" and self._follower:
+            self._known = with_guide(self._learned, message["guide"])
+            self._follower.knows(self._known)
+            if self._slides and not self._heard:
+                self._match()
         elif kind == "place" and self._follower:
             word = int(message["word"])
             if not -1 <= word < len(self._script.words):
@@ -95,7 +103,7 @@ class Server:
         if not self._script or not self._follower:
             return
         marks = self._script.marks
-        self._of = pair(self._script, self._slides, self._learned) if self._slides else [[] for _ in marks]
+        self._of = pair(self._script, self._slides, self._known) if self._slides else [[] for _ in marks]
         self._follower.slides([[self._slides[k] for k in of] for of in self._of])
         shown = self._script.shown()
         for mark, of in zip(shown["marks"], self._of):

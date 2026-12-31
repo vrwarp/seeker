@@ -143,3 +143,7 @@ sync:
   # readPictures:
   #   keyEnv: ANTHROPIC_API_KEY
   #   maxUsd: 0.25
+  # Have a guide to the shorthand of each script written. Sends the whole script to Anthropic, once.
+  # explainShorthand:
+  #   keyEnv: ANTHROPIC_API_KEY
+  #   maxUsd: 0.25

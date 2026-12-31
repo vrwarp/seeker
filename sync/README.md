@@ -21,8 +21,8 @@ not**: there, scripts only check the answers.
   in the script are its slides; the one that is up is filled.
 - **Double-click a word** to say "here"; a single click does nothing. **From the top** starts again, for when the sermon begins.
 
-Everything runs on this computer. No sound, no words and no script leave it. One thing can be allowed to: pictures of slides,
-see [Slides](#slides).
+Everything runs on this computer. No sound, no words and no script leave it. Two things can be allowed to, each by itself:
+pictures of slides, see [Slides](#slides), and the script, see [Shorthand](#shorthand).
 
 ## Try it without a sermon
 
@@ -101,6 +101,11 @@ Past sermons in `data/` give a head start:
 uv run --project sync python -m seeker_sync.teach .seeker/shorthand
 ```
 
+For a speaker who is new, Claude Haiku can write a guide to the shorthand. With `sync.explainShorthand` in the configuration
+it gets each script once and answers what its pieces stand for. **That sends the whole script to Anthropic**, and nothing
+that is said. It is off unless it is asked for. It costs less than two cents a script and takes 10 to 80 s, while the script
+is already followed; the answer is kept in `shorthand-guides/`, so open the script once before the sermon.
+
 ## Slides
 
 With a presenter that Seeker can read, such as ordo, the words on the sermon's slides are matched to the marks in the script.
@@ -111,7 +116,7 @@ before the sermon. **That sends the pictures of those slides to Anthropic**, and
 that were said. It is off unless it is asked for. Without a presenter, `--slides FOLDER` takes the pictures from a folder,
 in the order of their names.
 
-Haiku is not asked where the speaker is. That would mean sending it the script, and it would not help: in tests with a
+Haiku is not asked where the speaker is. It would not help: in tests with a
 stand-in that always gave the right answer, the place was right 97.1 % of the time with it and without it.
 
 ## How well it works
@@ -127,6 +132,21 @@ A mark is reached in time from 1 s before it is said to 5 s after. The words the
 | Nothing learned, no slides     |                           96.5 % |     195 of 276 |          30 / 51 |
 | With what other sermons taught |                           96.9 % |     219 of 276 |          32 / 25 |
 | **And with the slides**        |                       **97.6 %** | **238 of 276** |          12 / 26 |
+| And a guide to the shorthand   |                           97.6 % |     240 of 276 |          12 / 24 |
+
+The guide matters most while little is known of a speaker. On average of three choices of the sermons it learned from:
+
+| Learned from | Without a guide | With one |
+| ------------ | --------------: | -------: |
+| no sermon    |             213 |      217 |
+| 1 sermon     |             226 |      230 |
+| 2 sermons    |             231 |      236 |
+| 3 sermons    |             231 |      234 |
+| 5 sermons    |             234 |      237 |
+| 10 sermons   |             237 |      238 |
+
+These guides were written with the pictures of the slides at hand, except in the first row; without them a guide is about two
+marks worse for a new speaker and as good for one who is known.
 
 Of the late ones half are late by less than a second. About once in a sermon a mark is reached and taken back within 5 s.
 
@@ -146,9 +166,11 @@ What brought it from 205 to 238 of 276:
 - Everyday words are learned as shorthand only with strong proof. Before that, it got worse with each sermon it learned from.
 - While the speaker talks freely, a single word that fits counts for less.
 
-These did not help: a trained model that got all of the same signs, waiting for more words before a mark is passed, two speech
-recognizers at once, the words on slides that are not verses, the speaker's pace, pauses and voice, the planned times in the
-script, and learning from each sermon twice. Words that come sooner would hardly help either; words that come 3 s late hurt.
+These did not help: having Haiku write out every line of the script, with the slides and the guide at hand or after
+the learned shorthand was filled in, or write what will be said at each mark or in the whole talk; a trained model
+that got all of the same signs, waiting for more words before a mark is passed, two speech recognizers at once, the
+words on slides that are not verses, the speaker's pace, pauses and voice, the planned times in the script, and
+learning from each sermon twice. Words that come sooner would hardly help either; words that come 3 s late hurt.
 
 Real sermons seldom have big cuts and asides, so those were made from the 25: a part was taken out, or a minute and a half of
 another sermon was put in.
