@@ -1,7 +1,7 @@
 """A follower that goes on learning the speaker's shorthand while it follows.
 
 It begins with what other sermons and a guide to this script told, and adds what the part that is already followed
-shows. For a speaker who is new that is worth about as much as the guide, and the two add up.
+shows. It can help while little is known of the speaker, see the README.
 """
 
 from collections.abc import Iterable, Mapping

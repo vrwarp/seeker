@@ -93,7 +93,7 @@ There is no list of abbreviations. A written word fits a spoken one that has its
 aloud, as in "b4". The rest, such as a single letter for a name, is learned: where a piece of the script was not made out but
 its neighbours were, the word that is said there again and again is what it means. Each sermon that is followed teaches a
 little more, unless somebody had to correct the place. In the same way it learns what the speaker says when a new slide comes.
-What is learned is kept in `shorthand/` in Seeker's data folder.
+It also learns during the talk, from the part it has followed. What is learned is kept in `shorthand/` in Seeker's data folder.
 
 Past sermons in `data/` give a head start:
 
@@ -132,28 +132,30 @@ A mark is reached in time from 1 s before it is said to 5 s after. The words the
 | Nothing learned, no slides     |                           96.5 % |     195 of 276 |          30 / 51 |
 | With what other sermons taught |                           96.9 % |     219 of 276 |          32 / 25 |
 | **And with the slides**        |                       **97.6 %** | **238 of 276** |          12 / 26 |
-| And a guide to the shorthand   |                           97.6 % |     240 of 276 |          12 / 24 |
 
-The guide matters most while little is known of a speaker. On average of three choices of the sermons it learned from:
+What was learned from other sermons matters most. While that is little, two things may help: a guide to the shorthand, and
+learning during the talk from the part already followed. On average of three choices of the sermons it learned from:
 
-| Learned from | Without a guide | With one |
-| ------------ | --------------: | -------: |
-| no sermon    |             213 |      217 |
-| 1 sermon     |             226 |      230 |
-| 2 sermons    |             231 |      236 |
-| 3 sermons    |             231 |      234 |
-| 5 sermons    |             234 |      237 |
-| 10 sermons   |             237 |      238 |
+| Learned from | With neither | Learning during the talk | And a guide |
+| ------------ | -----------: | -----------------------: | ----------: |
+| no sermon    |          213 |                      218 |         222 |
+| 1 sermon     |          226 |                      225 |         227 |
+| 2 sermons    |          230 |                      231 |         233 |
+| 3 sermons    |          231 |                      233 |         234 |
+| 5 sermons    |          236 |                      236 |         236 |
+| 24 sermons   |          238 |                      239 |         239 |
 
-These guides were written with the pictures of the slides at hand, except in the first row; without them a guide is about two
-marks worse for a new speaker and as good for one who is known.
+**That is not proven on other sermons.** On the eleven below, learning during the talk changed nothing: 124 of 142 with nothing
+learned before, with it and without it, and 128 or 129 with what the 25 taught. With a tenth of the words lost or wrong it
+brought a new speaker from 196 to 201 of 276. The guide was not tried on the eleven.
 
 Of the late ones half are late by less than a second. About once in a sermon a mark is reached and taken back within 5 s.
 
 The countdown at the top warns before the mark is reached: at 25 words or less it was up at least 2 s before the slide for 93 % of
 the marks, most often about 20 s before.
 
-**Eleven other sermons are only for testing.** They were scored once, when all of this was settled: 98.0 % in the right stretch
+**Eleven other sermons are only for testing.** They were scored once when all of this was settled, before the two
+things above were added: 98.0 % in the right stretch
 and **128 of 142 marks in time**, 7 too early and 7 too late. The version before the changes below had 120 of 142, 17 too early
 and 5 too late. In made-up asides they held the place 99 % of the time, before 85 %.
 
