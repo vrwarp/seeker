@@ -36,6 +36,14 @@ export interface ConsoleDeps {
   info?: Record<string, string>;
 }
 
+/** Something a page of its own asks the program for, beside what every console has. */
+export interface ConsoleAction {
+  /** What came is a JSON object; what is answered is sent as JSON. Rejects with what a person should read. */
+  run(body: Record<string, unknown>): Promise<unknown>;
+  /** The largest request, in bytes. Default: 64 KiB. */
+  largest?: number;
+}
+
 export interface ConsoleOptions {
   host?: string;
   port?: number;
@@ -44,6 +52,8 @@ export interface ConsoleOptions {
   deps: ConsoleDeps;
   /** Where the page's files are. Default: the `static` folder beside this file. */
   staticDir?: string;
+  /** By method and path, such as `POST /api/place`. A POST is guarded as the console's own are. */
+  actions?: Record<string, ConsoleAction>;
   /** How many events are kept for a browser that connects late. */
   keep?: number;
 }
@@ -68,11 +78,15 @@ const PAGES: Record<string, string> = {
   '/screen': 'screen.html',
   '/app.js': 'app.js',
   '/screen.js': 'screen.js',
+  '/listen.js': 'listen.js',
   '/style.css': 'style.css',
   '/favicon.svg': 'favicon.svg',
   // Browsers ask for this one unprompted; the pages point at the SVG, and this keeps the others quiet.
   '/favicon.ico': 'favicon.svg',
 };
+
+/** The same for every page, so a page in a folder of its own has them from here. */
+const SHARED = new Set(['listen.js', 'favicon.svg']);
 
 export class ConsoleServer {
   readonly #options: ConsoleOptions;
@@ -243,6 +257,12 @@ export class ConsoleServer {
       return;
     }
 
+    const action = this.#options.actions?.[route];
+    if (action && method === 'GET') {
+      sendJson(response, 200, await action.run({}));
+      return;
+    }
+
     if (method !== 'POST') {
       sendJson(response, 405, { error: 'Method not allowed' });
       return;
@@ -258,12 +278,20 @@ export class ConsoleServer {
     }
     let body: Record<string, unknown>;
     try {
-      body = await readJson(request);
+      body = await readJson(request, action?.largest);
     } catch (error) {
       sendJson(response, 400, { error: (error as Error).message });
       return;
     }
 
+    if (action) {
+      try {
+        sendJson(response, 200, (await action.run(body)) ?? { ok: true });
+      } catch (error) {
+        sendJson(response, 400, { error: (error as Error).message });
+      }
+      return;
+    }
     if (route === 'POST /api/ask') {
       if (!deps.ask) {
         sendJson(response, 409, { error: 'The copilot is not configured.' });
@@ -382,7 +410,8 @@ export class ConsoleServer {
 
   async #static(name: string, response: http.ServerResponse): Promise<void> {
     try {
-      const body = await readFile(join(this.#staticDir, name));
+      const folder = SHARED.has(name) ? join(import.meta.dirname, 'static') : this.#staticDir;
+      const body = await readFile(join(folder, name));
       response.writeHead(200, {
         'content-type': TYPES[extname(name)] ?? 'application/octet-stream',
         // The page talks to this server and nobody else.
@@ -434,13 +463,13 @@ function sameOrigin(request: http.IncomingMessage): boolean {
   }
 }
 
-function readJson(request: http.IncomingMessage): Promise<Record<string, unknown>> {
+function readJson(request: http.IncomingMessage, largest = 64 * 1024): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
     request.on('data', (chunk: Buffer) => {
       size += chunk.length;
-      if (size > 64 * 1024) {
+      if (size > largest) {
         reject(new Error('The request is too large.'));
         request.destroy();
         return;

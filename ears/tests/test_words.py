@@ -27,6 +27,22 @@ def test_a_word_is_told_once_and_not_before_it_is_heard_well():
     assert told == [(1000 * at, word) for at, word in said if 1 <= at <= 29]
 
 
+def test_it_can_listen_every_second_and_tell_older_words():
+    ends = []
+
+    def recognize(sound):
+        ends.append(len(sound) / RATE)
+        return [(len(sound) / RATE - 5.5, f"w{len(ends)}")] if len(ends) == 4 else []
+
+    usual, often = Words(recognize, threaded=False), Words(recognize, threaded=False, every_s=1, earliest_s=6)
+    for words, turns, told in ((usual, 3, []), (often, 6, ["w4"])):
+        ends.clear()
+        for second in range(1, 10):
+            words.hear(1000 * second, np.zeros(RATE, np.float32))
+        assert len(ends) == turns
+        assert [word for _, word in words.take()] == told
+
+
 def test_what_goes_wrong_is_kept_for_whoever_asks():
     def recognize(sound):
         raise RuntimeError("no")

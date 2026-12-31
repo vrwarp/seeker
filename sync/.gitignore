@@ -1,0 +1,14 @@
+# Private: speakers' scripts, what was said, recordings. This repository is public.
+/data
+*.pdf
+*.docx
+*.mp4
+*.wav
+*.m4a
+
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.DS_Store

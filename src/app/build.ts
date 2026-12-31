@@ -198,13 +198,13 @@ export async function buildPlan(config: SeekerConfig): Promise<PlanDraft> {
   return { plan: { id: `service-${today}`, title: `Service ${today}`, items: [] }, pending: [] };
 }
 
-const claude =
+export const claude =
   ({ keyEnv, keyFile }: { keyEnv: string; keyFile?: string | undefined }) =>
   async () =>
     new ClaudeReader(await readKey({ env: keyEnv, ...(keyFile ? { file: keyFile } : {}) }));
 
 /** Reads the words of slides that are only a picture, and keeps them in the data folder. */
-const pictureWords = (reader: () => Promise<ClaudeReader>, data: string) =>
+export const pictureWords = (reader: () => Promise<ClaudeReader>, data: string) =>
   new PictureWords({ reader, shrink, folder: join(data, 'slide-words') });
 
 /** What follows the slides of the announcements. The key is read when they begin, not before. */

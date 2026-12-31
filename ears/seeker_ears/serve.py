@@ -31,7 +31,7 @@ import time
 from collections import deque
 from collections.abc import Callable
 from pathlib import Path
-from typing import BinaryIO, TextIO
+from typing import BinaryIO, Protocol, TextIO
 
 import numpy as np
 
@@ -343,13 +343,27 @@ def serve(
     watcher: bool = True,
     second: SecondEar | None = None,
 ) -> None:
-    """Until the input ends, which is how Seeker says goodbye, even when it crashes."""
+    run(lambda send: Server(hear, send, library, words=words, watcher=watcher, second=second), source, out)
+
+
+class Listening(Protocol):
+    """What can stand behind the side door."""
+
+    def order(self, message: dict) -> None: ...
+    def sound(self, at: float, samples: np.ndarray) -> None: ...
+    def step(self, waiting_ms: float = 0.0) -> None: ...
+    def keep(self) -> None: ...
+
+
+def run(make: Callable[[Callable[[dict], None]], Listening], source: BinaryIO, out: TextIO) -> None:
+    """Until the input ends, which is how Seeker says goodbye, even when it crashes. `make` is given what sends an
+    answer. The script guide (`sync/`) runs in here too."""
 
     def send(message: dict) -> None:
         out.write(json.dumps(message) + "\n")
         out.flush()
 
-    server = Server(hear, send, library, words=words, watcher=watcher, second=second)
+    server = make(send)
     waiting: deque[tuple[bytes, bytes]] = deque()
     came = threading.Condition()
     over = False

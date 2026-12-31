@@ -15,9 +15,9 @@ export interface PictureSource {
 }
 
 export class PresenterPictures implements PictureSource {
-  readonly #presenter: Presenter;
+  readonly #presenter: Pick<Presenter, 'driver' | 'slidePictures'>;
 
-  constructor(presenter: Presenter) {
+  constructor(presenter: Pick<Presenter, 'driver' | 'slidePictures'>) {
     this.#presenter = presenter;
   }
 

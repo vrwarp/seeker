@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seeker Sync</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div class="next" id="next">
+    <span class="count" id="count"></span>
+    <span class="cue" id="cue">Open a script to begin</span>
+    <span class="far" id="far"></span>
+  </div>
+  <div class="tools">
+    <span class="reading" id="reading" hidden></span>
+    <span class="off" id="off" hidden></span>
+    <span class="state" id="state" role="status">Connecting</span>
+    <button id="listen" type="button" aria-pressed="false" title="Play the sound that is followed on this device. Use headphones in the room.">Listen</button>
+    <span class="note" id="listen-note" role="status"></span>
+    <button id="top" type="button">From the top</button>
+    <button id="pause" type="button">Pause</button>
+    <button id="open" type="button">Open script</button>
+    <input id="file" type="file" accept=".pdf,.txt,.md" hidden>
+  </div>
+</header>
+<main id="script"></main>
+<button id="back" type="button" hidden>Back to the speaker</button>
+<footer><span class="label">Heard</span> <span class="line"><span id="heard"></span></span></footer>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

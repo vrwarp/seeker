@@ -19,6 +19,9 @@ resumes where it stopped. Every piece is swappable from one configuration file.
 > ProPresenter**: see [What still needs a real room](#what-still-needs-a-real-room) before trusting it with a
 > service.
 
+**Seeker Sync**, a smaller app in [`sync/`](sync/README.md), only shows whoever runs the slides where the preacher is in the
+script. It runs on Seeker's engine, needs no presenter and changes no slides.
+
 ## See it in one minute
 
 Needs Node 22.19 or newer and pnpm. Nothing else: no key, no microphone, no ProPresenter.
@@ -423,6 +426,7 @@ the model does and not what its guide says.
 - [docs/research/gemini-live-duplex-1.md](docs/research/gemini-live-duplex-1.md): the model, its API, cost,
   limits, benchmarks, first-week reports and alternatives, from live sources.
 - [docs/design/duplex-1-rebuild.md](docs/design/duplex-1-rebuild.md): this rebuild's design and its reasons.
+- [sync/README.md](sync/README.md): Seeker Sync, the preacher's script with the place in it
 - [golden/README.md](golden/README.md): songs, slides and timing out of service videos, and how screens are measured
   against the singing.
 - [docs/design/ordo-integration.md](docs/design/ordo-integration.md): driving ordo from outside (built) and

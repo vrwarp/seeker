@@ -3,6 +3,7 @@
  *
  *   seeker demo                      a scripted service in the console, nothing else needed
  *   seeker run [--config FILE]       follow a service (resumes one that was interrupted)
+ *   seeker sync [SCRIPT]             shows the person at the slides where in the script the speaker is
  *   seeker plan [--config FILE]      show the plan and what the model would be told
  *   seeker doctor [--config FILE]    check that every piece is reachable
  *   seeker devices                   list audio inputs
@@ -21,6 +22,9 @@ Usage:
   seeker run [--config FILE] [--armed] [--fresh]
                                             Follow a service. Resumes one that was interrupted
                                             unless --fresh is given.
+  seeker sync [SCRIPT] [--speaker FILE] [--device ID | --recording FILE [--start 13:15]]
+                                            Show where in their script the speaker is. Changes no
+                                            slides; see sync/README.md.
   seeker plan [--config FILE] [--prompt]    Show the plan, and with --prompt what the model is told.
   seeker doctor [--config FILE]             Check the key, the presenter, the audio and ffmpeg.
   seeker devices                            List audio input devices.
@@ -62,6 +66,8 @@ export async function main(argv: readonly string[], io: Io = consoleIo): Promise
       }
       case 'run':
         return await (await import('./commands/run.ts')).runCommand(rest, io);
+      case 'sync':
+        return await (await import('./commands/sync.ts')).syncCommand(rest, io);
       case 'plan':
         return await (await import('./commands/plan.ts')).planCommand(rest, io);
       case 'doctor':

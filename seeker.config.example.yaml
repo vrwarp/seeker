@@ -128,3 +128,13 @@ journal:
 
 # The durable store, journals and recordings.
 data: .seeker
+
+# The script guide, `seeker sync`: shows where in their script a preacher is, and changes no slides. See sync/README.md.
+sync:
+  port: 8585
+  # How the speaker marks a script. Copy sync/examples/speaker.yaml.
+  # speaker: sync/data/speaker.yaml
+  # Read the words of slides that are only a picture. Sends those pictures to Anthropic, once; never the script.
+  # readPictures:
+  #   keyEnv: ANTHROPIC_API_KEY
+  #   maxUsd: 0.25

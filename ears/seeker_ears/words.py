@@ -1,5 +1,5 @@
 """The model that hears spoken words, to know where the service is. It runs on the processor, beside the one that hears
-letters in singing, and no sound leaves the computer.
+letters in singing, and no sound leaves the computer. Seeker Sync (`sync/`) listens with it too.
 
 NVIDIA's `parakeet-tdt_ctc-110m` (CC BY 4.0), in the form sherpa-onnx published it (132 MB).
 """
@@ -25,7 +25,8 @@ FILES = {
 FOLDER = Path("~/.cache/seeker-ears").expanduser() / NAME
 RATE = 16_000
 WINDOW = 10 * RATE
-EVERY = 2 * RATE
+LEAST = 4 * RATE
+EVERY_S = 2.0
 LATEST_S, EARLIEST_S = 1.0, 4.5
 """The end of a window is heard badly, so a word counts once so much was heard after it. Older ones were told before."""
 AGAIN_S = 0.5
@@ -67,11 +68,11 @@ def download(folder: Path = FOLDER, url: str = URL, files: dict[str, str] = FILE
 class Recognizer:
     """The words in ten seconds of sound: when each began, in seconds, and what it was."""
 
-    def __init__(self, folder: Path):
+    def __init__(self, folder: Path, threads: int = 1):
         import sherpa_onnx
 
         self._model = sherpa_onnx.OfflineRecognizer.from_nemo_ctc(
-            model=str(folder / "model.int8.onnx"), tokens=str(folder / "tokens.txt"), num_threads=1
+            model=str(folder / "model.int8.onnx"), tokens=str(folder / "tokens.txt"), num_threads=threads
         )
 
     def __call__(self, sound: np.ndarray) -> list[tuple[float, str]]:
@@ -95,10 +96,18 @@ def _same(one: str, other: str) -> bool:
 
 
 class Words:
-    """Listens on a thread of its own, so that slides never wait for it. When it is late it leaves out a turn."""
+    """Listens on a thread of its own, so that slides never wait for it. When it is late it leaves out a turn.
+    `every_s`: how often it listens. `earliest_s`: how old a word may be that is told."""
 
-    def __init__(self, recognize: Callable[[np.ndarray], list[tuple[float, str]]], threaded: bool = True):
+    def __init__(
+        self,
+        recognize: Callable[[np.ndarray], list[tuple[float, str]]],
+        threaded: bool = True,
+        every_s: float = EVERY_S,
+        earliest_s: float = EARLIEST_S,
+    ):
         self._recognize = recognize
+        self._every, self._earliest = round(every_s * RATE), earliest_s
         self._window = np.zeros(0, np.float32)
         self._fresh = 0
         self._last, self._last_word = -1.0, ""
@@ -112,7 +121,7 @@ class Words:
         """New sound, which ends at `end_ms`."""
         self._window = np.concatenate([self._window, samples])[-WINDOW:]
         self._fresh += len(samples)
-        if self._fresh < EVERY or len(self._window) < 2 * EVERY or (self._busy and self._busy.is_alive()):
+        if self._fresh < self._every or len(self._window) < LEAST or (self._busy and self._busy.is_alive()):
             return
         self._fresh = 0
         if self._threaded:
@@ -131,7 +140,7 @@ class Words:
         with self._lock:
             for at, word in heard:
                 at += start
-                if not (at > self._last + 0.05 and end - EARLIEST_S < at <= end - LATEST_S):
+                if not (at > self._last + 0.05 and end - self._earliest < at <= end - LATEST_S):
                     continue
                 plain = re.sub(r"[^a-z']", "", word.lower())
                 if at < self._last + AGAIN_S and _same(plain, self._last_word):
