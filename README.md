@@ -234,6 +234,10 @@ brain:
   recordings that was right 97 % of the time instead of 96 %. The text is not sent to Anthropic. A file older than six days
   is taken for last week's and not used.
 - **A person goes first.** After they move a slide, Seeker does nothing for five seconds and goes on from there.
+- **The first slide waits for the first item.** It is usually a welcome, and Claude's answers move it only after somebody has
+  said something like "first of all", "this coming" or "let you know", or half a minute after the first answer that wanted to.
+  The phrases are English and were written with one announcer in mind: with a host who says none of them, the first item can
+  come up to 30 seconds late. Where this computer follows by the speaker's text, nothing waits.
 - **It also notices when the sermon begins**, and opens its deck: two answers in a row that name one of the sermon's
   first slides. The listener on this computer watches for it too, and whichever is first counts. If ordo has no picture of
   those two slides, or Anthropic doesn't answer, the listener does it alone. Opening the sermon yourself always works.

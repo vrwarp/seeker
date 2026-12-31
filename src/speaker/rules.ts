@@ -47,6 +47,13 @@ export interface SpeakerRules extends AskingRules {
   repeatMs: number;
   /** How many answers alike, one after another, it takes. */
   alike: (move: Move) => number;
+  /** The first slide is a welcome: it stays until the first item is opened. */
+  welcome?: {
+    /** What opens an item. */
+    opens: RegExp;
+    /** So long after a move was first refused it is let through all the same. */
+    mostMs: number;
+  };
   /** How it is noticed that this talk is over and the sermon has begun: the first slides of the sermon are shown too. */
   sermon?: {
     slides: number;
@@ -70,6 +77,13 @@ const PRAYING: PrayingRules = {
   answerWithinMs: 8000,
 };
 
+/**
+ * How a first item is opened. English, and written with one announcer in mind: somebody who says none of this gets the
+ * first item late, by `mostMs` at most.
+ */
+const OPENS_AN_ITEM =
+  /\b(first of all|so first|first (thing|announcement|up|off)|this coming|next (week|sunday|saturday|friday)|let you know|starting|reminder|coming up|we are (having|going to (have|be))|upcoming|we have (a|an|our|some))\b/i;
+
 const ANNOUNCEMENTS: SpeakerRules = {
   model: 'claude-haiku-5-5',
   effort: 'low',
@@ -82,6 +96,7 @@ Change as soon as the speaker has clearly begun another item, even if its name h
   repeatMs: 30_000,
   answerWithinMs: 8000,
   alike: ({ from, to }) => (to === from + 1 ? 1 : to > from ? 2 : 3),
+  welcome: { opens: OPENS_AN_ITEM, mostMs: 30_000 },
   sermon: {
     slides: 2,
     about: (first, last) =>

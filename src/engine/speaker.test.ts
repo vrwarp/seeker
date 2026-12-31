@@ -128,7 +128,7 @@ describe('without the setting', () => {
       looks += 1;
       return currentIndex(deck);
     };
-    await r.say('there is a picnic', 5);
+    await r.say('we have a picnic', 5);
     expect(looks).toBe(10); // the regular look, once a second
     r.presenter.operatorGoTo(3);
     await r.pass(6);
@@ -147,7 +147,7 @@ describe('following the announcements', () => {
     await r.announce();
     r.reader.answers = [1, 2, 2];
     await r.say('good morning');
-    await r.say('there is a picnic');
+    await r.say('we have a picnic');
     expect(r.shown()).toEqual(['alpha 1', 'news 0', 'news 1']);
     r.reader.always = 3; // the fourth of the deck: the third is hidden
     await r.say('the choir meets on Tuesday', 2);
@@ -161,19 +161,19 @@ describe('following the announcements', () => {
     const r = await begin();
     await r.announce();
     r.reader.always = 2;
-    await r.say('good morning');
+    await r.say('first of all good morning');
     await r.pass(4);
     await r.say('bring a blanket');
     const last = r.reader.asked.at(-1)!;
     expect(last.lines.map((line) => line.slice(line.indexOf(']') + 2))).toEqual([
-      'good morning',
+      'first of all good morning',
       '(silence)',
       '(silence)',
       'bring a blanket',
     ]);
     expect(last.lines[0]).toMatch(/^\[0:0\d\] /);
     expect(last.question).toMatch(/^On the screen: slide 2, for 0 min \d s\. The last 30 seconds: /);
-    expect(last.question).toContain('"good morning bring a blanket"');
+    expect(last.question).toContain('"first of all good morning bring a blanket"');
     expect(r.reader.asked).toHaveLength(2); // none while nothing was said
   });
 
@@ -181,7 +181,7 @@ describe('following the announcements', () => {
     const r = await begin();
     await r.announce();
     r.reader.always = 4;
-    await r.say('pray for them');
+    await r.say('first of all pray for them');
     expect(r.shown().at(-1)).toBe('news 0');
     await r.say('pray for them');
     expect(r.shown().at(-1)).toBe('news 4');
@@ -200,7 +200,7 @@ describe('following the announcements', () => {
     expect(r.engine.status().item?.title).toBe('Announcements');
     r.reader.answers = [2, 3];
     r.reader.always = 3;
-    await r.say('there is a picnic');
+    await r.say('we have a picnic');
     await r.say('the choir', 3);
     expect(r.shown()).toEqual(['alpha 1', 'news 1', 'news 3']);
     expect(eventsOf(r.events, 'operator.override')).toEqual([]); // its own slides are no person's
@@ -212,7 +212,7 @@ describe('following the announcements', () => {
     r.presenter.operatorOpen('news', 0);
     await r.pass(3);
     r.reader.always = 2;
-    await r.say('there is a picnic', 12);
+    await r.say('we have a picnic', 12);
     expect(r.shown()).toEqual([]);
     const would = r.notes().filter((text) => text.startsWith('Not armed'));
     expect(would).toEqual(['Not armed: slide 2 of "Announcements" would be shown for what is said']);
@@ -228,6 +228,65 @@ describe('following the announcements', () => {
     await r.say('the first point is this', 5);
     expect(r.shown().at(-1)).toBe('talk 0');
     expect(r.reader.asked).toHaveLength(asked);
+  });
+});
+
+describe('the welcome', () => {
+  it('stays up until the first item is opened, whatever is answered before', async () => {
+    const r = await begin();
+    await r.announce();
+    r.reader.always = 2;
+    await r.say('good morning and welcome', 5);
+    expect(r.shown()).toEqual(['alpha 1', 'news 0']);
+    await r.say('this coming');
+    expect(r.shown()).toEqual(['alpha 1', 'news 0', 'news 1']);
+  });
+
+  it('is not waited for when an item was opened before the first answer that moves', async () => {
+    const r = await begin();
+    await r.announce();
+    r.reader.answers = [1, 1, 1];
+    r.reader.always = 2;
+    await r.say('first of all');
+    await r.say('welcome', 2);
+    await r.say('bring a blanket');
+    expect(r.shown().at(-1)).toBe('news 1');
+  });
+
+  it('gives way half a minute after a move was first refused', async () => {
+    const r = await begin();
+    await r.announce();
+    r.reader.answers = [1, 1, 1];
+    r.reader.always = 2;
+    await r.say('good morning', 3); // these do not count
+    await r.say('bring a blanket', 15);
+    expect(r.shown().at(-1)).toBe('news 0');
+    await r.say('bring a blanket');
+    expect(r.shown().at(-1)).toBe('news 1');
+  });
+
+  it('is waited for only once', async () => {
+    const r = await begin();
+    await r.announce();
+    r.reader.always = 1;
+    await r.say('good morning');
+    r.presenter.operatorGoTo(1);
+    await r.pass(8);
+    r.presenter.operatorGoTo(0);
+    await r.pass(8);
+    await r.say('good morning again', 2);
+    expect(r.shown()).toEqual(['alpha 1', 'news 0']);
+    r.reader.always = 2;
+    await r.say('the picnic');
+    expect(r.shown().at(-1)).toBe('news 1');
+  });
+
+  it('does not hold up the sermon', async () => {
+    const r = await begin();
+    await r.announce();
+    r.reader.always = 6;
+    await r.say('there was a man', 2);
+    expect(r.shown().at(-1)).toBe('talk 0');
   });
 });
 
@@ -312,7 +371,7 @@ describe('where the announcements end and the sermon begins', () => {
     const r = await begin({ speaker: { sermonPictures } });
     await r.announce();
     r.reader.always = 2;
-    await r.say('there is a picnic', 3);
+    await r.say('we have a picnic', 3);
     expect(r.shown().at(-1)).toBe('news 1');
     expect(r.reader.asked[0]!.slides).toHaveLength(5);
     expect(r.reader.asked[0]!.about).toBeUndefined();
@@ -406,10 +465,10 @@ describe('a person', () => {
     await r.announce();
     r.reader.always = 2;
     r.presenter.operatorGoTo(4);
-    await r.say('there is a picnic', 2);
+    await r.say('we have a picnic', 2);
     expect(r.reader.asked).toHaveLength(0);
     expect(r.notes()).toContain('A person moved to slide 5 of "Announcements"');
-    await r.say('there is a picnic', 2);
+    await r.say('we have a picnic', 2);
     expect(r.shown()).toEqual(['alpha 1', 'news 0']);
     expect(r.reader.asked.at(-1)!.question).toContain('On the screen: slide 4,');
   });
@@ -419,7 +478,7 @@ describe('a person', () => {
     await r.announce();
     r.reader.hold = true;
     r.reader.always = 2;
-    await r.say('there is a picnic');
+    await r.say('we have a picnic');
     expect(r.reader.asked).toHaveLength(1);
     r.presenter.operatorGoTo(3); // not seen yet
     r.reader.release();
@@ -433,10 +492,10 @@ describe('a person', () => {
     await r.announce();
     r.reader.answers = [2];
     r.reader.always = 2;
-    await r.say('there is a picnic');
+    await r.say('we have a picnic');
     r.presenter.operatorGoTo(3);
     await r.pass(7);
-    await r.say('there is a picnic', 6);
+    await r.say('we have a picnic', 6);
     expect(r.presenter.screen.index).toBe(3);
     r.reader.answers = [3];
     await r.say('the choir');
@@ -449,7 +508,7 @@ describe('a person', () => {
     await r.announce();
     r.reader.answers = [2];
     r.reader.always = null;
-    await r.say('there is a picnic');
+    await r.say('we have a picnic');
     r.presenter.operatorGoTo(4);
     await r.pass(7);
     r.presenter.operatorGoTo(1);
@@ -462,7 +521,7 @@ describe('a person', () => {
     await r.announce();
     r.reader.always = 2;
     await r.engine.selectItem(r.engine.plan.items.find(({ title }) => title === 'alpha')!.id);
-    await r.say('there is a picnic', 3);
+    await r.say('we have a picnic', 3);
     expect(r.shown()).toEqual(['alpha 1', 'news 0']);
   });
 });
@@ -473,7 +532,7 @@ describe('taking the screen back', () => {
     await r.announce();
     r.reader.hold = true;
     r.reader.always = 2;
-    await r.say('there is a picnic');
+    await r.say('we have a picnic');
     await r.sing('gamma', 0);
     expect(r.reader.signals[0]!.aborted).toBe(true);
     r.reader.release();
@@ -494,7 +553,7 @@ describe('taking the screen back', () => {
       await goTo(deck, index);
     };
     r.reader.always = 2;
-    await r.say('there is a picnic');
+    await r.say('we have a picnic');
     await r.part('sermon');
     expect(r.shown().at(-1)).toBe('news 0');
     arrive();
@@ -506,7 +565,7 @@ describe('taking the screen back', () => {
     const r = await begin();
     await r.announce();
     r.reader.hold = true;
-    await r.say('there is a picnic');
+    await r.say('we have a picnic');
     await r.engine.stop();
     expect(r.reader.signals[0]!.aborted).toBe(true);
     r.reader.release();
@@ -525,7 +584,7 @@ describe('when it does not work', () => {
     };
     const r = await begin({ speaker: { reader } });
     await r.announce();
-    await r.say('there is a picnic', 5);
+    await r.say('we have a picnic', 5);
     expect(r.errors()).toEqual([`${told}there is no key in the environment variable SOME_KEY`]);
     expect(r.shown()).toEqual(['alpha 1', 'news 0']);
     await r.sing('gamma', 0);
@@ -538,7 +597,7 @@ describe('when it does not work', () => {
     };
     const r = await begin({ speaker: { pictures } });
     await r.announce();
-    await r.say('there is a picnic', 3);
+    await r.say('we have a picnic', 3);
     expect(r.errors()[0]).toContain(`${told}"Announcements" has no picture for 2 of 5 slides (2, 4)`);
     expect(r.reader.asked).toHaveLength(0);
   });
@@ -563,7 +622,7 @@ describe('when it does not work', () => {
     const r = await begin({ speaker: { pictures, withoutPictures: true } });
     await r.announce();
     r.reader.always = 2;
-    await r.say('there is a picnic');
+    await r.say('we have a picnic');
     expect(r.shown().at(-1)).toBe('news 1');
     expect(r.reader.asked[0]!.slides).toHaveLength(5); // the sermon's are not sent without pictures
     expect(r.reader.asked[0]!.slides.every(({ picture }) => picture === null)).toBe(true);
@@ -573,12 +632,12 @@ describe('when it does not work', () => {
     const r = await begin();
     await r.announce();
     r.reader.always = new SpeakerError('Anthropic cannot be reached', { charged: true });
-    await r.say('there is a picnic', 15);
+    await r.say('we have a picnic', 15);
     expect(r.errors()).toHaveLength(1);
     expect(r.reader.asked.length).toBeLessThan(6);
     expect(r.budget.spentUsd).toBeGreaterThan(0); // it may have been charged
     r.reader.always = 2;
-    await r.say('there is a picnic', 16);
+    await r.say('we have a picnic', 16);
     expect(r.notes()).toContain('Anthropic answers again: the slides are followed');
     expect(r.shown().at(-1)).toBe('news 1');
   });
@@ -588,7 +647,7 @@ describe('when it does not work', () => {
     await r.announce();
     r.reader.answers = [new SpeakerError('Anthropic answered 429')];
     r.reader.always = 2;
-    await r.say('there is a picnic', 2);
+    await r.say('we have a picnic', 2);
     expect(r.reader.asked).toHaveLength(2);
     expect(r.shown().at(-1)).toBe('news 1');
     expect(r.answers()).toMatchObject([
@@ -623,11 +682,11 @@ describe('when it does not work', () => {
     await r.announce();
     r.reader.always = 2;
     r.presenter.failNext = new DeskInChargeError('The desk is driving the screens');
-    await r.say('there is a picnic', 2);
+    await r.say('we have a picnic', 2);
     expect(r.shown().at(-1)).toBe('news 0');
     expect(r.notes()).toContain('The desk is driving the screens');
     expect(r.errors()).toEqual([]);
-    await r.say('there is a picnic', 5);
+    await r.say('we have a picnic', 5);
     expect(r.shown().at(-1)).toBe('news 1');
   });
 });
@@ -735,7 +794,7 @@ describe('with the follower on this computer', () => {
     const r = await begin({ own, speaker: { onThisComputer: { text: broken } } });
     await r.announce();
     r.reader.always = 2;
-    await r.say('there is a picnic');
+    await r.say('we have a picnic');
     expect(r.shown().at(-1)).toBe('news 1');
     expect(r.notes()).toContain('The slides are followed without it: the text is old');
   });
