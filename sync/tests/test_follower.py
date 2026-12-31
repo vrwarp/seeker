@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 
 from seeker_sync.follower import FLOW, FREELY, Follower, _follows
-from seeker_sync.script import read
+from seeker_sync.script import from_text, read
 
 HERE = Path(__file__).parent.parent / "examples"
 SAID = " ".join((HERE / "lost-sheep.said.txt").read_text().split())
@@ -117,3 +117,14 @@ def test_a_word_that_fits_counts_less_while_somebody_talks_freely():
         follower.hear("quux")
     assert _follows(follower._telling) == FREELY
     assert _follows(deque([1.0] * FLOW)) == 1 == _follows(deque())
+
+
+def test_an_everyday_word_hardly_carries_the_place_over_a_mark():
+    follower = Follower(from_text("Zebras climb by day\n\n[[Giraffes]] swim rivers saved by grace", "x"))
+
+    def way(word, to):
+        return follower._passing(word, np.array([to]), np.array([[2]])).item()
+
+    assert way("by", 9) < 0.1 * way("saved", 9)
+    assert way("by", 5) == way("saved", 5)  # the first word after the mark
+    assert way("by", 3) == way("saved", 3) == 1  # no mark between them

@@ -17,6 +17,10 @@ FROM, EVERY = 200, 100
 """It learns anew after so many words, and then each time so many more were heard."""
 
 
+KNOWN = 20_000
+"""A speaker of whom so many words were heard before, about five sermons, is known: one talk more only does harm."""
+
+
 class Pupil(Follower):
     def __init__(
         self, script: Script, habits: Habits | None = None, seen: Seen | None = None, guide: Iterable[Mapping] = ()
@@ -24,6 +28,7 @@ class Pupil(Follower):
         """`seen`: what other sermons of this speaker showed. `guide`: see `glossary.py`."""
         self._script, self._others, self._guide = script, seen or Seen(), list(guide)
         self.heard: list[str] = []
+        self._new = self._others.said.total() < KNOWN
         self.known = with_guide(meanings([self._others]), self._guide)
         super().__init__(script, habits, self.known)
 
@@ -36,7 +41,7 @@ class Pupil(Follower):
         for piece in pieces(spoken):
             super().hear(piece)
             self.heard.append(piece)
-            if EVERY and len(self.heard) >= FROM and len(self.heard) % EVERY == 0:
+            if self._new and len(self.heard) >= FROM and len(self.heard) % EVERY == 0:
                 self._learn()
 
     def seen(self) -> Seen:
@@ -44,7 +49,8 @@ class Pupil(Follower):
         return look(self._script, self, self.heard)
 
     def _learn(self) -> None:
-        self.known = with_guide(meanings([self._others, self.seen()]), self._guide)
+        seen = [self._others, self.seen()] if self._new else [self._others]
+        self.known = with_guide(meanings(seen), self._guide)
         self.knows(self.known)
 
     def copy(self) -> "Pupil":
