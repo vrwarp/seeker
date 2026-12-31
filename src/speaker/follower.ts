@@ -268,6 +268,8 @@ class Run implements SpeakerRun {
   #failures = 0;
   #notBefore = 0;
   #wish: { move: string; at: number } | null = null;
+  /** What was said since this began, while the first slide is up for the first time; then null. */
+  #welcome: { said: string; refusedAt: number | null } | null = null;
   /** The sermon is to be opened, and waits for the end of a prayer. */
   #opening = false;
   /** This run gave up by itself. A sermon that waits is opened then. */
@@ -289,6 +291,7 @@ class Run implements SpeakerRun {
     this.#votes = new Votes((move) =>
       this.#ofSermon(move.to) ? (rules.sermon?.alike ?? Infinity) : rules.alike(move),
     );
+    if (rules.welcome) this.#welcome = { said: '', refusedAt: null };
     this.#startedAt = context.clock.now();
     this.#since = this.#startedAt;
     this.screen(context.deck.currentIndex, false);
@@ -318,6 +321,7 @@ class Run implements SpeakerRun {
     if (said === '' || this.#abort.signal.aborted) return;
     this.#loose?.place.hear(said);
     this.#words.push(said);
+    if (this.#welcome) this.#welcome.said += ` ${said}`;
     this.#lately.push({ at: this.#context.clock.now(), text: said });
   }
 
@@ -331,6 +335,7 @@ class Run implements SpeakerRun {
     this.#since = this.#context.clock.now();
     this.#turn += 1;
     this.#wish = null;
+    if (position !== null && position !== 1) this.#welcome = null;
     // A slide this computer decided on changes nothing for the model; a person's does.
     if (!this.#loose?.leads || byPerson || position === null || this.#named === null) {
       this.#named = position === null ? null : { at: position, since: this.#since };
@@ -481,7 +486,19 @@ class Run implements SpeakerRun {
         return;
       }
     }
-    if (enough && this.#at !== null) await this.#wishFor(this.#at, to);
+    if (!enough || this.#at === null || (!this.#ofSermon(to) && this.#stillWelcomes())) return;
+    await this.#wishFor(this.#at, to);
+  }
+
+  /** Whether the first slide has to stay for now: no item was opened yet. Only the model's answers wait for this. */
+  #stillWelcomes(): boolean {
+    const rule = this.#rules.welcome;
+    if (!this.#welcome || !rule) return false;
+    const now = this.#context.clock.now();
+    this.#welcome.refusedAt ??= now;
+    if (!rule.opens.test(this.#welcome.said) && now - this.#welcome.refusedAt < rule.mostMs) return true;
+    this.#welcome = null;
+    return false;
   }
 
   async #wishFor(at: number, to: number): Promise<void> {

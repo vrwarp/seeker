@@ -42,3 +42,26 @@ it('names one slide of a sermon that has only one', () => {
   );
   expect(about(6, 6)).toMatch(/^Slide 6 is not an announcement: it is the first slide of the sermon/);
 });
+
+it('knows how an item is opened', () => {
+  const { opens } = SPEAKER_RULES.announcements!.welcome!;
+  for (const said of [
+    'So First of all',
+    'the first announcement is',
+    'this coming Friday',
+    'next week we',
+    'I want to let you know',
+    'a reminder',
+    'we are having lunch',
+    'we have a picnic',
+  ])
+    expect(said).toMatch(opens);
+  for (const said of [
+    'good morning',
+    'we have been here',
+    'welcome to our first',
+    'next to me',
+    'restarting',
+  ])
+    expect(said).not.toMatch(opens);
+});

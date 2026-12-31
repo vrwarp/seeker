@@ -29,6 +29,31 @@ differently from one time to the next.
 
 Mistakes seen: the next slide during a general welcome, a slide that is only mentioned ahead, slides during the prayer at the end.
 
+## The welcome
+
+The first of these mistakes has its own rule. While the first slide is up for the first time, the model's answers do not move it
+until a phrase that opens an item was said since the talk began, such as "first of all", "this coming" or "let you know". Thirty
+seconds after the first refused move it goes through all the same. A person, the hand-over to the sermon and the follower on
+this computer do not wait for it.
+
+On the saved answers of the 45 real talks, counting the seconds with a wrong slide and allowing a change to come 10 seconds late:
+
+| Talks | wrong before | wrong with it | better | worse |
+| ----- | -----------: | ------------: | -----: | ----: |
+| 19    |       33.2 s |        29.2 s |      7 | 1 (by 4 s) |
+| 26    |       18.8 s |        17.5 s |      2 | 0 |
+
+Seeker's own code makes the same changes there, within two seconds.
+
+Because the model is told how long the first slide has been up, ten of the 19 talks were also run with live answers, with and
+without the rule in the same minutes: the eight where it had acted, and the two where it came closest. The mean was 34.6 seconds
+wrong with it and 39.6 without. On six talks the first change came later with it, which saved 42 seconds in all, though one of
+them got 8 seconds worse and one 2. The other 8 seconds are the model answering differently from one time to the next.
+
+This is no fair test. All of these talks had been used before, and nearly all are by one announcer. The phrases are English and
+were written with that announcer in mind, after reading the beginnings of six of the 19 talks. Another host who says none of them
+gets the first item up to 30 seconds late.
+
 ## Slides that are only a picture
 
 In all these experiments the words of the slides came from a text reader beside Seeker. In ordo a page of a PDF is one picture
