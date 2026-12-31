@@ -318,6 +318,42 @@ def test_announcements_of_ten_minutes_are_no_sermon_though_a_song_was_never_sung
     assert day.parts == [SERMON]
 
 
+def sing_wordy(day: Day, song: int, times: int):
+    """A song at 2.5 words a second, all of which the model for speech hears too."""
+    for _ in range(times):
+        before = day.now
+        day.sung(song)
+        # The seconds are over by now, and so are its words.
+        for i in range(5 * (day.now - before) // 2):
+            day.service.parts.word(before + 0.4 * i, "sung")
+
+
+def test_a_wordy_song_and_a_short_prayer_are_no_sermon():
+    day = Day()
+    day.quiet(6)
+    sing_wordy(day, 0, 12)
+    day.quiet(3)
+    day.say(PRAYER, 2)
+    day.quiet(3)
+    day.sung(1)
+    assert day.parts == []
+    assert day.up == (1, 1)
+
+
+def test_a_long_talk_is_the_sermon_though_the_next_song_was_opened_and_never_sung():
+    day = Day()
+    day.quiet(6)
+    sing_wordy(day, 0, 12)
+    day.quiet(12)
+    assert day.up == (1, 0)
+    ended = day.now
+    day.say(TALK, 14)  # 1 min 46 s
+    assert day.parts == []  # what was sung before it does not count
+    day.say(TALK, 5)
+    assert day.parts == [SERMON]
+    assert day.now - ended < 150
+
+
 def test_something_special_waits_for_the_greeting_though_a_song_was_never_sung():
     day = Day(announcements=True, special=True)
     day.quiet(6)

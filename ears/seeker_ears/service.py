@@ -630,10 +630,11 @@ class Service:
         if parts.phase in ("sermon", "between") and self._at >= self.before and BACK not in parts.told:
             self._on = None
             return None
-        # Two and a half minutes of talk are the sermon, whatever songs the plan still has.
+        # Two and a half minutes of talk are the sermon, whatever songs the plan still has. Sung words are none.
         waiting = parts.announcing and now - parts.since < parts.longest
         if parts.phase in ("worship", "between") and self._at > 0 and SERMON not in parts.told and not waiting:
-            if parts.rate(now, 150) >= TALK_RATE and not parts.in_special:
+            sung = self._on is not None and self._on.heard and not self._on.talked_out
+            if not sung and parts.rate(now, 150, parts.song_ended) >= TALK_RATE and not parts.in_special:
                 if parts.special and ANNOUNCEMENTS not in parts.told:
                     parts.songs_over(now)
                 else:
