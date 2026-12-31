@@ -10,6 +10,9 @@
  * goes on by the words and the model as if there were no such listener, and is on the screen again when the reading is over.
  * The model has to be asked about the place and not about the screen. It agrees with a slide it is told is up, and one that
  * came up for a verse that was only mentioned would then stay for minutes.
+ *
+ * While the model does not answer there is nobody to ask. Then the slide on the screen is the place, and the words alone
+ * take it on: a passage that is read, or the very next slide once most of it was said. It never skips one.
  */
 
 import { Reading } from './reading.ts';
@@ -42,6 +45,9 @@ const REASON_MS = 20_000;
 const USUAL = 25;
 /** A slide with fewer words than this gives no reason; it is only gone on to, never skipped to. */
 const FEW_WORDS = 4;
+
+/** Without the model, the next slide comes up when so much of it was said in order, within so long. */
+const SPOKEN = { words: 3, share: 0.7, withinMs: 15_000 };
 
 /** The questions about the closing begin so long after the slide before it, and take so many yeses in a row. */
 const CLOSING_AFTER_MS = 90_000;
@@ -133,13 +139,14 @@ export class SermonPlace {
     this.#aloud = null;
   }
 
-  /** `mayRead`: a slide that is read may come up now. */
-  hear(text: string, at: number, mayRead = false): void {
+  /** `mayRead`: a slide that is read may come up now. `alone`: while the model is silent, and then it stays. */
+  hear(text: string, at: number, mayRead = false, alone = false): void {
     for (const word of tokensOf(text)) {
       const up = this.screen(at);
       const read = this.#reading.hear(word, at, up);
       if (read !== null && read !== this.#left && mayRead) {
-        this.#aloud = read;
+        if (!alone) this.#aloud = read;
+        else if (read !== this.#now) this.#moveAlone(read, at);
         if (read !== up) this.#left = null;
       }
       this.#heard.push({ at, word });
@@ -163,6 +170,26 @@ export class SermonPlace {
         this.#readings.push({ at, slide, often: often(READ_FAR.withinMs) });
     }
     while (this.#heard.length > 3 && this.#heard[0]!.at <= at - REASON_MS) this.#heard.shift();
+  }
+
+  /** The model is silent: from now on the slide on the screen is the place. */
+  alone(at: number): void {
+    if (this.#aloud !== null && this.#aloud !== this.#now) this.#moveAlone(this.#aloud, at);
+    this.#aloud = null;
+  }
+
+  /** While the model is silent: on to the very next slide when most of its words were said. */
+  spoken(at: number): void {
+    const next = this.#now + 1;
+    const words = this.#tokens[next - 1];
+    if (!words || words.length < SPOKEN.words || next === this.#left || this.#reading.knows(next)) return;
+    const said = this.#heard.filter((each) => each.at > at - SPOKEN.withinMs).map((each) => each.word);
+    if (inOrder(said, words) >= SPOKEN.share * words.length) this.#moveAlone(next, at);
+  }
+
+  #moveAlone(slide: number, at: number): void {
+    this.#move(slide, at);
+    this.#byModel = false;
   }
 
   /** Go where the words alone say: to a slide that is being read. */
@@ -262,6 +289,19 @@ export class SermonPlace {
     );
     return heard.size >= Math.min(3, Math.max(1, roundHalfEven(telling.size / 2)));
   }
+}
+
+/** How many words of `text` were said in its order, whatever was said between them. */
+function inOrder(said: readonly string[], text: readonly string[]): number {
+  let row = new Array<number>(text.length + 1).fill(0);
+  for (const word of said) {
+    const next = [0];
+    text.forEach((theirs, at) => {
+      next.push(word === theirs ? row[at]! + 1 : Math.max(row[at + 1]!, next[at]!));
+    });
+    row = next;
+  }
+  return row[text.length]!;
 }
 
 /** As it was measured: 2.5 is 2, and 1.5 is 2. */

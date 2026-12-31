@@ -3,8 +3,9 @@
  * that should be up. `sermon-place.ts` decides what is done with that, `sermon-rules.ts` has what is asked.
  *
  * An experiment: it was less often right than was asked for, and is off unless somebody turns it on. As with the
- * announcements it only wishes for slides, and whatever goes wrong, the slide stays and a person moves it. It is given the
- * slides and what is said, and nothing else: the preacher's notes are never sent.
+ * announcements it only wishes for slides. While the model is silent, the words that this computer hears move them on, but
+ * only by one or within a passage that is read. Whatever else goes wrong, the slide stays and a person moves it. The model is
+ * given the slides and what is said, and nothing else: the preacher's notes are never sent.
  */
 
 import type { Deck, ServicePart, SpeakerContext, SpeakerFollower, SpeakerRun } from '../core/types.ts';
@@ -26,6 +27,10 @@ import { inOneLine, type Note, readAhead, type SlideSources, sentSlides, toRead 
 const LONGEST_WAIT_MS = 30_000;
 /** A wish that was not granted is not made again before this. */
 const WISH_AGAIN_MS = 10_000;
+/** So many failures in a row, and the model is silent. */
+const SILENT = 2;
+/** So often it is then looked whether the next slide was said. */
+const LOOK_MS = 2000;
 /** For the questions about the closing. */
 const KEPT_MS = 180_000;
 const LATELY_MS = 30_000;
@@ -106,6 +111,7 @@ class SermonRun implements SpeakerRun {
   #besidesUsd = 0;
   #asking = false;
   #failures = 0;
+  #lookedAt = Number.NEGATIVE_INFINITY;
   #notBefore = 0;
   #wish: { move: string; at: number } | null = null;
   /** The slide that is on its way. */
@@ -175,9 +181,14 @@ class SermonRun implements SpeakerRun {
     this.#kept.push({ at, text: said });
     const place = this.#ready?.place;
     if (!place) return;
-    const mayRead =
-      this.#at !== null && this.#moving === null && this.#failures < 2 && !this.#context.yielding();
-    place.hear(said, at, mayRead);
+    const mayRead = this.#at !== null && this.#moving === null && !this.#context.yielding();
+    const alone = this.#failures >= SILENT;
+    if (mayRead && alone) place.alone(at);
+    place.hear(said, at, mayRead, alone);
+    if (mayRead && alone && at - this.#lookedAt >= LOOK_MS) {
+      this.#lookedAt = at;
+      place.spoken(at);
+    }
     if (mayRead) void this.#wishFor(place);
   }
 
@@ -211,8 +222,8 @@ class SermonRun implements SpeakerRun {
       this.#write();
       const ready = this.#ready;
       if (!ready || this.#at === null || yielding()) continue;
-      // While the model is silent the slide stays, also where the words alone would move it.
-      if (this.#failures < 2 && this.#moving === null) {
+      // Without the model there are no moves by a few words of a slide further on.
+      if (this.#failures < SILENT && this.#moving === null) {
         ready.place.read();
         await this.#wishFor(ready.place);
       }
@@ -411,8 +422,11 @@ class SermonRun implements SpeakerRun {
     // From when it was asked, and a little less: the next time to ask must not be missed by a hair.
     this.#notBefore = askedAt + wait - SERMON.everyMs / 2;
     // One that is made up for four seconds later is in the journal only.
-    if (this.#failures === 2)
-      this.#context.fault(`${error.message}. The slides stay as they are until it does; a person moves them`);
+    if (this.#failures === SILENT)
+      this.#context.fault(
+        `${error.message}. Until it does, a slide only comes up when this computer hears its words, one after the other; ` +
+          'a person moves the rest',
+      );
   }
 
   #giveUp(why: string): void {

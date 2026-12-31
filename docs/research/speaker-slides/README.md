@@ -213,5 +213,36 @@ this is no fair test:
 Most of the gain in the first row is one sermon whose follower happened to go astray in the run without. Leave it out, and it is
 83.7 against 84.7 % on the operator's slide, and 7.8 against 8.9 % ahead. The last row does not depend on it (52 and 17 %).
 
+### When the model does not answer
+
+After two failures in a row Seeker bridges the gap with the words it hears on this computer. The slide on the screen becomes its
+place, and only two things move it on:
+
+- a passage that is read aloud, as above. Now the slide stays when the reading is over;
+- the very next slide, when it is no such passage, has at least three words, and at least 70 % of them were said in their order in
+  the last 15 seconds. That is looked at every two seconds.
+
+It skips no slide. Jumps, and stepping over slides that are only a picture, were tried and gave too many wrong slides. With the
+model's first answer the usual rules go on from there, with the words that were heard meanwhile. A person's click wins as ever.
+
+Seeker's own code on 58 recorded sermons, with outages of 3 and 10 minutes put in at two places wherever there was room, 221 in all:
+
+| During the outage, two halves of the sermons | Slide stays (before) | Bridge          |
+| -------------------------------------------- | -------------------: | --------------: |
+| 3 minutes: on the operator's slide           |         32 % and 39 % |   63 % and 64 % |
+| 3 minutes: ahead of the operator             |           8 % and 8 % |    9 % and 12 % |
+| 10 minutes: on the operator's slide          |         16 % and 15 % |   53 % and 53 % |
+| 10 minutes: ahead of the operator            |           3 % and 4 % |     5 % and 7 % |
+
+- In the five minutes after the outage it was 3 to 4 points more often right than without, with recorded answers of the model.
+  With live answers, on twelve sermons, it was right 62 % of the time against 58 %. One sermon made most of that difference.
+- Without an outage it changes nothing: the same slides at the same times on all 58.
+
+What that does not say: these sermons had all been used before, so this is no fair test. The outages were made up, and every
+question failed at once; a real bad line lets them hang. An early version lost 8 points after the outage in the live run, because it
+threw away words heard meanwhile. That was put right, and the live run repeated on the same six sermons and on six new ones. How
+much "ahead" was to be allowed was changed after a first look. And it is no way to do without internet: over a whole sermon it was
+right about 15 % of the time, because it gets stuck at the first slide it can't hear.
+
 What is asked is in [`src/speaker/sermon-rules.ts`](../../../src/speaker/sermon-rules.ts), and the rules are in
 [`src/speaker/sermon-place.ts`](../../../src/speaker/sermon-place.ts).

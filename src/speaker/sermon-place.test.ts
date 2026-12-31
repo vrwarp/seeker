@@ -151,3 +151,80 @@ describe('where a person went', () => {
     expect(step('patience grows beneath the ground', 4)).toBe(6);
   });
 });
+
+describe('without the model', () => {
+  const PSALM = 'Psalm 23:1 The Lord is my shepherd I shall not want he makes me lie down in green pastures.';
+  const RIVER = 'Psalm 23:2 He leads me beside still waters he restores my soul for his name\u2019s sake.';
+  const deck = [
+    'Gardens',
+    'Patience grows quietly beneath frozen ground',
+    'Two words',
+    'Neighbours share spades and seeds',
+    PSALM,
+    RIVER,
+  ];
+  const kinds: SlideKind[] = ['title', 'headline', 'headline', 'headline', 'reading', 'reading'];
+  /** The slide after each piece of what is said, two seconds apart. */
+  const without = (at: number, ...said: string[]) => {
+    const place = new SermonPlace(deck, kinds, at, 0);
+    place.alone(0);
+    return said.map((text, i) => {
+      place.hear(text, 2000 * (i + 1), true, true);
+      place.spoken(2000 * (i + 1));
+      return place.screen(2000 * (i + 1));
+    });
+  };
+
+  it('goes on by one when seven tenths of the words were said in their order', () => {
+    expect(without(1, 'patience it grows', 'quietly', 'and beneath', 'the ground')).toEqual([1, 1, 1, 2]);
+    expect(without(1, 'ground frozen beneath quietly grows patience')).toEqual([1]);
+  });
+
+  it('forgets what was said more than fifteen seconds ago', () => {
+    const talk = ['patience grows quietly', ...Array<string>(7).fill('well'), 'beneath frozen ground'];
+    expect(without(1, ...talk).at(-1)).toBe(1);
+  });
+
+  it('does not go to a slide with fewer than three words, or past it', () => {
+    expect(without(2, 'two words', 'neighbours share spades and seeds')).toEqual([2, 2]);
+  });
+
+  it('leaves passages to the listener for them, which goes on and stays there', () => {
+    const psalm = PSALM.split(' ').slice(2);
+    const place = new SermonPlace(deck, kinds, 4, 0);
+    psalm.forEach((word, i) => {
+      place.hear(word, 300 * i, true, true);
+    });
+    expect(place.now).toBe(5);
+    expect(place.screen(600_000)).toBe(5);
+    const later = new SermonPlace(deck, kinds, 4, 0);
+    for (const word of psalm) later.hear(word, 1000, false, true);
+    later.spoken(1000);
+    expect(later.now).toBe(4);
+  });
+
+  it('begins from the slide on the screen, also when that was up only for a reading', () => {
+    const place = new SermonPlace(deck, kinds, 4, 0);
+    for (const word of PSALM.split(' ').slice(2)) place.hear(word, 1000, true);
+    expect([place.now, place.screen(1000)]).toEqual([4, 5]);
+    place.alone(2000);
+    expect([place.now, place.screen(600_000)]).toEqual([5, 5]);
+  });
+
+  it('skips none itself, and makes up for what was read meanwhile once the model is back', () => {
+    const { place } = talk(1);
+    for (const word of WORDS[2]!.split(' ')) place.hear(word, 1000, true, true);
+    place.spoken(1000);
+    expect(place.now).toBe(1);
+    place.read();
+    expect(place.now).toBe(3);
+  });
+
+  it('does not go back to the slide a person left', () => {
+    const place = new SermonPlace(deck, kinds, 2, 0);
+    place.is(1, 0, 2);
+    place.hear('patience grows quietly beneath frozen ground', 1000, true, true);
+    place.spoken(1000);
+    expect(place.now).toBe(1);
+  });
+});
