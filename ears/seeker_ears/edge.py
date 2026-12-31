@@ -34,6 +34,12 @@ _TO_GOD = re.compile(
 _IN_THE_NAME = re.compile(r"\bname\b.{0,40}$|\bjesus'?( name)?\b.{0,30}$")
 _AMEN = re.compile(r"\b(a+men|aen|ahmen)\b")
 
+_CLEAR_END = re.compile(r"\b(in\b.{0,32}\bname\b|in jesus'?|in christ'?s?)(?! is).{0,24}\b(a+men|aen)$")
+_INVITES = re.compile(
+    r"\b(as we (continue|transition|respond|close)|commun\w+|let'?s stand|stand (up|with|and)"
+    r"|we'?re (going to|gonna) (invite|sing|continue)|time of worship|closing song|thank you pastor|next song)\b"
+)
+
 FROM_S = 60
 """Not before announcements have lasted so long."""
 AWAKE_S, PRAYER_S = 75, 240
@@ -131,3 +137,56 @@ class ToSermon:
             elif self._closed is None and gap >= 2:
                 if _IN_THE_NAME.search(" ".join(each for _, each in self._words[-8:-1])):
                     self._closed = now - gap
+
+
+CLEAR_FROM_S = 12 * 60
+"""A prayer that is clearly heard to end does not end the sermon before it has lasted so long."""
+WAIT_S, QUIET_S, TEACHING = 15, 5, 1.7
+"""How long a prayer that only seems to be over is waited on, how much silence says that it is, and the words a second
+of somebody who goes on teaching."""
+
+
+class FromSermon:
+    """From the sermon to what comes after it. A prayer whose end is clearly heard is the moment. Where a prayer only
+    seems to have ended, silence, an invitation or singing has to follow; teaching that goes on says it was none."""
+
+    def __init__(self, since: float):
+        self.since = since
+        self._words: list[tuple[float, str]] = []
+        self._seemed: float | None = None
+
+    def _said(self, words: int, since: float = -1e9) -> str:
+        return " ".join([word for at, word in self._words if at > since][-words:])
+
+    @property
+    def waiting(self) -> bool:
+        return self._seemed is not None
+
+    def hear(self, now: float, word: str) -> None:
+        self._words = [each for each in self._words if each[0] > now - 40] + [(now, word)]
+
+    def word(self, now: float, praying: bool) -> bool:
+        """After `hear`. `praying`: what was said lately has the words of a prayer."""
+        clear = now - self.since > CLEAR_FROM_S and praying and _CLEAR_END.search(self._said(10))
+        return bool(clear) or self.tick(now)
+
+    def seems_over(self, now: float) -> bool:
+        """A prayer may have ended here. True when that is sure."""
+        if _CLEAR_END.search(self._said(10)):
+            return True
+        if self._seemed is None:
+            self._seemed = now
+        return False
+
+    def tick(self, now: float) -> bool:
+        if self._seemed is None:
+            return False
+        waited = now - self._seemed
+        quiet = now - (self._words[-1][0] if self._words else 0)
+        if _INVITES.search(self._said(10, self._seemed)) or (quiet >= QUIET_S and waited >= QUIET_S):
+            return True
+        if waited < WAIT_S:
+            return False
+        said = sum(at > self._seemed for at, _ in self._words)
+        self._seemed = None
+        return said / waited < TEACHING

@@ -7,7 +7,7 @@ recognizer that mishears a lot in a full room: that is why some of the patterns 
 
 import re
 
-from .edge import ToSermon
+from .edge import FromSermon, ToSermon
 
 OFFERING, ANNOUNCEMENTS, SERMON, BACK = "offering", "announcements", "sermon", "after-sermon"
 COMMUNION, BLESSING, END = "communion", "blessing", "end"
@@ -87,7 +87,9 @@ class Parts:
         preaches than makes the announcements."""
         self._two_people = two_people
         self._edge: ToSermon | None = None
-        """Awake during the announcements only."""
+        """There during the announcements only."""
+        self._end: FromSermon | None = None
+        """There during the sermon only."""
         self.before, self.total = before, total
         self.communion, self.announcements = communion, announcements
         self.phase = "worship"
@@ -160,11 +162,16 @@ class Parts:
             self.say(now, ANNOUNCEMENTS)
             self._edge = ToSermon(now, self._two_people)
         else:
-            self.phase, self._edge = "sermon", None
+            self.phase, self._edge, self._end = "sermon", None, FromSermon(now)
             self.say(now, SERMON)
 
+    def _seems_over(self, now: float) -> None:
+        """The sermon may be over: at once if that is sure, otherwise when what follows says so."""
+        if self._end is None or self._end.seems_over(now):
+            self.take_back(now)
+
     def take_back(self, now: float) -> None:
-        self._prayer = None
+        self._prayer = self._end = None
         self.say(now, BACK)
         if self.communion:
             self.phase = "communion"
@@ -209,6 +216,18 @@ class Parts:
 
     def tick(self, now: float) -> None:
         """What silence says."""
+        self._tick(now)
+        if self.phase == "sermon" and self._end:
+            waiting = self._end.waiting
+            self._decided(now, waiting, self._end.tick(now))
+
+    def _decided(self, now: float, waiting: bool, over: bool) -> None:
+        if over:
+            self.take_back(now)
+        elif waiting and self._end and not self._end.waiting:
+            self._prayer = None  # it was none, or not the last
+
+    def _tick(self, now: float) -> None:
         if BLESSING in self.told and END not in self.told and not self._sure:
             self._doubt_blessing(now)
         if self.announcing and self._edge and self._edge.tick(now):
@@ -224,7 +243,7 @@ class Parts:
                     if not self.announcing:
                         self.hand_over(now)
                 elif self.phase == "sermon" and now - self.since > SHORTEST_SERMON:
-                    self.take_back(now)
+                    self._seems_over(now)
         over = self.phase == "closing" and BLESSING in self.told and not self.withdrawn
         if over and quiet >= 10 and last - self.since > 40 and self.rate(last, 20) >= 1.5:
             self.say(now, END)
@@ -247,6 +266,14 @@ class Parts:
 
     def word(self, now: float, word: str) -> None:
         word = spoken(word)
+        if self._end:
+            self._end.hear(now, word)
+        self._word(now, word)
+        if self.phase == "sermon" and self._end:
+            waiting = self._end.waiting
+            self._decided(now, waiting, self._end.word(now, self._praying(now - 25) >= 3))
+
+    def _word(self, now: float, word: str) -> None:
         self._times = [at for at in self._times if at > now - 200] + [now]
         self.words = [each for each in self.words if each[0] > now - 40] + [(now, word)]
         self._you = [at for at in self._you if at > now - 240] + [now] * (word.strip("'") in _YOU)
@@ -262,7 +289,7 @@ class Parts:
             return
         if self.phase == "sermon" and now - self.since > SHORTEST_SERMON and ended:
             if self._prayer is not None and sum(at > self._prayer - 1 for at in self._you) >= 5:
-                self.take_back(now)
+                self._seems_over(now)
                 return
             self._soft = now  # a prayer closed, but too few words of it were made out to be sure
         if self._hear_communion(now):
@@ -338,7 +365,7 @@ class Parts:
         if self.phase == "sermon" and BACK not in self.told:
             self._table = now
             if now - self._soft < 60:
-                self.take_back(now)
+                self._seems_over(now)
                 return True
         elif after_sermon:
             self.say(now, COMMUNION)

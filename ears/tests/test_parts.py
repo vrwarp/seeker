@@ -177,7 +177,7 @@ def test_the_sermon_ends_as_ever_when_somebody_else_said_that_it_began():
 
 def test_a_prayer_ends_the_sermon_but_not_an_early_one():
     day = sermon()
-    for minutes in (5, 15):  # five minutes in, then twenty
+    for minutes in (5, 5):  # five minutes in, then ten
         day.talk(60 * minutes)
         day.say(PRAYER)
         day.say(AMEN)
@@ -185,6 +185,36 @@ def test_a_prayer_ends_the_sermon_but_not_an_early_one():
     day.talk(600)
     day.say(PRAYER)
     day.say(AMEN)
+    assert day.found == [SERMON, BACK]
+
+
+def half_heard() -> Day:
+    """A prayer whose end was not clearly made out."""
+    day = sermon()
+    day.talk(1500)
+    day.say(PRAYER)
+    day.say("be with us lord and with your people for your name sake lord")
+    day.say("jesus name")
+    return day
+
+
+def test_teaching_that_goes_on_after_what_seemed_to_be_the_last_prayer_is_still_the_sermon():
+    day = half_heard()
+    day.talk(120)
+    assert day.found == [SERMON]
+    day.say(PRAYER)
+    day.say(AMEN)
+    assert day.found == [SERMON, BACK]
+
+
+def test_silence_or_an_invitation_confirms_that_the_prayer_was_the_last():
+    day = half_heard()
+    day.quiet(3)
+    assert day.found == [SERMON]
+    day.quiet(3)
+    assert day.found == [SERMON, BACK]
+    day = half_heard()
+    day.say("let us stand and sing")
     assert day.found == [SERMON, BACK]
 
 
