@@ -124,7 +124,9 @@ test, so it explains the failure and does not undo it.
 
 How it works, every four seconds:
 
-- **Words first.** Three words in a row that only one slide has, three different times within 12 seconds, mean that slide is
+- **A passage that is read aloud** is followed on this computer, word by word, much like a song
+  ([below](#passages-that-are-read-aloud)). While that goes on, nothing else decides what is on the screen.
+- **Then other words.** Three words in a row that only one slide has, three different times within 12 seconds, mean that slide is
   being read. It comes up without asking anybody.
 - **Then the model** gets the deck, the transcript so far and the question. If it names another slide than the one that is up, it
   is asked twice more at once, and only three answers alike count.
@@ -140,6 +142,35 @@ The eight sermons cost $0.69 together. No prompt was longer than 17,000 tokens; 
 same times on all eight sermons. The recording has only what the three answers came to, and not the answers about the closing title:
 those were taken to be yes where the experiment had shown it. Two example phrases in one of the closing questions were
 replaced with made-up ones, and that wording was not measured.
+
+### Passages that are read aloud
+
+Reading from a slide is more like singing than like talking: the words are known, and so is their order. So
+[`reading.ts`](../../../src/speaker/reading.ts) lays every word that is heard along the text of the slides that begin with a
+reference such as "John 3:16". It asks nobody and needs no internet.
+
+- A reading begins in the first eight words of a slide, or comes over from the slide before.
+- It goes only to the next slide or within the same passage.
+- A slide that stops in mid-sentence is left four words before its end. After a full stop it waits for the first three words of
+  the next slide, because the preacher may stop there to explain.
+- "Verse sixteen" shows the next slide at once if that is its first verse.
+- Five seconds after the last word that was read, or eight after a verse was named, the screen is the follower's again, which has
+  kept its own place all the while. The model is asked about that place and not about the slide that is read. It agrees too
+  easily with the slide it is told is up: in a first version, a verse that was only mentioned brought up a slide, and it stayed for
+  seven minutes.
+- A slide that a person went away from is not brought back by its words until something else has moved.
+
+Seven sermons of 2021 with a lot of reading in them, with live answers of the model, one run each. They had been used before, so
+this is no fair test:
+
+|                                                        | Without | With    |
+| ------------------------------------------------------ | ------: | ------: |
+| On the operator's slide                                |  81.6 % |  85.6 % |
+| Ahead of the operator                                  |  10.3 % |   8.4 % |
+| Another slide is up while a passage is read (526 s)    |    50 % |    18 % |
+
+Most of the gain in the first row is one sermon whose follower happened to go astray in the run without. Leave it out, and it is
+83.7 against 84.7 % on the operator's slide, and 7.8 against 8.9 % ahead. The last row does not depend on it (52 and 17 %).
 
 What is asked is in [`src/speaker/sermon-rules.ts`](../../../src/speaker/sermon-rules.ts), and the rules are in
 [`src/speaker/sermon-place.ts`](../../../src/speaker/sermon-place.ts).

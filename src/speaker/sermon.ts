@@ -108,8 +108,8 @@ class SermonRun implements SpeakerRun {
   #failures = 0;
   #notBefore = 0;
   #wish: { move: string; at: number } | null = null;
-  /** A slide is on its way. */
-  #moving = false;
+  /** The slide that is on its way. */
+  #moving: number | null = null;
 
   constructor(options: SermonSlidesOptions, context: SpeakerContext) {
     this.#options = options;
@@ -173,7 +173,12 @@ class SermonRun implements SpeakerRun {
     const at = this.#context.clock.now();
     this.#words.push(said);
     this.#kept.push({ at, text: said });
-    this.#ready?.place.hear(said, at);
+    const place = this.#ready?.place;
+    if (!place) return;
+    const mayRead =
+      this.#at !== null && this.#moving === null && this.#failures < 2 && !this.#context.yielding();
+    place.hear(said, at, mayRead);
+    if (mayRead) void this.#wishFor(place);
   }
 
   screen(index: number | null, byPerson: boolean): void {
@@ -184,10 +189,10 @@ class SermonRun implements SpeakerRun {
     this.#at = position;
     this.#since = this.#context.clock.now();
     this.#wish = null;
-    // What was asked for here is where the place is already.
-    if (!byPerson && position !== null && position === this.#ready?.place.now) return;
+    // What was asked for here is known already.
+    if (!byPerson && position !== null && position === this.#moving) return;
     this.#turn += 1;
-    if (position !== null) this.#ready?.place.is(position, this.#since);
+    if (position !== null) this.#ready?.place.is(position, this.#since, this.#left);
   }
 
   stop(): void {
@@ -207,7 +212,7 @@ class SermonRun implements SpeakerRun {
       const ready = this.#ready;
       if (!ready || this.#at === null || yielding()) continue;
       // While the model is silent the slide stays, also where the words alone would move it.
-      if (this.#failures < 2 && !this.#moving) {
+      if (this.#failures < 2 && this.#moving === null) {
         ready.place.read();
         await this.#wishFor(ready.place);
       }
@@ -308,7 +313,7 @@ class SermonRun implements SpeakerRun {
 
   async #decide(ready: Ready, slide: number | null, at: number, late: () => boolean): Promise<void> {
     const { place } = ready;
-    if (slide === this.#at) this.#left = null;
+    if (slide === place.now) this.#left = null;
     if (place.asksForClosing(at)) {
       const yes = await this.#closing(ready, at);
       if (late()) return;
@@ -358,20 +363,21 @@ class SermonRun implements SpeakerRun {
 
   /** Ask for the slide the place has come to. If it does not come up, the place is where the screen is. */
   async #wishFor(place: SermonPlace): Promise<void> {
+    if (this.#moving !== null) return; // looked at again with the next word or question
     const at = this.#at;
-    const to = place.now;
+    const to = place.screen(this.#context.clock.now());
     if (at === null || to === at) return;
     const now = this.#context.clock.now();
     const move = `${at}>${to}`;
+    const turn = this.#turn;
     const lately = this.#wish?.move === move && now - this.#wish.at < WISH_AGAIN_MS;
     if (to !== this.#left && !lately) {
       this.#wish = { move, at: now };
-      const turn = this.#turn;
-      this.#moving = true;
+      this.#moving = to;
       await this.#context.show(this.#shown[to - 1]!, () => this.#abort.signal.aborted || turn !== this.#turn);
-      this.#moving = false;
+      this.#moving = null;
     }
-    if (this.#at !== null && place.now !== this.#at) place.is(this.#at, this.#since);
+    if (turn === this.#turn && this.#at !== null && this.#at !== to) place.is(this.#at, this.#since);
   }
 
   #affords(usd: number): boolean {

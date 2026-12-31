@@ -11,7 +11,7 @@ import { FollowersByPart } from '../speaker/by-part.ts';
 import { SpeakerError } from '../speaker/claude.ts';
 import { Budget, SpeakerSlides } from '../speaker/follower.ts';
 import { SermonSlides, type SermonSlidesOptions } from '../speaker/sermon.ts';
-import { CLOSING } from '../speaker/sermon-rules.ts';
+import { CLOSING, type SlideKind } from '../speaker/sermon-rules.ts';
 import { FakeReader } from '../speaker/testing.ts';
 import { PictureWords } from '../speaker/words.ts';
 import { settle, TestAudio, TestGuide } from '../testing/fakes.ts';
@@ -47,18 +47,27 @@ interface Setup {
   announcements?: boolean;
   /** Every slide of the talk is only a picture. */
   wordless?: boolean;
+  /** What is on its slides, instead of `TALK`. */
+  talk?: string[];
   /** Reads the words off the pictures; null when it fails. */
   read?: ((picture: string) => string) | null;
 }
 
-async function begin({ armed = true, sermon = {}, announcements = false, wordless, read }: Setup = {}) {
+async function begin({
+  armed = true,
+  sermon = {},
+  announcements = false,
+  wordless,
+  read,
+  talk = TALK,
+}: Setup = {}) {
   const presenter = new MemoryPresenter([
     song('alpha'),
     { id: 'news', title: 'Announcements', slides: [{ text: 'Welcome' }, { text: 'Picnic' }] },
     {
       id: 'talk',
       title: 'Sermon',
-      slides: TALK.map((text, at) => ({
+      slides: talk.map((text, at) => ({
         text: wordless ? '' : text,
         enabled: at !== 2,
         notes: 'For the preacher only',
@@ -75,7 +84,7 @@ async function begin({ armed = true, sermon = {}, announcements = false, wordles
     reader: async () => reader,
     pictures: {
       of: async (deck: Deck) =>
-        deck.slides.map((s, at) => Buffer.from(deck.title === 'Sermon' ? TALK[at]! : s.text)),
+        deck.slides.map((s, at) => Buffer.from(deck.title === 'Sermon' ? talk[at]! : s.text)),
     },
     shrink: async (picture: Buffer) => picture,
   };
@@ -308,6 +317,64 @@ describe('a person at the desk', () => {
     await r.say(PATIENCE, 4);
     expect(r.shown()).toEqual([]);
     expect(r.answers().length).toBeGreaterThan(0);
+  });
+});
+
+describe('a passage that is read aloud', () => {
+  const talk = [
+    'Gardens in Winter',
+    'Orchard 3:4-9 / 4 The gardener carried seven baskets down the narrow lane, / and every neighbour brought a lantern because',
+    'Left out today',
+    'Orchard 3:6-9 / 6 the river had frozen early that winter. / Nobody complained about walking home.',
+    'Patience grows quietly beneath frozen ground',
+  ];
+  const kind: SlideKind[] = ['title', 'reading', 'reading', 'headline'];
+
+  it('is followed word by word, whatever the model says', async () => {
+    const r = await begin({ talk });
+    r.reader.kind = kind;
+    await r.preach();
+    r.reader.always = 1;
+    const read = async (text: string) => {
+      for (const word of text.split(' ')) {
+        r.guide.say({ type: 'transcript', source: 'room', text: word, final: true, streamId: 'words' });
+        await r.pass(1);
+      }
+    };
+    await read('the gardener carried seven');
+    expect(r.shown().at(-1)).toBe('talk 1');
+    await read('baskets down the narrow lane and every neighbour brought');
+    expect(r.shown().at(-1)).toBe('talk 3'); // over the one that is left out
+    await read('a lantern because the river had frozen early');
+    expect(r.shown().at(-1)).toBe('talk 3');
+    expect(r.reader.asked.length).toBeGreaterThan(2);
+  });
+
+  it('gives the screen back to the follower when only its verse was named', async () => {
+    const r = await begin({ talk });
+    r.reader.kind = kind;
+    await r.preach();
+    r.reader.always = 1;
+    await r.say('as we saw in verse four');
+    expect(r.shown().at(-1)).toBe('talk 1');
+    await r.say('people carried things in those days', 3);
+    expect(r.shown().at(-1)).toBe('talk 0');
+    expect(r.reader.asked.at(-1)!.question).toMatch(/^On the screen: slide 1,/);
+    expect(r.errors()).toEqual([]);
+  });
+
+  it('is left where a person went meanwhile', async () => {
+    const r = await begin({ talk });
+    r.reader.kind = kind;
+    await r.preach();
+    r.reader.always = 1;
+    await r.say('the gardener carried seven baskets');
+    expect(r.shown().at(-1)).toBe('talk 1');
+    const before = r.shown().length;
+    r.presenter.operatorGoTo(0);
+    await r.pass(1);
+    await r.say('down the narrow lane and every neighbour brought a lantern', 3);
+    expect(r.shown()).toHaveLength(before);
   });
 });
 
