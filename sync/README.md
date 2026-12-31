@@ -152,7 +152,8 @@ learning during the talk from the part already followed. On average of three cho
 It stops learning during the talk when it knows about five sermons: then that only did harm.
 
 **That is not proven on other sermons.** On the eleven below learning during the talk changed nothing: 128 of 142 with nothing
-learned before, with it and without it. The guide was not tried on them.
+learned before, with it and without it. The guide made it 129, and with what the 25 taught it stayed at 131. So the guide is
+hardly worth it for a speaker like this one.
 
 About once in a sermon a mark is reached and taken back within 5 s.
 
