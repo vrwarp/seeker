@@ -173,7 +173,10 @@ class SermonRun implements SpeakerRun {
     const at = this.#context.clock.now();
     this.#words.push(said);
     this.#kept.push({ at, text: said });
-    this.#ready?.place.hear(said, at);
+    const place = this.#ready?.place;
+    if (!place) return;
+    const mayMove = this.#at !== null && !this.#moving && this.#failures < 2 && !this.#context.yielding();
+    if (place.hear(said, at, mayMove)) void this.#wishFor(place);
   }
 
   screen(index: number | null, byPerson: boolean): void {
@@ -187,7 +190,7 @@ class SermonRun implements SpeakerRun {
     // What was asked for here is where the place is already.
     if (!byPerson && position !== null && position === this.#ready?.place.now) return;
     this.#turn += 1;
-    if (position !== null) this.#ready?.place.is(position, this.#since);
+    if (position !== null) this.#ready?.place.is(position, this.#since, this.#left);
   }
 
   stop(): void {
@@ -208,7 +211,7 @@ class SermonRun implements SpeakerRun {
       if (!ready || this.#at === null || yielding()) continue;
       // While the model is silent the slide stays, also where the words alone would move it.
       if (this.#failures < 2 && !this.#moving) {
-        ready.place.read();
+        ready.place.read(clock.now());
         await this.#wishFor(ready.place);
       }
       if (signal.aborted) return;
@@ -318,7 +321,7 @@ class SermonRun implements SpeakerRun {
       }
     }
     if (slide === null) return;
-    place.answered(slide, at);
+    place.answered(slide, at, this.#context.clock.now());
     await this.#wishFor(place);
   }
 

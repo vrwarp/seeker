@@ -31,7 +31,7 @@ function talk(at = 1, words = WORDS, kinds = KINDS) {
   const step = (said: string, answer?: number) => {
     now += 4000;
     if (said) place.hear(said, now - 1000);
-    place.read();
+    place.read(now);
     if (answer !== undefined) place.answered(answer, now);
     return place.now;
   };

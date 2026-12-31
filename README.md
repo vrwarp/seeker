@@ -267,6 +267,9 @@ brain:
     # pictures: slides/sermon # a folder with one picture for each slide, in order
 ```
 
+While a Bible passage is read aloud, Seeker follows it word by word on this computer, and turns the slide as the last words are
+read. It does that for slides that begin with a reference such as "John 3:16".
+
 It begins when the sermon's deck is up and ends when the sermon is over. The preacher's last slide then stays up until the next
 song. A person at the desk goes first, as with the announcements. Slides that are only a picture have their words read off them, as above. Every slide needs a picture. If one is missing, or Claude
 doesn't answer, the slide stays as it is, the console says why, and a person moves the slides.
