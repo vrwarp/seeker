@@ -79,8 +79,8 @@ FRESH = 4
 LEADS_NEAR = 20
 """What was just said may lead into the next slide, if its mark is among so many words ahead."""
 LEADS, EASIER, EASIER_FOR = 6.0, 10.0, 8
-"""When it speaks so much for that, the mark is so many times easier to pass, for so many words. That alone does not pass
-it: "the big idea" is often said well before the idea."""
+"""When it speaks so much for that, the mark is so many times easier to pass, for so many words. That alone does not
+pass it: "the big idea" is often said well before the idea."""
 TURNS, TURNS_SHARE = 8.0, 0.5
 """Verses are shown before any of their words are said, so what leads into them is enough."""
 READ_BACK = 30
