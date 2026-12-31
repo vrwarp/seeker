@@ -84,6 +84,7 @@ export function earsArguments(
     ...(library && config.remember !== false ? ['--library', library] : []),
     ...(config.wholeService ? ['--service'] : []),
     ...(config.wholeService && config.watcher === false ? ['--no-watcher'] : []),
+    ...(config.wholeService && config.secondEar ? ['--second-ear'] : []),
   ];
 }
 

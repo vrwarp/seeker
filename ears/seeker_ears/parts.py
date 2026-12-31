@@ -7,7 +7,7 @@ recognizer that mishears a lot in a full room: that is why some of the patterns 
 
 import re
 
-from .edge import FromSermon, ToAnnouncements, ToBlessing, ToSermon, opens_blessing
+from .edge import FROM_S, FromSermon, ToAnnouncements, ToBlessing, ToSermon, opens_blessing
 
 OFFERING, ANNOUNCEMENTS, SERMON, BACK = "offering", "announcements", "sermon", "after-sermon"
 COMMUNION, BLESSING, END = "communion", "blessing", "end"
@@ -100,6 +100,8 @@ class Parts:
         self._two_people = two_people
         self._edge: ToSermon | None = None
         """There during the announcements only."""
+        self._better: ToSermon | None = None
+        """The same for the words of the second ear, which come later."""
         self._end: FromSermon | None = None
         """There during the sermon only."""
         self.before, self.total = before, total
@@ -175,9 +177,10 @@ class Parts:
         if self.announcements and ANNOUNCEMENTS not in self.told:
             self.phase, self._greeting = "between", None
             self.say(now, ANNOUNCEMENTS)
-            self._edge = ToSermon(now, self._two_people)
+            self._edge, self._better = ToSermon(now, self._two_people), ToSermon(now, self._two_people)
         else:
             self.phase, self._greeting, self._edge, self._end = "sermon", None, None, FromSermon(now)
+            self._better = None
             self.say(now, SERMON)
 
     def songs_over(self, now: float) -> None:
@@ -304,6 +307,16 @@ class Parts:
     def _bless_again(self, now: float, since: float) -> None:
         self.withdrawn, self._low, self.blessed = False, 0, since
         self.news.append((now, BLESSING))
+
+    def wants_better(self, now: float) -> bool:
+        """Whether a second ear is of use now."""
+        return self.announcing and self._better is not None and now - self._better.since >= FROM_S
+
+    def better(self, now: float, words: list[tuple[float, str]]) -> None:
+        """What the second ear made out by `now`, and when each word was said. Whichever ear hears it first counts."""
+        for at, word in words:
+            if self._better and self._better.word(at, spoken(word)):
+                self.hand_over(now)
 
     def word(self, now: float, word: str) -> None:
         word = spoken(word)

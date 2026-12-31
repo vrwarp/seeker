@@ -49,6 +49,22 @@ songs which part of the service it is, [`leaving.py`](seeker_ears/leaving.py) he
 [`service.py`](seeker_ears/service.py) decides what is on the screen. On a
 MacBook Air (M4) both models and all the rest take about a third of a second for each second of sound.
 
+### The second ear
+
+The quick model garbles many words, and one sentence tells where the announcements end and the sermon begins. With
+`secondEar: true` under `brain`, a better model ([Qwen3-ASR 0.6B](https://huggingface.co/Qwen/Qwen3-ASR-0.6B-hf), Apache 2.0)
+listens as well, from a minute after the announcements have begun until the sermon does. Whichever hears it first counts. It is
+off unless you turn it on, and it has to be fetched once (1.6 GB):
+
+```bash
+ears/.venv/bin/seeker-ears --download --service --second-ear
+```
+
+It gets the sound in pieces of 5 to 10 seconds, cut where it is quietest ([`second_ear.py`](seeker_ears/second_ear.py)). It
+takes about 1.6 GB of memory all the time, and the graphics chip only in those minutes. On twelve recorded
+services with nothing cut out, and with something following the slides of the announcements, the sermon was noticed within 20
+seconds on nine with the quick model alone and on all twelve with both. These recordings were also used to tune it.
+
 ### The watcher
 
 With `wholeService: true`, a second look is taken at the slide that is up ([`watcher.py`](seeker_ears/watcher.py)). It is on

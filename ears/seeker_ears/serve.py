@@ -40,7 +40,8 @@ from .earlier import find as find_earlier
 from .follower import STEP_MS
 from .last_time import go_by_last_time
 from .learn import learn
-from .service import Service
+from .second_ear import SecondEar
+from .service import WORD_LAG_S, Service
 from .session import Session, Song
 from .slips import slips
 from .watcher import Watcher
@@ -92,14 +93,16 @@ class Server:
         settle: Callable[[Path], object] = settle_later,
         words: Words | None = None,
         watcher: bool = True,
+        second: SecondEar | None = None,
     ):
         """`library`: the folder with what was heard of songs on other days. `words`: what a whole service needs.
-        `watcher`: whether a whole service gets a second look at the slide that is up."""
+        `watcher`: whether a whole service gets a second look at the slide that is up. `second`:
+        listens as well while the sermon may begin."""
         self._hear, self._send, self._library, self._settle = hear, send, library, settle
         self._keeper: Keeper | None = None
         self._session: Session | None = None
         self._service: Service | None = None
-        self._words, self._watch = words, watcher
+        self._words, self._watch, self._second = words, watcher, second
         self._plans: dict[int, dict] = {}
         """What the songs of the service came as, by the song."""
         self._slips: list[dict] = []
@@ -272,6 +275,7 @@ class Server:
         words = self._words.take()
         for at, word in words:
             service.word(at, word)
+        self._listen_twice(service, end, fresh)
         step = service.hear(end, rows, fresh)
         now = service.following
         if (now[1] if now else None) is not self._kept:
@@ -306,6 +310,20 @@ class Server:
             }
         )
 
+    def _listen_twice(self, service: Service, end: float, sound: np.ndarray) -> None:
+        if self._second is None:
+            return
+        if not service.parts.wants_better(end / 1000):
+            self._second.rest()
+            return
+        try:
+            words = self._second.hear(end, sound)
+        except Exception as error:  # the quick one goes on without it
+            self._second = None
+            self._send({"type": "error", "message": f"the second ear is off: {type(error).__name__}: {error}"})
+            return
+        service.parts.better(end / 1000, [(at / 1000 + WORD_LAG_S, word) for at, word in words])
+
 
 def read(stream: BinaryIO, take: Callable[[bytes, bytes], None]) -> None:
     while len(head := stream.read(5)) == 5:
@@ -323,6 +341,7 @@ def serve(
     library: Path | None = None,
     words: Words | None = None,
     watcher: bool = True,
+    second: SecondEar | None = None,
 ) -> None:
     """Until the input ends, which is how Seeker says goodbye, even when it crashes."""
 
@@ -330,7 +349,7 @@ def serve(
         out.write(json.dumps(message) + "\n")
         out.flush()
 
-    server = Server(hear, send, library, words=words, watcher=watcher)
+    server = Server(hear, send, library, words=words, watcher=watcher, second=second)
     waiting: deque[tuple[bytes, bytes]] = deque()
     came = threading.Condition()
     over = False
@@ -387,6 +406,11 @@ def main() -> None:
         "--service", action="store_true", help="be ready for whole services: also load, or fetch, the word recognizer"
     )
     parser.add_argument("--no-watcher", action="store_true", help="whole services: no second look at the slide shown")
+    parser.add_argument(
+        "--second-ear",
+        action="store_true",
+        help="whole services: also load, or fetch, a better model for the sermon's start",
+    )
     args = parser.parse_args()
     if args.learn and not args.library:
         parser.error("--learn needs a --library to put them in")
@@ -414,6 +438,18 @@ def main() -> None:
             sys.exit(
                 f"the word recognizer is not on this computer ({error}): fetch it with seeker-ears --download --service"
             )
+    second = None
+    if args.second_ear and args.service:
+        from . import second_ear
+
+        try:
+            where = second_ear.download() if args.download else second_ear.find()
+            second = None if args.download else SecondEar(second_ear.Transcriber(where))
+        except Exception as error:
+            sys.exit(
+                f"the second ear is not on this computer ({error}): "
+                "fetch it with seeker-ears --download --service --second-ear"
+            )
     if args.download:
         print(folder, file=sys.stderr)
         return
@@ -429,7 +465,7 @@ def main() -> None:
         + "\n"
     )
     out.flush()
-    serve(listener.hear, sys.stdin.buffer, out, args.library, words, not args.no_watcher)
+    serve(listener.hear, sys.stdin.buffer, out, args.library, words, not args.no_watcher, second)
 
 
 if __name__ == "__main__":

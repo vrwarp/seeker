@@ -31,6 +31,10 @@ _PRAY = re.compile(r"\b(bow|pray|prayer|praying)\b")
 _TO_GOD = re.compile(
     r"\b(he[a-z]+ly|heav\w*|dear|gracious|almighty)\b.{0,12}\b(fath\w*|lord|god)\b|\b(lord|father|god) (we|i)\b"
 )
+_ASKS_FOR_THE_WORD = re.compile(
+    r"\b(would you|we ask|we pray|may you|help us|god|lord)\b.{0,60}\b(speak\w*|minister\w*|teach\w*|open\w*)\b.{0,60}"
+    r"\b(through|from|in|to|by) (the|your|thy) " + _WORD + r"\b"
+)
 _IN_THE_NAME = re.compile(r"\bname\b.{0,40}$|\bjesus'?( name)?\b.{0,30}$")
 _AMEN = re.compile(r"\b(a+men|aen|ahmen)\b")
 
@@ -167,6 +171,9 @@ class ToSermon:
             self._awake = now
         if _INTRODUCES.search(self._said(14)):
             self._awake, self._introduced = now, True
+        if self._prayer is None and _ASKS_FOR_THE_WORD.search(" ".join(each for _, each in self._words)):
+            # Only the prayer right before the sermon asks for that, and by then it has gone on for a while.
+            self._awake, self._introduced, self._prayer = now, False, now - 25
         if self._awake is None:
             return
         if self._prayer is None:
