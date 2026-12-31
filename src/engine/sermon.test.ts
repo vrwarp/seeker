@@ -401,14 +401,64 @@ describe('when something is missing', () => {
     await r.preach();
     r.reader.always = new SpeakerError('Anthropic answered 529');
     await r.say('good morning', 4);
-    await r.say('the gardener went out early and covered every rose');
+    await r.say('there was a gardener who loved a rose');
     expect(r.shown().at(-1)).toBe('talk 0');
     expect(r.errors()).toEqual([
-      expect.stringContaining('Anthropic answered 529. The slides stay as they are'),
+      expect.stringContaining('Anthropic answered 529. Until it does, a slide only comes up when'),
     ]);
     r.reader.always = 2;
     await r.say('covered every rose with straw', 12);
     expect(r.shown().at(-1)).toBe('talk 1');
+  });
+
+  it('goes on by one when most of the next slide was said, and stays there when Anthropic answers again', async () => {
+    const r = await begin();
+    await r.preach();
+    r.reader.always = 1;
+    await r.say('good morning');
+    r.reader.always = new SpeakerError('Anthropic answered 529');
+    await r.say('good morning', 3);
+    await r.say('so the gardener went out early');
+    await r.say('and he covered every single rose');
+    expect(r.shown().at(-1)).toBe('talk 1');
+    await r.say('it was a cold night', 6);
+    r.reader.always = 2;
+    await r.say('it was a cold night', 12);
+    expect(r.shown()).toEqual(['alpha 0', 'talk 0', 'talk 1']);
+    expect(r.reader.asked.at(-1)!.question).toMatch(/^On the screen: slide 2,/);
+    expect(r.errors()).toHaveLength(1);
+  });
+
+  it('does not go on by that while Anthropic answers', async () => {
+    const r = await begin();
+    r.reader.kind = ['title', 'headline', 'headline', 'headline', 'headline', 'title'];
+    await r.preach();
+    r.presenter.operatorGoTo(1);
+    await r.pass(6);
+    r.reader.always = 2;
+    await r.say('patience grows and it grows quietly there and beneath it the frozen and hard ground', 2);
+    expect(r.shown().at(-1)).toBe('talk 0');
+    r.reader.always = new SpeakerError('Anthropic answered 529');
+    await r.say('good morning', 6);
+    await r.say('patience grows and it grows quietly there and beneath it the frozen and hard ground', 2);
+    expect(r.shown().at(-1)).toBe('talk 3');
+  });
+
+  it('leaves the slide to a person who moves it while Anthropic does not answer', async () => {
+    const r = await begin();
+    await r.preach();
+    r.reader.always = new SpeakerError('Anthropic answered 529');
+    await r.say('good morning', 4);
+    await r.say('the gardener went out early and covered every rose');
+    expect(r.shown().at(-1)).toBe('talk 1');
+    r.presenter.operatorGoTo(0);
+    await r.pass(2);
+    await r.say('the gardener went out early and covered every rose', 4);
+    expect(r.presenter.screen).toMatchObject({ index: 0 });
+    r.presenter.operatorGoTo(3);
+    await r.pass(8);
+    await r.say('neighbours share their spades and their seeds');
+    expect(r.shown().at(-1)).toBe('talk 4');
   });
 
   it('asks again what the slides are there for, and goes on without after five times', async () => {

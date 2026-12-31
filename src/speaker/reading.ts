@@ -91,6 +91,11 @@ export class Reading {
     return at < this.#until;
   }
 
+  /** Whether this slide has a passage that would be recognized when it is read. */
+  knows(slide: number): boolean {
+    return this.#texts.has(slide);
+  }
+
   /** Begin afresh: somebody moved the slides, and what was said before is about another one. */
   forget(): void {
     this.#fit.fill(0);
