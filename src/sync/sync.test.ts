@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -8,6 +8,7 @@ import { seconds } from '../commands/sync.ts';
 import { parseConfig } from '../config/config.ts';
 import type { SeekerEvent } from '../core/types.ts';
 import { MemoryPresenter } from '../presenter/memory.ts';
+import { nameOf } from '../speaker/words.ts';
 import { TestAudio, until } from '../testing/fakes.ts';
 import { guideCommand, startSync, type Sync, type SyncOptions } from './app.ts';
 import type { GuideAnswer, GuideOrder } from './guide.ts';
@@ -167,5 +168,41 @@ describe('its command', () => {
         ...['--speaker', join(dir, 'speaker.yaml'), '--no-model'],
       ],
     });
+  });
+});
+
+describe('slides as a folder of pictures', () => {
+  it('needs leave to have them read, and says so before anything starts', async () => {
+    await expect(start({ pictures: dir })).rejects.toThrow('needs `sync.readPictures`');
+  });
+
+  it('says when there are none', async () => {
+    const reading = parseConfig(
+      { brain: { kind: 'scripted' }, sync: { port: 0, readPictures: {} }, data: dir },
+      dir,
+      {},
+    );
+    await expect(start({ config: reading, pictures: dir })).rejects.toThrow('no pictures in');
+  });
+
+  it('uses what was read off them before, without asking again', async () => {
+    const reading = parseConfig(
+      { brain: { kind: 'scripted' }, sync: { port: 0, readPictures: { keyEnv: 'NO_SUCH_KEY' } }, data: dir },
+      dir,
+      {},
+    );
+    const folder = join(dir, 'pictures');
+    await mkdir(folder);
+    await mkdir(join(dir, 'slide-words'));
+    for (const [name, words] of [
+      ['Slide10.png', 'the last'],
+      ['Slide2.png', 'the first'],
+    ] as const) {
+      const picture = Buffer.from(name);
+      await writeFile(join(folder, name), picture);
+      await writeFile(join(dir, 'slide-words', `${nameOf(picture)}.json`), JSON.stringify({ words }));
+    }
+    await start({ config: reading, pictures: folder });
+    expect((await ask('/api/script')).body['slides']).toEqual(['the first', 'the last']);
   });
 });

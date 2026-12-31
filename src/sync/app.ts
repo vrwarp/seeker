@@ -11,7 +11,7 @@ import type { SeekerConfig } from '../config/config.ts';
 import { ConsoleServer } from '../console/server.ts';
 import type { AudioSource, Deck, Presenter, SeekerEventListener } from '../core/types.ts';
 import { Engine } from '../engine/engine.ts';
-import { PresenterPictures } from '../speaker/pictures.ts';
+import { FolderPictures, PresenterPictures } from '../speaker/pictures.ts';
 import { Budget } from '../speaker/follower.ts';
 import { wordsOf } from '../speaker/slides.ts';
 import { type GuideAnswer, type GuideOrder, ScriptGuide, type ScriptSource } from './guide.ts';
@@ -29,6 +29,8 @@ export interface SyncOptions {
   script?: ScriptSource;
   /** The words on the sermon's slides, where there is no presenter to give them. */
   slides?: string[];
+  /** Or a folder with a picture of each. */
+  pictures?: string;
   /** Words that were made out before, for a rehearsal without a model. */
   said?: [number, string][];
   sessionDir: string;
@@ -77,7 +79,9 @@ export async function startSync(options: SyncOptions): Promise<Sync> {
   let server: ConsoleServer | null = null;
   try {
     const script = options.script ? await guide.open(options.script) : null;
-    if (options.slides) guide.slides(options.slides);
+    const purse = new Budget(config.sync.readPictures?.maxUsd ?? 0);
+    const given = options.pictures ? await wordsIn(options.pictures, purse, config) : options.slides;
+    if (given) guide.slides(given);
     let reportGap = (_missingMs: number): void => undefined;
     const recordTo = config.journal.recordAudio ? join(sessionDir, 'audio.pcm') : null;
     engine = new Engine({
@@ -111,6 +115,11 @@ export async function startSync(options: SyncOptions): Promise<Sync> {
     const following = engine;
     reportGap = (missingMs) => following.log.emit({ type: 'audio.gap', missingMs });
     if (options.listener) engine.on(options.listener);
+    if (options.pictures)
+      engine.log.emit({
+        type: 'note',
+        text: `The words of ${given?.length} slides were read off their pictures, for $${purse.spentUsd.toFixed(3)}`,
+      });
     const slides = new SlideWatch(presenter, guide, config, (text) =>
       following.log.emit({ type: 'note', text }),
     );
@@ -125,7 +134,7 @@ export async function startSync(options: SyncOptions): Promise<Sync> {
           run: async () => ({
             script: guide.script,
             state: guide.state,
-            slides: slides.words ?? options.slides ?? [],
+            slides: slides.words ?? given ?? [],
           }),
         },
         'GET /api/screen': { run: async () => ({ slide: slides.screen }) },
@@ -167,6 +176,16 @@ export async function startSync(options: SyncOptions): Promise<Sync> {
 }
 
 const emptyPlan = () => ({ id: 'script-guide', title: 'Script guide', items: [] });
+
+/** The words on the pictures in a folder, one for each slide. */
+async function wordsIn(folder: string, purse: Budget, config: SeekerConfig): Promise<string[]> {
+  const reading = config.sync.readPictures;
+  if (!reading)
+    throw new Error('Reading the words off pictures needs `sync.readPictures` in the configuration.');
+  const pictures = await new FolderPictures(folder).all();
+  if (pictures.length === 0) throw new Error(`There are no pictures in ${folder}.`);
+  return pictureWords(claude(reading), config.data).of(pictures, purse);
+}
 
 /** Looks after the slides: their words for the guide, and which of them is up for the page. */
 class SlideWatch {

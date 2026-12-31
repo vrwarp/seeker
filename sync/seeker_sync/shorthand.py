@@ -9,8 +9,8 @@ by how surprising it is.
 
 import difflib
 import re
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 
 from wordfreq import get_frequency_dict
@@ -53,6 +53,24 @@ def number(digits: str) -> list[str]:
     if len(digits) == 3:
         return [ONES[n // 100], "hundred"] + (number(str(n % 100)) if n % 100 else [])
     return []
+
+
+def pieces(heard: str) -> list[str]:
+    """The words that were heard one by one, and each as it is said, for one recognizer writes "verse fifteen" and
+    another "verse 15"."""
+    found = []
+    for word in heard.replace("-", " ").replace("–", " ").split():
+        shape = re.fullmatch(r"(\W*)(\d{1,4})(?:[:.](\d{1,3}))?(\W*)", word)
+        said = []
+        if shape:
+            years = len(shape[2]) == 4 and shape[2][2:] != "00"
+            said = [*number(shape[2][:2]), *number(shape[2][2:])] if years else number(shape[2])
+            said += number(shape[3]) if said and shape[3] else []
+        if said:
+            found += [*said[:-1], said[-1] + shape[4]]
+        elif plain(word):
+            found.append(word)
+    return found
 
 
 def atoms(shown: str) -> list[str]:
@@ -116,6 +134,10 @@ class Learned:
     """For a piece of a script, the words it was found to stand for and how well each fits."""
     said: Mapping[str, int] = field(default_factory=dict)
     """How many times each word was said."""
+    leads: Mapping[str, float] = field(default_factory=dict)
+    """What is said when a new slide comes, see `leads.py`,"""
+    verses: Mapping[str, float] = field(default_factory=dict)
+    """and what when it is one with verses."""
 
     def often(self) -> Mapping[str, float]:
         """How often each word is said: as people say it, and with every sermon more as this speaker does."""
@@ -123,12 +145,21 @@ class Learned:
         if not self.said:
             return everybody
         words = sum(self.said.values())
-        both = dict.fromkeys([*everybody, *(word for word, times in self.said.items() if times >= 3)])
+        both = dict.fromkeys([*everybody, *(word for word, times in self.said.items() if word and times >= 3)])
         return {word: (self.said.get(word, 0) + PEOPLE * everybody.get(word, RARE)) / (words + PEOPLE) for word in both}
 
 
 PEOPLE = 20_000
 """So many words of a speaker count as much as how everybody talks."""
+
+
+def together(learned: Learned | None, said: Iterable[tuple[str, tuple[str, ...]]]) -> Learned | None:
+    """What was learned, and what somebody wrote down, which counts for sure."""
+    means = {piece: dict.fromkeys(map(plain, words), 1.0) for name, words in said for piece in atoms(name)}
+    if not means:
+        return learned
+    known = learned or Learned({}, {})
+    return replace(known, means={**known.means, **means})
 
 
 class Lexicon:

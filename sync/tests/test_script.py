@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from seeker_sync.script import from_text, read
-from seeker_sync.shorthand import Lexicon, atoms
+from seeker_sync.shorthand import Lexicon, atoms, pieces
 
 EXAMPLE = Path(__file__).parent.parent / "examples" / "lost-sheep.txt"
 
@@ -57,3 +57,10 @@ def test_a_written_out_word_is_not_shorthand():
 def test_a_rare_word_tells_more_than_a_common_one():
     lexicon = Lexicon(["the", "shephrd"])
     assert lexicon.hear("shepherd")[0][1] > 100 * lexicon.hear("the")[0][1]
+
+
+def test_a_number_is_the_same_in_digits_and_in_words():
+    assert pieces("Verse 15.") == ["Verse", "fifteen."]
+    assert pieces("9:23-25") == ["nine", "twenty", "three", "twenty", "five"]
+    assert pieces("In 1994, a 6.7") == ["In", "nineteen", "ninety", "four,", "a", "six", "seven"]
+    assert pieces("well-known - 17th 0123456") == ["well", "known", "17th", "0123456"]

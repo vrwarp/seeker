@@ -16,14 +16,16 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .announced import Announced
+from .leads import Lately
 from .reading import Reading
 from .script import Script
-from .shorthand import Learned, Lexicon, plain
+from .shorthand import Learned, Lexicon, pieces, plain, together
 
 
 @dataclass(frozen=True)
 class Habits:
-    """How a speaker treats a script. Chosen on eight sermons, see the README."""
+    """How a speaker treats a script. Chosen on past sermons, see the README."""
 
     beside: float = 0.75
     """How many of the spoken words are not in the script."""
@@ -64,6 +66,27 @@ class Place:
 
 
 READ_SHARE = 0.5
+ANNOUNCED_SHARE = 0.6
+"""How much it counts that verses are announced."""
+FRONT = 40
+"""A first mark among so many words is where the speaker begins: the title and the main idea above it are not said."""
+OPENING, OPENING_SHARE = 5, 0.6
+"""It is shown after so many words."""
+MID_SENTENCE = 0.4
+"""A new point seldom begins there: how likely a mark is passed then, beside how likely it is otherwise."""
+FRESH = 4
+"""So many words after a sentence began it is not yet its middle."""
+LEADS_NEAR = 20
+"""What was just said may lead into the next slide, if its mark is among so many words ahead."""
+LEADS, EASIER, EASIER_FOR = 6.0, 10.0, 8
+"""When it speaks so much for that, the mark is so many times easier to pass, for so many words. That alone does not
+pass it: "the big idea" is often said well before the idea."""
+TURNS, TURNS_SHARE = 8.0, 0.5
+"""Verses are shown before any of their words are said, so what leads into them is enough."""
+FREELY = 0.4
+"""When somebody talks freely, a word that fits the script does so by chance: it moves the place so much less."""
+FLOW, FOLLOWS = 10, 0.2
+"""The script is followed when so much of what was believed after each of so many last words was told by them."""
 READ_BACK = 30
 NEAR = 12
 FAR = 60
@@ -72,6 +95,9 @@ CUT = 150
 TELLING = 20.0
 """A word tells the place when it is so many times likelier there than anywhere."""
 WORTH_SHOWING = 0.2
+FAR_SURE = 0.5
+"""It moves far only when it is so sure of the new place. In a prayer, say, no place is likely, and the likeliest means
+nothing."""
 
 
 class Follower:
@@ -86,7 +112,7 @@ class Follower:
         self._words = [i for i, _ in script.atoms()]
         names = [atom for _, atom in script.atoms()]
         distinct = sorted(set(names))
-        self._lexicon = Lexicon(distinct, learned)
+        self._lexicon = Lexicon(distinct, together(learned, script.conventions.said))
         index = {atom: k for k, atom in enumerate(distinct)}
         kind = np.array([index[atom] for atom in names])
         self._where = [np.flatnonzero(kind == k) + 1 for k in range(len(distinct))]
@@ -99,6 +125,14 @@ class Follower:
         self._before: list[int] = []
         self._marks = script.marks
         self._reading: Reading | None = None
+        self._announced = Announced(script.marks)
+        self._lately = Lately()
+        self._leads, self._turns = (learned.leads, learned.verses) if learned else ({}, {})
+        firsts = [mark.first for mark in script.marks]
+        self._passed = np.concatenate([[0], np.searchsorted(firsts, self._words, side="right")])
+        """For each place, how many marks are before it."""
+        self._easier = 0, 0
+        """Which mark, counted from 1, and until how many words were heard."""
         self._start(0)
 
     def slides(self, of_marks: Sequence[Sequence[str]]) -> None:
@@ -120,13 +154,17 @@ class Follower:
         self._guess, self._guess_sure = at, 0.0
         self._telling: deque[float] = deque(maxlen=self.habits.window)
         self._since = 0
+        self._elsewhere: deque[float] = deque(maxlen=FLOW)
+        """What the last words told where the speaker may have jumped to, as `_telling` does where the place is."""
 
     def copy(self) -> "Follower":
         """One that goes on from here by itself."""
         other = copy(self)
         other._counts, other._from = dict(self._counts), list(self._from)
-        other._reading = deepcopy(self._reading)
+        other._reading, other._announced = deepcopy(self._reading), deepcopy(self._announced)
+        other._lately = deepcopy(self._lately)
         other._telling = deque(self._telling, self._telling.maxlen)
+        other._elsewhere = deque(self._elsewhere, self._elsewhere.maxlen)
         return other
 
     def put(self, word: int) -> None:
@@ -151,10 +189,36 @@ class Follower:
         self._settle()
 
     def hear(self, spoken: str) -> None:
-        for piece in spoken.replace("-", " ").split():
+        for piece in pieces(spoken):
             word = plain(piece)
-            if word and not self._read(word):
+            self._lately.hear(piece)
+            announced = self._announced.hear(word, self.word) if ANNOUNCED_SHARE else None
+            if not self._read(word):
                 self._hear(word)
+            self._led()
+            if announced:
+                self.expect(announced.last, announced.last, ANNOUNCED_SHARE)
+            elif self._heard == OPENING and self._marks and self.word < self._marks[0].first <= FRONT:
+                self.expect(self._marks[0].first, self._marks[0].first, OPENING_SHARE)
+
+    def _led(self) -> None:
+        """What was just said may lead into the next slide."""
+        ahead = next((mark for mark in self._marks if mark.first > self.word), None)
+        if ahead and ahead.first - self.word <= LEADS_NEAR:
+            leads = self._turns if ahead.reading else self._leads
+            speaks = sum(leads.get(sign, 0.0) for sign in self._lately.signs())
+            if ahead.reading and speaks > TURNS:
+                self.expect(ahead.first, ahead.first, TURNS_SHARE)
+            elif not ahead.reading and speaks > LEADS:
+                self._easier = self._marks.index(ahead) + 1, self._heard + EASIER_FOR
+
+    def _passing(self, at: np.ndarray, origins: np.ndarray) -> np.ndarray:
+        """How likely it is, beside otherwise, that a mark was passed on the way to each place `at`."""
+        likely = 1.0 if self._lately.since <= FRESH else MID_SENTENCE
+        now, before = self._passed[at][:, None], self._passed[origins]
+        likely = np.where(now > before, likely, 1.0)
+        mark, until = self._easier
+        return np.where((before < mark) & (now == mark), EASIER * likely, likely) if self._heard <= until else likely
 
     def _read(self, word: str) -> bool:
         """Whether it was read from the screen, where words of the script say nothing about the place."""
@@ -181,7 +245,7 @@ class Follower:
         often = max(1.0, here / max(usual, 2e-4)) ** 0.5
         belief = h.beside * self._belief
         best = self._best + np.log(h.beside)
-        told = 0.0
+        told = there = 0.0
         fits = self._lexicon.hear(word)
         if fits:
             at = np.concatenate([self._where[k] for k, _ in fits])
@@ -190,7 +254,11 @@ class Follower:
             origins = at[:, None] - 1 - np.arange(h.reach)[None, :]
             real = origins >= 0
             origins = np.maximum(origins, 0)
-            come = np.where(real, self._belief[origins], 0.0) @ self._ahead
+            passing = self._passing(at, origins)
+            steps = np.where(real, self._belief[origins], 0.0) * passing
+            here, away = _follows(self._telling), _follows(self._elsewhere)
+            come = (steps * np.where(np.abs(origins - self._shown) <= FAR, here, away)) @ self._ahead
+            held = how * (steps @ self._ahead - come)
             returns = at[:, None] + np.arange(BACK)[None, :]
             inside = returns < self._size
             returns = np.minimum(returns, self._size - 1)
@@ -200,8 +268,11 @@ class Follower:
             gained = how * (come + leaps)
             belief[at] += gained
             strong = np.concatenate([np.full(len(self._where[k]), odds >= TELLING) for k, odds in fits])
-            told = float((gained * strong * (np.abs(onward) <= FAR)).sum() / belief.sum())
-            paths = np.where(real, self._best[origins], -np.inf) + np.log(self._ahead)
+            fitted = (gained + held) * strong
+            told = float((fitted * (np.abs(onward) <= FAR)).sum() / (belief.sum() + held.sum()))
+            around = np.arange(max(0, self._guess - BACK), min(self._size, self._guess + BACK + 1))
+            there = float(fitted[np.isin(at, around)].sum() / (belief[around].sum() + 1e-30))
+            paths = np.where(real, self._best[origins], -np.inf) + np.log(self._ahead * passing)
             step = paths.argmax(1)
             rows = np.arange(len(at))
             score, origin = paths[rows, step], origins[rows, step]
@@ -220,6 +291,7 @@ class Follower:
         self._belief = belief / belief.sum()
         self._best = best - best.max()
         self._telling.append(told)
+        self._elsewhere.append(there)
         self._since = 0 if told > 0.5 else self._since + 1
         self._settle()
 
@@ -233,9 +305,14 @@ class Follower:
         # Two places that are about as likely would else take turns, and the highlight would flicker.
         step = at - self._shown
         patience = self.habits.wait if abs(step) > FAR else self.habits.steady if step < 0 else 0
-        self._waited = self._waited + 1 if patience else 0
-        if self._waited == 0 or self._waited > patience:
+        if -FAR <= step < 0 and self._passed[at] < self._passed[self._shown]:
+            patience = 0  # a slide that came too early is worse than a step back
+        if abs(step) > FAR and around[middle] < FAR_SURE:
+            self._waited = 0  # it can only be guessed
+        elif patience == 0 or self._waited >= patience:
             self._shown, self._waited = at, 0
+        else:
+            self._waited += 1
         self._sure = float(total[high[self._shown]] - total[low[self._shown]])
         apart = np.abs(np.arange(self._size) - self._shown) > FAR
         self._guess = int(np.where(apart, around, 0.0).argmax())
@@ -282,6 +359,12 @@ class Follower:
     def place(self) -> Place:
         said = sorted(set(self._before) | {self._words[piece] for piece, _ in self.way()})
         return Place(self.word, said, self._sure, self.guess, self._guess_sure, self.off)
+
+
+def _follows(told: deque[float]) -> float:
+    """How much a word counts that fits: 1 while the script is followed, `FREELY` when nothing was told lately."""
+    last = list(told)[-FLOW:]
+    return FREELY + (1 - FREELY) * min(1.0, sum(last) / FLOW / FOLLOWS) if len(last) == FLOW else 1.0
 
 
 def _sorted(places: np.ndarray) -> bool:

@@ -77,6 +77,8 @@ readings: # a slide mark that is nothing but this is read from the screen, and i
   - "[number]"
   - "[number-number]"
   - "[reference]"
+said: # what is said for a word of the script that has other letters
+  Main: big idea
 ```
 
 `number` is a verse and `reference` a place in the Bible. After a mark such as `[Luke 15] The lost`, a green `[4-7]` is Luke
@@ -90,7 +92,8 @@ Scripts are PDF or text. In a text file a slide mark is `[[words]]` and a time `
 There is no list of abbreviations. A written word fits a spoken one that has its letters in order, and a digit in it is read
 aloud, as in "b4". The rest, such as a single letter for a name, is learned: where a piece of the script was not made out but
 its neighbours were, the word that is said there again and again is what it means. Each sermon that is followed teaches a
-little more, unless somebody had to correct the place. What is learned is kept in `shorthand/` in Seeker's data folder.
+little more, unless somebody had to correct the place. In the same way it learns what the speaker says when a new slide comes.
+What is learned is kept in `shorthand/` in Seeker's data folder.
 
 Past sermons in `data/` give a head start:
 
@@ -105,7 +108,8 @@ Verses are read word for word from the screen, so they say where the speaker is 
 
 Slides that are only a picture have no words. With `sync.readPictures` in the configuration, Claude Haiku reads them once
 before the sermon. **That sends the pictures of those slides to Anthropic**, and nothing else: no script, no sound, no words
-that were said. It is off unless it is asked for.
+that were said. It is off unless it is asked for. Without a presenter, `--slides FOLDER` takes the pictures from a folder,
+in the order of their names.
 
 Haiku is not asked where the speaker is. That would mean sending it the script, and it would not help: in tests with a
 stand-in that always gave the right answer, the place was right 97.1 % of the time with it and without it.
@@ -113,32 +117,54 @@ stand-in that always gave the right answer, the place was right 97.1 % of the ti
 ## How well it works
 
 Past sermons of one speaker, who writes everything in shorthand and keeps close to it, were played through it as words that
-had been made out before. These are the eight that the settings were chosen on.
+had been made out before. These are the 25 that the settings were chosen on, eight of 2024 and 2025 and 17 of 2021, each
+followed with what the others taught.
 
-|                                                  | Right stretch, between two marks | Ahead / behind | Marks from 5 s before to 10 s after |
-| ------------------------------------------------ | -------------------------------: | -------------: | ----------------------------------: |
-| A hand-made list of 100 abbreviations, no slides |                           96.3 % |    1.2 / 2.4 % |                           82 of 104 |
-| Letters alone, nothing learned                   |                           95.7 % |    1.3 / 3.0 % |                           76 of 104 |
-| Learned from the other sermons                   |                           96.3 % |    1.3 / 2.4 % |                           83 of 104 |
-| **And with the slides**                          |                       **97.1 %** |    0.6 / 2.3 % |                           88 of 104 |
+A mark is reached in time from 1 s before it is said to 5 s after. The words themselves come 2 s after they are said.
 
-The other eleven are only for testing. Before the learning, the conventions and the slides were added they came to 97.3 %, 0.5 / 2.2 % and
-125 of 142; they have not been scored again since.
+|                                | Right stretch, between two marks |  Marks in time | Too early / late |
+| ------------------------------ | -------------------------------: | -------------: | ---------------: |
+| Nothing learned, no slides     |                           96.5 % |     195 of 276 |          30 / 51 |
+| With what other sermons taught |                           96.9 % |     219 of 276 |          32 / 25 |
+| **And with the slides**        |                       **97.6 %** | **238 of 276** |          12 / 26 |
 
-Real sermons seldom have big cuts and asides, so those were made from the eight: a part was taken out, or a minute and a half of
+Of the late ones half are late by less than a second. About once in a sermon a mark is reached and taken back within 5 s.
+
+The countdown at the top warns before the mark is reached: at 25 words or less it was up at least 2 s before the slide for 93 % of
+the marks, most often about 20 s before.
+
+**Eleven other sermons are only for testing.** They were scored once, when all of this was settled: 98.0 % in the right stretch
+and **128 of 142 marks in time**, 7 too early and 7 too late. The version before the changes below had 120 of 142, 17 too early
+and 5 too late. In made-up asides they held the place 99 % of the time, before 85 %.
+
+What brought it from 205 to 238 of 276:
+
+- It goes far only when it is at least half sure of the new place. In a prayer no place is likely, and the likeliest was shown.
+- A mark is harder to pass in the middle of a sentence.
+- What the speaker says when a new slide comes ("so the big idea is") is learned like the shorthand. It makes the next mark
+  easier to pass; verses come up by it.
+- Everyday words are learned as shorthand only with strong proof. Before that, it got worse with each sermon it learned from.
+- While the speaker talks freely, a single word that fits counts for less.
+
+These did not help: a trained model that got all of the same signs, waiting for more words before a mark is passed, two speech
+recognizers at once, the words on slides that are not verses, the speaker's pace, pauses and voice, the planned times in the
+script, and learning from each sermon twice. Words that come sooner would hardly help either; words that come 3 s late hurt.
+
+Real sermons seldom have big cuts and asides, so those were made from the 25: a part was taken out, or a minute and a half of
 another sermon was put in.
 
 |                                          | Middle | 8 of 10 within | Worst |
 | ---------------------------------------- | -----: | -------------: | ----: |
-| After a cut, the new place shows faintly |    7 s |           11 s |  21 s |
-| It is taken for the place                |   11 s |           16 s |  65 s |
-| Back on script, the place is right       |    1 s |            4 s |  11 s |
+| After a cut, the new place shows faintly |    7 s |           12 s |  24 s |
+| It is taken for the place                |   11 s |           17 s |  66 s |
+| Back on script, the place is right       |    0 s |            1 s |  14 s |
 
-Off script is told after about 53 words. During the asides the place was held 90 % of the time, and "off script" was up 1.6 % of the time
-in the unchanged sermons.
+During the asides the place was held 97 % of the time. Off script is told after about 49 words, though now and then not at all, and it was up
+2.4 % of the time in the unchanged sermons.
 
-- Words come about 1.4 s after they are said.
-- The slides were matched to the right mark for all 104 marks.
+With a tenth of the words lost or wrong, 225 of 276 marks are still in time; with a quarter lost and more wrong, 193.
+
+- Live, words come about 1.4 s after they are said.
 
 **Not tried yet:** a real service with a real microphone, and any other speaker. Somebody who strays more from the script will
 be followed less well.
@@ -169,7 +195,9 @@ and leaves out the Sundays in `data/closed.txt`, which are kept unread for Seeke
 | [`words.py`](../ears/seeker_ears/words.py) in `ears/`                        | Sound to words, shared with Seeker: [Parakeet TDT-CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) by NVIDIA and Suno.ai (CC BY 4.0) |
 | [`follower.py`](seeker_sync/follower.py)                                     | A belief over every place in the script, renewed with each word                                                                                    |
 | [`learn.py`](seeker_sync/learn.py)                                           | What a speaker's own shorthand stands for                                                                                                          |
+| [`leads.py`](seeker_sync/leads.py)                                           | What the speaker says when a new slide comes                                                                                                       |
 | [`conventions.py`](seeker_sync/conventions.py)                               | How a speaker marks a script                                                                                                                       |
+| [`announced.py`](seeker_sync/announced.py)                                   | Hears when verses are announced                                                                                                                    |
 | [`slides.py`](seeker_sync/slides.py), [`reading.py`](seeker_sync/reading.py) | Which slides belong to which mark, and when they are read aloud                                                                                    |
 | [`serve.py`](seeker_sync/serve.py)                                           | The process that Seeker's engine talks to, in the format of its listener                                                                           |
 | [`src/sync/`](../src/sync)                                                   | The engine's side: the command, the slides, only to look at, and the page                                                                          |
