@@ -125,41 +125,46 @@ Past sermons of one speaker, who writes everything in shorthand and keeps close 
 had been made out before. These are the 25 that the settings were chosen on, eight of 2024 and 2025 and 17 of 2021, each
 followed with what the others taught.
 
-A mark is reached in time from 1 s before it is said to 5 s after. The words themselves come 2 s after they are said.
+A mark is reached in time from 1 s before it is said to 5 s after. The words themselves come 1.4 s after they are said, as they
+do live.
 
 |                                | Right stretch, between two marks |  Marks in time | Too early / late |
 | ------------------------------ | -------------------------------: | -------------: | ---------------: |
-| Nothing learned, no slides     |                           96.5 % |     195 of 276 |          30 / 51 |
-| With what other sermons taught |                           96.9 % |     219 of 276 |          32 / 25 |
-| **And with the slides**        |                       **97.6 %** | **238 of 276** |          12 / 26 |
+| Nothing learned, no slides     |                           97.0 % |     212 of 276 |          29 / 35 |
+| With what other sermons taught |                           97.2 % |     225 of 276 |          31 / 20 |
+| **And with the slides**        |                       **97.9 %** | **243 of 276** |          12 / 21 |
+| And a guide to the shorthand   |                           97.9 % |     245 of 276 |          12 / 19 |
+
+With words that come after 2 s it is 237 of 276, 10 too early and 29 too late.
 
 What was learned from other sermons matters most. While that is little, two things may help: a guide to the shorthand, and
 learning during the talk from the part already followed. On average of three choices of the sermons it learned from:
 
 | Learned from | With neither | Learning during the talk | And a guide |
 | ------------ | -----------: | -----------------------: | ----------: |
-| no sermon    |          213 |                      218 |         222 |
-| 1 sermon     |          226 |                      225 |         227 |
-| 2 sermons    |          230 |                      231 |         233 |
-| 3 sermons    |          231 |                      233 |         234 |
-| 5 sermons    |          236 |                      236 |         236 |
-| 24 sermons   |          238 |                      239 |         239 |
+| no sermon    |          222 |                      230 |         234 |
+| 1 sermon     |          232 |                      234 |         237 |
+| 2 sermons    |          238 |                      240 |         242 |
+| 3 sermons    |          234 |                      236 |         238 |
+| 5 sermons    |          242 |                        – |         241 |
+| 24 sermons   |          243 |                        – |         245 |
 
-**That is not proven on other sermons.** On the eleven below, learning during the talk changed nothing: 124 of 142 with nothing
-learned before, with it and without it, and 128 or 129 with what the 25 taught. With a tenth of the words lost or wrong it
-brought a new speaker from 196 to 201 of 276. The guide was not tried on the eleven.
+It stops learning during the talk when it knows about five sermons: then that only did harm.
 
-Of the late ones half are late by less than a second. About once in a sermon a mark is reached and taken back within 5 s.
+**That is not proven on other sermons.** On the eleven below learning during the talk changed nothing: 128 of 142 with nothing
+learned before, with it and without it. The guide was not tried on them.
+
+About once in a sermon a mark is reached and taken back within 5 s.
 
 The countdown at the top warns before the mark is reached: at 25 words or less it was up at least 2 s before the slide for 93 % of
 the marks, most often about 20 s before.
 
-**Eleven other sermons are only for testing.** They were scored once when all of this was settled, before the two
-things above were added: 98.0 % in the right stretch
-and **128 of 142 marks in time**, 7 too early and 7 too late. The version before the changes below had 120 of 142, 17 too early
-and 5 too late. In made-up asides they held the place 99 % of the time, before 85 %.
+**Eleven other sermons are only for testing**: 98.5 % in the right stretch and **131 of 142 marks in time**, 5 too early
+and 6 too late. They were scored whenever something was settled, not to choose between settings: 120 with the first
+version, 128 after the next changes and 131 after the last one below, which was found by looking at the 25 only. In
+made-up asides they held the place 99 % of the time, before 85 %.
 
-What brought it from 205 to 238 of 276:
+What brought it from 205 to 237 of 276, with words that come after 2 s:
 
 - It goes far only when it is at least half sure of the new place. In a prayer no place is likely, and the likeliest was shown.
 - A mark is harder to pass in the middle of a sentence.
@@ -167,12 +172,14 @@ What brought it from 205 to 238 of 276:
   easier to pass; verses come up by it.
 - Everyday words are learned as shorthand only with strong proof. Before that, it got worse with each sermon it learned from.
 - While the speaker talks freely, a single word that fits counts for less.
+- An everyday word alone, such as "by", does not carry the place over a mark into the middle of what is next. That was how many
+  marks came far too early.
 
-These did not help: having Haiku write out every line of the script, with the slides and the guide at hand or after
-the learned shorthand was filled in, or write what will be said at each mark or in the whole talk; a trained model
-that got all of the same signs, waiting for more words before a mark is passed, two speech recognizers at once, the
-words on slides that are not verses, the speaker's pace, pauses and voice, the planned times in the script, and
-learning from each sermon twice. Words that come sooner would hardly help either; words that come 3 s late hurt.
+These did not help: having Haiku write out every line of the script, with the slides and the guide at hand or after the
+learned shorthand was filled in, or write what will be said at each mark or in the whole talk; making a mark harder to
+pass while words before it are unsaid; a trained model that got all of the same signs, waiting for more words before a
+mark is passed, two speech recognizers at once, the words on slides that are not verses, the speaker's pace, pauses and
+voice, the planned times in the script, and learning from each sermon twice. Words that come 3 s late hurt.
 
 Real sermons seldom have big cuts and asides, so those were made from the 25: a part was taken out, or a minute and a half of
 another sermon was put in.
@@ -186,9 +193,7 @@ another sermon was put in.
 During the asides the place was held 97 % of the time. Off script is told after about 49 words, though now and then not at all, and it was up
 2.4 % of the time in the unchanged sermons.
 
-With a tenth of the words lost or wrong, 225 of 276 marks are still in time; with a quarter lost and more wrong, 193.
-
-- Live, words come about 1.4 s after they are said.
+With a tenth of the words lost or wrong, 241 of 276 marks are still in time.
 
 **Not tried yet:** a real service with a real microphone, and any other speaker. Somebody who strays more from the script will
 be followed less well.
