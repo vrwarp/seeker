@@ -1,4 +1,4 @@
-"""What a speaker's own shorthand stands for, learned from sermons that were followed.
+"""What a speaker's own shorthand stands for, and what leads into a slide, learned from sermons that were followed.
 
 Where a piece of the script was not made out, but the pieces around it were, what it stands for is probably among
 the few words that were said there. Once is chance. When the same word is there again and again, far more often
@@ -14,6 +14,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import leads
 from .follower import Follower
 from .script import Script
 from .shorthand import RARE, Learned, plain
@@ -33,17 +34,24 @@ class Seen:
     said: Counter[str] = field(default_factory=Counter)
     """Every word that was said."""
     words: dict[str, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
+    there: Counter[str] = field(default_factory=Counter)
+    """What was said where a mark was passed,"""
+    elsewhere: Counter[str] = field(default_factory=Counter)
+    """and what was said elsewhere, see `leads.py`."""
 
     def add(self, other: "Seen") -> None:
         self.times += other.times
         self.among += other.among
         self.said += other.said
+        self.there += other.there
+        self.elsewhere += other.elsewhere
         for piece, words in other.words.items():
             self.words[piece] += words
 
     def save(self, file: Path) -> None:
         file.parent.mkdir(parents=True, exist_ok=True)
         kept = {"times": self.times, "among": self.among, "said": self.said, "words": self.words}
+        kept |= {"there": self.there, "elsewhere": self.elsewhere}
         new = file.with_suffix(".new")
         new.write_text(json.dumps(kept, ensure_ascii=False))
         new.replace(file)
@@ -52,7 +60,9 @@ class Seen:
     def load(cls, file: Path) -> "Seen":
         kept = json.loads(file.read_text())
         words = defaultdict(Counter, {piece: Counter(found) for piece, found in kept["words"].items()})
-        return cls(Counter(kept["times"]), Counter(kept["among"]), Counter(kept["said"]), words)
+        seen = cls(Counter(kept["times"]), Counter(kept["among"]), Counter(kept["said"]), words)
+        seen.there, seen.elsewhere = Counter(kept.get("there", {})), Counter(kept.get("elsewhere", {}))
+        return seen
 
 
 def look(script: Script, follower: Follower, heard: list[str]) -> Seen:
@@ -67,9 +77,22 @@ def look(script: Script, follower: Follower, heard: list[str]) -> Seen:
             seen.times[piece] += 1
             seen.among[piece] += len(said)
             seen.words[piece].update(said)
+    seen.there, seen.elsewhere = leads.count(heard, _passed(script, way))
     return seen
 
 
+def _passed(script: Script, way: list[tuple[int, int]]) -> list[int]:
+    """With which of the words each mark was passed, as far as one of its first words was made out."""
+    words = [word for word, _ in script.atoms()]
+    found = []
+    for mark in script.marks:
+        soon = next((heard for piece, heard in way if mark.first <= words[piece] < mark.first + SOON), None)
+        if soon is not None:
+            found.append(soon)
+    return found
+
+
+SOON = 6
 TIMES = 3
 SHARE = 0.2
 LIFT = 5.0
@@ -93,7 +116,7 @@ def meanings(seen: Iterable[Seen]) -> Learned:
         }
         if fits:
             found[piece] = fits
-    return Learned(found, every.said)
+    return Learned(found, every.said, leads.tell(every.there, every.elsewhere))
 
 
 def load(folder: Path) -> Learned:

@@ -17,6 +17,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .announced import Announced
+from .leads import Lately
 from .reading import Reading
 from .script import Script
 from .shorthand import Learned, Lexicon, plain, together
@@ -69,8 +70,16 @@ ANNOUNCED_SHARE = 0.6
 """How much it counts that verses are announced."""
 FRONT = 40
 """A first mark among so many words is where the speaker begins: the title and the main idea above it are not said."""
-OPENING, OPENING_SHARE = 6, 0.6
+OPENING, OPENING_SHARE = 5, 0.6
 """It is shown after so many words."""
+MID_SENTENCE = 0.4
+"""A new point seldom begins there: how likely a mark is passed then, beside how likely it is otherwise."""
+FRESH = 4
+"""So many words after a sentence began it is not yet its middle."""
+UNREAD = 0.2
+"""The same for verses that were neither announced nor read: they are often spoken of before they are shown."""
+LEADS, LEADS_SHARE, LEADS_NEAR = 8.0, 0.5, 20
+"""When the last words speak so much for a new slide, and its mark is among so many words ahead, that counts too."""
 READ_BACK = 30
 NEAR = 12
 FAR = 60
@@ -107,6 +116,11 @@ class Follower:
         self._marks = script.marks
         self._reading: Reading | None = None
         self._announced = Announced(script.marks)
+        self._lately, self._leads = Lately(), (learned.leads if learned else {})
+        firsts = [mark.first for mark in script.marks]
+        self._passed = np.concatenate([[0], np.searchsorted(firsts, self._words, side="right")])
+        """For each place, how many marks are before it."""
+        self._verses = np.array([False, *(bool(mark.reading) for mark in script.marks)])
         self._start(0)
 
     def slides(self, of_marks: Sequence[Sequence[str]]) -> None:
@@ -134,6 +148,7 @@ class Follower:
         other = copy(self)
         other._counts, other._from = dict(self._counts), list(self._from)
         other._reading, other._announced = deepcopy(self._reading), deepcopy(self._announced)
+        other._lately = deepcopy(self._lately)
         other._telling = deque(self._telling, self._telling.maxlen)
         return other
 
@@ -163,13 +178,29 @@ class Follower:
             word = plain(piece)
             if not word:
                 continue
+            self._lately.hear(piece)
             announced = self._announced.hear(word, self.word) if ANNOUNCED_SHARE else None
             if not self._read(word):
                 self._hear(word)
+            self._led()
             if announced:
                 self.expect(announced.last, announced.last, ANNOUNCED_SHARE)
             elif self._heard == OPENING and self._marks and self.word < self._marks[0].first <= FRONT:
                 self.expect(self._marks[0].first, self._marks[0].first, OPENING_SHARE)
+
+    def _led(self) -> None:
+        """What was just said may lead into the next slide."""
+        if not self._leads or sum(self._leads.get(sign, 0.0) for sign in self._lately.signs()) <= LEADS:
+            return
+        ahead = next((mark for mark in self._marks if mark.first > self.word), None)
+        if ahead and ahead.first - self.word <= LEADS_NEAR:
+            self.expect(ahead.first, ahead.first, LEADS_SHARE)
+
+    def _passing(self, at: np.ndarray, origins: np.ndarray) -> np.ndarray:
+        """How likely it is, beside otherwise, that a mark was passed on the way to each place `at`."""
+        now = self._passed[at]
+        likely = np.where(self._verses[now], UNREAD, 1.0) * (1.0 if self._lately.since <= FRESH else MID_SENTENCE)
+        return np.where(now[:, None] > self._passed[origins], likely[:, None], 1.0)
 
     def _read(self, word: str) -> bool:
         """Whether it was read from the screen, where words of the script say nothing about the place."""
@@ -205,7 +236,8 @@ class Follower:
             origins = at[:, None] - 1 - np.arange(h.reach)[None, :]
             real = origins >= 0
             origins = np.maximum(origins, 0)
-            come = np.where(real, self._belief[origins], 0.0) @ self._ahead
+            passing = self._passing(at, origins)
+            come = (np.where(real, self._belief[origins], 0.0) * passing) @ self._ahead
             returns = at[:, None] + np.arange(BACK)[None, :]
             inside = returns < self._size
             returns = np.minimum(returns, self._size - 1)
@@ -216,7 +248,7 @@ class Follower:
             belief[at] += gained
             strong = np.concatenate([np.full(len(self._where[k]), odds >= TELLING) for k, odds in fits])
             told = float((gained * strong * (np.abs(onward) <= FAR)).sum() / belief.sum())
-            paths = np.where(real, self._best[origins], -np.inf) + np.log(self._ahead)
+            paths = np.where(real, self._best[origins], -np.inf) + np.log(self._ahead * passing)
             step = paths.argmax(1)
             rows = np.arange(len(at))
             score, origin = paths[rows, step], origins[rows, step]
@@ -248,6 +280,8 @@ class Follower:
         # Two places that are about as likely would else take turns, and the highlight would flicker.
         step = at - self._shown
         patience = self.habits.wait if abs(step) > FAR else self.habits.steady if step < 0 else 0
+        if -FAR <= step < 0 and self._passed[at] < self._passed[self._shown]:
+            patience = 0  # a slide that came too early is worse than a step back
         self._waited = self._waited + 1 if patience else 0
         if self._waited == 0 or self._waited > patience:
             self._shown, self._waited = at, 0
