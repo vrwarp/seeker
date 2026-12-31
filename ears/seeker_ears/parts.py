@@ -198,6 +198,11 @@ class Parts:
     def announcing(self) -> bool:
         return ANNOUNCEMENTS in self.told and SERMON not in self.told
 
+    @property
+    def longest(self) -> int:
+        """How long people may talk in the announcements before it is the sermon."""
+        return WITH_ANOTHER_S if self.sermon_left else ANNOUNCEMENTS_S
+
     # What comes in -----------------------------------------------------------------------------------------
 
     def song(self, now: float, number: int, begins: bool) -> None:
@@ -333,9 +338,8 @@ class Parts:
         """Early costs little after the songs: whoever speaks next has the button. In announcements it costs more, and
         people pray there too, so that no prayer alone begins the sermon."""
         if self.announcing:
-            longest = WITH_ANOTHER_S if self.sermon_left else ANNOUNCEMENTS_S
             # Somebody else who stops listening for a moment does not end announcements that have been long.
-            talk = now - self.since > longest and now - self._again > 60 and self.rate(now, 20) >= 1.8
+            talk = now - self.since > self.longest and now - self._again > 60 and self.rate(now, 20) >= 1.8
             if (self._edge and self._edge.word(now, word)) or talk:
                 self.hand_over(now)
             return
