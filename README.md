@@ -186,6 +186,9 @@ It needs three things:
 sermon item means a wrong hand-over. A person who changes a slide or opens another item is always followed, and Seeker keeps
 its hands off for five seconds.
 
+Arm it before the sermon begins. If it is armed later, it opens the sermon's deck then, unless somebody has opened something else
+in the meantime.
+
 This has been tried on recordings only, never in a real service. Let it watch a service beside the operator before it is armed.
 [What it got right and wrong](docs/research/whole-service/README.md) on 38 services it had not heard before: for example, it handed the
 screen to the preacher at the right time in 33 of 38 and took it back in 31. The rules in Seeker are written anew from the ones

@@ -432,3 +432,52 @@ describe('slides that are only a picture', () => {
     expect(r.reader.asked[0]!.slides.map(({ words }) => words)).toEqual(READ);
   });
 });
+
+describe('armed only when the sermon has begun', () => {
+  const late = async () => {
+    const r = await begin({ armed: false });
+    r.presenter.operatorOpen('alpha', 0);
+    await r.pass(6);
+    await r.part('sermon');
+    await r.pass(10);
+    expect(r.shown()).toEqual([]);
+    return r;
+  };
+
+  it('opens the deck of the sermon then, and follows it', async () => {
+    const r = await late();
+    r.engine.arm();
+    await r.pass(1);
+    expect(r.shown()).toEqual(['talk 0']);
+    r.reader.always = 1;
+    await r.pass(1);
+    await r.say('the gardener went out early and covered every rose', 2);
+    expect(r.shown().at(-1)).toBe('talk 1');
+  });
+
+  it('leaves alone what a person opened since', async () => {
+    const r = await late();
+    r.presenter.operatorOpen('news', 1);
+    await r.pass(8);
+    r.engine.arm();
+    await r.pass(10);
+    expect(r.shown()).toEqual([]);
+  });
+
+  it('goes on from the slide the person is on', async () => {
+    const r = await late();
+    r.presenter.operatorOpen('talk', 3);
+    await r.pass(8);
+    r.engine.arm();
+    await r.pass(10);
+    expect(r.shown()).toEqual([]);
+  });
+
+  it('opens nothing when the sermon is over', async () => {
+    const r = await late();
+    await r.part('after-sermon');
+    r.engine.arm();
+    await r.pass(10);
+    expect(r.shown()).toEqual([]);
+  });
+});
