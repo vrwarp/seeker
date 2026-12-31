@@ -53,8 +53,8 @@ at no other time: awake through whole services it gave 18 false alarms in 14 of 
   these are not a test any more, because the rules were made while reading them.
 - Before, any prayer or amen began the sermon, on 2 of the 19 Sundays in the middle of the announcements. That is no longer so.
 
-As a last resort, ten minutes of talk count as the sermon, or 20 while the model answers. Ten minutes are short: on 9 of the 45
-Sundays the detector's moment came later than that.
+As a last resort, 15 minutes of talk count as the sermon, or 20 while the model answers. It used to be ten, but on 9 of the 45
+Sundays the sermon began later than that, at most 890 seconds after the announcements began.
 
 ## What these numbers do not say
 

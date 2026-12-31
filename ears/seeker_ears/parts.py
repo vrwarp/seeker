@@ -15,8 +15,9 @@ COMMUNION, BLESSING, END = "communion", "blessing", "end"
 SHORTEST_SERMON = 24 * 60
 """Seconds. A prayer or a song before that is still part of the sermon. The shortest of 52 sermons took 26.7 minutes."""
 
-LONGEST_ANNOUNCEMENTS = 20 * 60
-"""Talk for this long is the sermon, even while somebody else listens for its beginning. 19 took 13 minutes at most."""
+ANNOUNCEMENTS_S, WITH_ANOTHER_S = 15 * 60, 20 * 60
+"""Talk for this long is the sermon, whoever has not noticed; the second while somebody else listens for its beginning.
+Not sooner: on 45 Sundays the latest came 890 s after the announcements began, and nine came after more than 600."""
 
 _OFFERING = re.compile(
     r"\b(time of (free ?\w* )?offering|(in|of|our|your|the|through) (tithes and )?offerings?|offering (this|if|bag)"
@@ -305,7 +306,7 @@ class Parts:
         """Early costs little after the songs: whoever speaks next has the button. In announcements it costs more, and
         people pray there too, so that no prayer alone begins the sermon."""
         if self.announcing:
-            longest = LONGEST_ANNOUNCEMENTS if self.sermon_left else 600
+            longest = WITH_ANOTHER_S if self.sermon_left else ANNOUNCEMENTS_S
             # Somebody else who stops listening for a moment does not end announcements that have been long.
             talk = now - self.since > longest and now - self._again > 60 and self.rate(now, 20) >= 1.8
             if (self._edge and self._edge.word(now, word)) or talk:

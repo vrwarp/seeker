@@ -136,23 +136,25 @@ def test_no_prayer_alone_begins_the_sermon_in_announcements():
         day.quiet(12)
     day.talk(20)
     assert day.found == [ANNOUNCEMENTS]
-    day.talk(240)  # more than ten minutes by now
+    day.talk(300)
+    assert day.found == [ANNOUNCEMENTS]
+    day.talk(240)  # more than a quarter of an hour by now
     assert day.found == [ANNOUNCEMENTS, SERMON]
 
 
-def test_ten_minutes_of_talk_are_not_the_sermon_while_somebody_else_listens_for_it():
+def test_a_quarter_of_an_hour_of_talk_is_not_the_sermon_while_somebody_else_listens_for_it():
     day = announced()
     day.parts.leave_sermon(True, day.now)
-    day.talk(900)
+    day.talk(1000)
     assert day.found == [ANNOUNCEMENTS]
-    day.talk(320)
+    day.talk(220)
     assert day.found == [ANNOUNCEMENTS, SERMON]  # too long for announcements, whoever listens
 
 
 def test_a_moment_without_the_other_listener_does_not_end_long_announcements():
     day = announced()
     day.parts.leave_sermon(True, day.now)
-    day.talk(700)
+    day.talk(1000)
     day.parts.leave_sermon(False, day.now)
     day.talk(40)
     day.parts.leave_sermon(True, day.now)
