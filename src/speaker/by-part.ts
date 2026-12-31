@@ -1,11 +1,11 @@
 /** Several followers of speakers as one: each has its own parts of the service, and its own money. */
 
-import type { ServicePart, SpeakerContext, SpeakerFollower, SpeakerRun } from '../core/types.ts';
+import type { Deck, ServicePart, SpeakerContext, SpeakerFollower, SpeakerRun } from '../core/types.ts';
 import type { Budget } from './follower.ts';
 
-type Follower = Pick<SpeakerFollower, 'follows' | 'begin'> & { readonly budget: Budget };
+type Follower = Pick<SpeakerFollower, 'follows' | 'begin' | 'prepare'> & { readonly budget: Budget };
 
-export class FollowersByPart implements Pick<SpeakerFollower, 'follows' | 'begin'> {
+export class FollowersByPart implements Pick<SpeakerFollower, 'follows' | 'begin' | 'prepare'> {
   readonly #followers: readonly Follower[];
 
   constructor(followers: readonly Follower[]) {
@@ -19,6 +19,15 @@ export class FollowersByPart implements Pick<SpeakerFollower, 'follows' | 'begin
 
   follows(part: ServicePart): boolean {
     return this.#followers.some((follower) => follower.follows(part));
+  }
+
+  async prepare(
+    decks: ReadonlyMap<ServicePart, Deck>,
+    note: (text: string) => void,
+    signal: AbortSignal,
+  ): Promise<void> {
+    // One after the other: what one has read, the next finds.
+    for (const follower of this.#followers) await follower.prepare(decks, note, signal);
   }
 
   begin(part: ServicePart, context: SpeakerContext): SpeakerRun {

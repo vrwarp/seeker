@@ -6,7 +6,8 @@
 import { readFile } from 'node:fs/promises';
 import { setTimeout as wait } from 'node:timers/promises';
 import Anthropic from '@anthropic-ai/sdk';
-import type { AskingRules } from './rules.ts';
+import { type AskingRules, READING } from './rules.ts';
+import type { WordReader } from './words.ts';
 import { KINDS, SLIDE_KINDS, type SlideKind } from './sermon-rules.ts';
 
 export interface SentSlide {
@@ -114,20 +115,14 @@ export function promptContent(question: SpeakerQuestion): Anthropic.ContentBlock
 function pictured(slides: readonly SentSlide[], wordless: string): Anthropic.ContentBlockParam[] {
   return slides.flatMap(({ words, picture }, at): Anthropic.ContentBlockParam[] => [
     { type: 'text', text: `Slide ${at + 1}. Its words: ${words || wordless}` },
-    ...(picture
-      ? [
-          {
-            type: 'image' as const,
-            source: {
-              type: 'base64' as const,
-              media_type: 'image/jpeg' as const,
-              data: picture.toString('base64'),
-            },
-          },
-        ]
-      : []),
+    ...(picture ? [jpeg(picture)] : []),
   ]);
 }
+
+const jpeg = (picture: Buffer): Anthropic.ImageBlockParam => ({
+  type: 'image',
+  source: { type: 'base64', media_type: 'image/jpeg', data: picture.toString('base64') },
+});
 
 const ANSWER = {
   type: 'json_schema' as const,
@@ -159,9 +154,29 @@ const YES_ANSWER = {
   },
 };
 
-type Form = typeof ANSWER | typeof KIND_ANSWER | typeof YES_ANSWER;
+const WORD_ANSWER = {
+  type: 'json_schema' as const,
+  schema: {
+    type: 'object',
+    properties: {
+      slides: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { slide: { type: 'integer' }, words: { type: 'string' } },
+          required: ['slide', 'words'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['slides'],
+    additionalProperties: false,
+  },
+};
 
-export class ClaudeReader implements SermonReader {
+type Form = typeof WORD_ANSWER | typeof ANSWER | typeof KIND_ANSWER | typeof YES_ANSWER;
+
+export class ClaudeReader implements SermonReader, WordReader {
   readonly #client: Anthropic;
 
   /** `baseURL`: for tests. */
@@ -191,6 +206,21 @@ export class ClaudeReader implements SermonReader {
     if (kinds?.length !== slides.length)
       throw new SpeakerError('the kinds of the slides were not answered', { charged: true });
     return { kinds, usage };
+  }
+
+  async words(pictures: readonly Buffer[], signal = new AbortController().signal) {
+    const content = pictures.flatMap((picture, at): Anthropic.ContentBlockParam[] => [
+      { type: 'text', text: `Slide ${at + 1}.` },
+      jpeg(picture),
+    ]);
+    content.push({ type: 'text', text: READING.question });
+    const { message, usage } = await this.#send(READING, content, WORD_ANSWER, signal);
+    const read = (answerIn(message) as { slides?: { slide: number; words: string }[] } | null)?.slides ?? [];
+    // By their numbers: one entry too many or too few must not give a slide the words of another.
+    const words = pictures.map((_, at) => read.filter(({ slide }) => slide === at + 1));
+    if (read.length !== pictures.length || words.some((found) => found.length !== 1))
+      throw new SpeakerError('the words on the slides were not answered', { charged: true });
+    return { words: words.map(([found]) => found!.words.replace(/\s+/g, ' ').trim()), usage };
   }
 
   async yes(rules: AskingRules, question: string, signal: AbortSignal) {

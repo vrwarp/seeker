@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { ScriptedBrain } from '../brain/scripted.ts';
 import { ManualClock } from '../core/clock.ts';
-import { DeskInChargeError, type SeekerEvent, type ServicePart } from '../core/types.ts';
+import { type Deck, DeskInChargeError, type SeekerEvent, type ServicePart } from '../core/types.ts';
 import { itemFromDeck } from '../plan/deck.ts';
 import { MemoryPresenter } from '../presenter/memory.ts';
 import { SpeakerError } from '../speaker/claude.ts';
@@ -584,6 +584,19 @@ describe('with the follower on this computer', () => {
     expect(r.shown().at(-1)).toBe('news 1');
     expect(r.errors()).toEqual(['The slides are followed on this computer alone: there is no key']);
     expect(r.guide.told).toEqual([]); // the listener listens for the sermon
+  });
+
+  it('goes by the words on the pictures where the slides have none', async () => {
+    const news = { id: 'news', title: 'Announcements', slides: slides.map(() => ({ text: '' })) };
+    const pictures = { of: async (deck: Deck) => deck.slides.map((_, at) => Buffer.from(`${at}`)) };
+    const words = { of: async (raw: Buffer[]) => raw.map((picture) => slides[Number(picture)]!.text) };
+    const r = await begin({
+      own: [song('alpha'), news, decks()[2]!, song('gamma')],
+      speaker: { reader: noKey, pictures, words: words as never, onThisComputer: { text: async () => null } },
+    });
+    await r.announce();
+    await r.say(picnic, 3);
+    expect(r.shown().at(-1)).toBe('news 1');
   });
 
   it('leaves it to the model while it answers, when there is no text', async () => {

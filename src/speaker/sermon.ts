@@ -20,7 +20,7 @@ import {
 import { type Budget, MOST_TOKENS } from './follower.ts';
 import { SermonPlace } from './sermon-place.ts';
 import { aboutDeck, CLOSING, closingQuestion, KINDS, SERMON, type SlideKind } from './sermon-rules.ts';
-import { inOneLine, type SlideSources, sentSlides } from './slides.ts';
+import { inOneLine, type Note, readAhead, type SlideSources, sentSlides, toRead } from './slides.ts';
 
 /** After more than one failure in a row it waits, twice as long each time, up to this. */
 const LONGEST_WAIT_MS = 30_000;
@@ -55,8 +55,14 @@ export class SermonSlides implements SpeakerFollower {
 
   async check(deck: Deck): Promise<string> {
     await this.#options.reader();
-    const slides = await sentSlides(deck, this.#options);
-    return `${slides.length} slides, all with a picture`;
+    const { words: _, ...sources } = this.#options; // nothing is asked here
+    const slides = await sentSlides(deck, sources);
+    return `${slides.length} slides, all with a picture${toRead(deck)}`;
+  }
+
+  async prepare(decks: ReadonlyMap<ServicePart, Deck>, note: Note, signal: AbortSignal): Promise<void> {
+    const deck = decks.get('sermon');
+    if (deck) await readAhead(deck, this.#options, note, signal);
   }
 
   begin(_part: ServicePart, context: SpeakerContext): SpeakerRun {
@@ -117,7 +123,7 @@ class SermonRun implements SpeakerRun {
   async #prepare(): Promise<void> {
     const { signal } = this.#abort;
     const reader = await this.#options.reader();
-    const slides = await sentSlides(this.#context.deck, this.#options, signal);
+    const slides = await sentSlides(this.#context.deck, this.#options, this.#context.note, signal);
     const kinds = await this.#kinds(reader, slides);
     if (!kinds) return;
     const words = slides.map((slide) => slide.words);
