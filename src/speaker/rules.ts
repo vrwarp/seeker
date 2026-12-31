@@ -33,6 +33,14 @@ export interface SpeakerRules {
   answerWithinMs: number;
   /** How many answers alike, one after another, it takes. */
   alike: (move: Move) => number;
+  /** How it is noticed that this talk is over and the sermon has begun: the first slides of the sermon are shown too. */
+  sermon?: {
+    slides: number;
+    /** What the model is told about them. Positions as in `Move`. */
+    about: (first: number, last: number) => string;
+    /** How many answers alike it takes. */
+    alike: number;
+  };
 }
 
 const ANNOUNCEMENTS: SpeakerRules = {
@@ -47,6 +55,12 @@ Change as soon as the speaker has clearly begun another item, even if its name h
   repeatMs: 30_000,
   answerWithinMs: 8000,
   alike: ({ from, to }) => (to === from + 1 ? 1 : to > from ? 2 : 3),
+  sermon: {
+    slides: 2,
+    about: (first, last) =>
+      `${first === last ? `Slide ${first} is not an announcement: it is the first slide` : `Slides ${first} and ${last} are not announcements: they are the first slides`} of the sermon that follows. After the announcements somebody usually prays for the sermon; during that prayer the last announcement slide stays. Slide ${first} comes up as soon as that prayer is over ("in the name of Jesus, amen") and the speaker begins to talk again: with the first sentence of the opening story or question, even though nothing said yet fits the slide. If there is no prayer, it comes up when a guest speaker begins to greet the people, or when the teaching begins. Not during the announcements: a word about today's sermon or speaker there is not the beginning. The recogniser may garble or lose the amen: when the speaker no longer talks to God but to the people, the prayer is over.`,
+    alike: 2,
+  },
 };
 
 /** The parts whose slides can be followed. A sermon's cannot yet: what was tried was not good enough. */

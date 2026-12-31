@@ -275,9 +275,10 @@ export interface Presenter {
   screenText?(): Promise<string | null>;
   /**
    * What each slide of `deck` looks like, in its order: picture files as the presenter keeps them, null where it has
-   * none. Changes nothing. Optional: only following somebody who speaks needs it.
+   * none. Changes nothing. `only`: the places in the deck that are wanted; null for the others. Optional: only
+   * following somebody who speaks needs it.
    */
-  slidePictures?(deck: DeckRef): Promise<(Buffer | null)[]>;
+  slidePictures?(deck: DeckRef, only?: readonly number[]): Promise<(Buffer | null)[]>;
   close(): Promise<void>;
 }
 
@@ -417,6 +418,11 @@ export interface Guide {
    * so below 0 when that was before this guide began to listen.
    */
   opened(part: ServicePart, sinceMs?: number): void;
+  /**
+   * While on, somebody else listens for the sermon after the announcements, and `opened` says when it has begun: no
+   * prayer begins it.
+   */
+  leaveSermon(on: boolean): void;
   /** What it asked for did not happen: this is still up, or with null something that is no song. */
   screenIs(itemId: string | null, index: number): void;
   stop(): Promise<BrainUsage>;
@@ -431,6 +437,8 @@ export interface Guide {
 export interface SpeakerReport {
   /** The slide that should be up; null when the answer names none. */
   index: number | null;
+  /** It named a slide of the sermon: the announcements are over. */
+  sermon?: true;
   /** The one that was up when it was asked. */
   shown: number;
   /** The screen or the part of the service had changed before it came, so nothing was done with it. */
@@ -450,6 +458,14 @@ export interface SpeakerContext {
   /** With the slide that is up. */
   deck: Deck;
   clock: Clock;
+  /** The sermon that comes next, where it is for the follower of the announcements to notice that it has begun. */
+  sermon?: {
+    deck: Deck;
+    /** It has begun. Dropped and settled as with `show`. */
+    begins(stale: () => boolean): Promise<void>;
+    /** Whether the follower can notice it now. If not, the guide listens for it, as it does without a follower. */
+    listening(on: boolean): void;
+  };
   /** A person has just moved: this is not the time to ask. */
   yielding(): boolean;
   /** Ask for a slide. Dropped when `stale` says so by the time it would come up. Resolves once that is settled. */
@@ -472,8 +488,8 @@ export interface SpeakerRun {
 export interface SpeakerFollower {
   /** Whether it is to follow the slides of this part of the service. */
   follows(part: ServicePart): boolean;
-  /** Whether it could follow this deck. Says what it has, or rejects with what is missing. Asks no model. */
-  check(deck: Deck): Promise<string>;
+  /** Whether it could follow this deck. Says what it has, or rejects with what is missing. Asks no model. `sermon`: what comes after it. */
+  check(deck: Deck, sermon?: Deck): Promise<string>;
   /** Never throws because of what is missing: that is said through the context. */
   begin(part: ServicePart, context: SpeakerContext): SpeakerRun;
 }

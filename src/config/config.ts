@@ -90,8 +90,8 @@ const brain = z.discriminatedUnion('kind', [
     watcher: z.boolean().optional(),
     /**
      * With `wholeService`: follow the announcements' slides too, by what is said. **This sends the slides of that deck
-     * (pictures and words) and the transcript of the announcements to Anthropic**, whose model says which slide should
-     * be up. Not there: a person moves those slides, and nothing is sent. Never used in a real service so far; see
+     * (pictures and words), the first two of the sermon's, and the transcript of the announcements up to the beginning of
+     * the sermon to Anthropic**, whose model says which slide should be up and when the sermon has begun. Not there: a person moves those slides, and nothing is sent. Never used in a real service so far; see
      * docs/research/speaker-slides/README.md.
      */
     announcements: z

@@ -11,6 +11,8 @@ export interface SpeakerQuestion {
   rules: SpeakerRules;
   /** The slides, with their pictures where there are any: JPEG, or null. The same for every question. */
   slides: readonly { words: string; picture: Buffer | null }[];
+  /** What there is to know about them besides. The same for every question. */
+  about?: string;
   /** What was said, a line for every `rules.everyMs`. Only ever added to, so that all but the last is a cache read. */
   lines: readonly string[];
   question: string;
@@ -55,8 +57,8 @@ const PICTURE_TOKENS = 450;
 const LETTERS_A_TOKEN = 3;
 
 /** How long the prompt is going to be, rather too high than too low. */
-export function promptTokens({ rules, slides, lines, question }: SpeakerQuestion): number {
-  const letters = [rules.system, question, ...lines, ...slides.map(({ words }) => words)];
+export function promptTokens({ rules, slides, about = '', lines, question }: SpeakerQuestion): number {
+  const letters = [rules.system, about, question, ...lines, ...slides.map(({ words }) => words)];
   const texts = letters.reduce((sum, text) => sum + text.length / LETTERS_A_TOKEN + 12, 0);
   const pictures = slides.filter(({ picture }) => picture).length;
   return Math.ceil(texts + pictures * PICTURE_TOKENS);
@@ -69,7 +71,7 @@ export function mostItCosts(question: SpeakerQuestion): number {
 
 /** The pictures first, then what was said, then the question: each question's prompt begins as the last one's did. */
 export function promptContent(question: SpeakerQuestion): Anthropic.ContentBlockParam[] {
-  const { slides, lines } = question;
+  const { slides, about, lines } = question;
   const kept = { cache_control: { type: 'ephemeral' as const } };
   const content: Anthropic.ContentBlockParam[] = [];
   slides.forEach(({ words, picture }, at) => {
@@ -80,7 +82,7 @@ export function promptContent(question: SpeakerQuestion): Anthropic.ContentBlock
         source: { type: 'base64', media_type: 'image/jpeg', data: picture.toString('base64') },
       });
   });
-  const end = `That is the whole deck, ${slides.length} slides. The transcript begins.`;
+  const end = `That is the whole deck, ${slides.length} slides. ${about ? `${about} ` : ''}The transcript begins.`;
   content.push({ type: 'text', text: end, ...kept });
   lines.forEach((text, at) => {
     content.push({ type: 'text', text, ...(at === lines.length - 1 ? kept : {}) });

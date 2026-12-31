@@ -475,15 +475,16 @@ export class OrdoPresenter implements Presenter {
    * The pictures ordo keeps of whole slides (`wholePicture`), by the way a screen fetches them. A slide ordo draws from
    * its parts has none. Read in ordo's source (commit 915b26f), not tried against a hub.
    */
-  async slidePictures(deck: DeckRef): Promise<(Buffer | null)[]> {
+  async slidePictures(deck: DeckRef, only?: readonly number[]): Promise<(Buffer | null)[]> {
     this.#assertUp();
     await this.#until(() => this.#synced, 'send its state');
     const mirror = this.#mirror;
     if (!mirror || deck.driver !== this.driver) return [];
     const files = itemSlides(mirror, deck.id).map((cue) => wholePicture(mirror, cue));
     const pictures: (Buffer | null)[] = [];
-    for (const file of files) {
-      const reply = file === null ? null : await this.#request('GET', `/files/${file}`);
+    for (const [at, file] of files.entries()) {
+      const reply =
+        file === null || (only && !only.includes(at)) ? null : await this.#request('GET', `/files/${file}`);
       pictures.push(reply?.status === 200 ? reply.bytes : null);
     }
     return pictures;

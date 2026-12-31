@@ -186,8 +186,9 @@ Seeker can also move the announcements' slides, by what is said. This is off unl
 used in a real service**. On recordings of 26 talks it was on the same slide as the operator 95 % of the time when up to 10
 seconds of lateness are allowed, and 80 % when none is ([results and limits](docs/research/speaker-slides/README.md)).
 
-**It sends the slides of that deck (pictures and words) and the transcript of the announcements to Anthropic**, whose
-model Claude Haiku 5.5 says which slide should be up. No sound is sent, and nothing from the rest of the service. Think
+**It sends the slides of that deck (pictures and words), the first two slides of the sermon's deck, and the transcript of
+the announcements to Anthropic**, whose model Claude Haiku 5.5 says which slide should be up. The transcript goes on until
+the sermon has begun, so the prayer in between is in it. No sound is sent, and nothing from the rest of the service. Think
 of names on a prayer list before you turn it on. Add it to the whole service:
 
 ```yaml
@@ -206,6 +207,10 @@ brain:
   so and leaves the deck alone. Then export the slides as images into a folder, or choose `withoutPictures: words`.
   Pictures are made small with ffmpeg, which has to be installed.
 - **A person goes first.** After they move a slide, Seeker does nothing for five seconds and goes on from there.
+- **It also notices when the sermon begins**, and opens its deck: two answers in a row that name one of the sermon's
+  first slides. An amen in the middle of the announcements no longer does it. The old ways take over while Anthropic doesn't
+  answer, or if ordo has no picture of those two slides: a prayer, or ten minutes of talk. Opening the sermon yourself always
+  works.
 - **It ends** when the sermon begins or Seeker opens the next song. An answer that comes after that is not used.
 - **If anything fails**, the slide stays as it is and the console and journal say why (a single
   answer that fails is in the journal only): no key, no network, a slow answer, the

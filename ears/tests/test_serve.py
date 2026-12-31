@@ -133,6 +133,14 @@ def test_a_service_goes_on_after_a_restart_and_takes_a_song_nobody_planned():
     assert (sent[-1]["type"], sent[-1]["song"]) == ("service", 2)
 
 
+def test_the_sermon_is_left_to_somebody_else_and_taken_up_again():
+    server = Server(lambda sound: None, lambda message: None, words=Heard())
+    server.order(whole(announcements=True))
+    for on in (True, False):
+        server.order({"type": "leave", "on": on})
+        assert server._service.parts.sermon_left is on
+
+
 def test_a_whole_service_needs_the_word_recognizer():
     server = Server(lambda sound: None, lambda message: None)
     with pytest.raises(ValueError, match="--service"):

@@ -1572,6 +1572,10 @@ describe('OrdoPresenter: pictures of the slides', () => {
     const asked = hub.requests.filter(({ path }) => path.includes('/files/'));
     expect(asked.map(({ path }) => path.at(-1))).toEqual(['a', 'b', 'e', 'd', 'f']);
     expect(pictures).toHaveLength((await driver.runningOrder())[0]!.slides.length);
+
+    const some = await driver.slidePictures(DECK_A, [1, 2]);
+    expect(some.map((one) => one !== null)).toEqual([false, false, true, false, false, false, false]);
+    expect(hub.requests.filter(({ path }) => path.includes('/files/'))).toHaveLength(asked.length + 1);
   });
 });
 

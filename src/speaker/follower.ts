@@ -63,6 +63,8 @@ export interface SpeakerSlidesOptions {
   /** Makes what is asked; rejects when there is no key. Called for each deck. */
   reader: () => Promise<SlideReader>;
   pictures: PictureSource;
+  /** The same for the sermon's first slides. Default: `pictures`. */
+  sermonPictures?: PictureSource;
   shrink: (picture: Buffer, signal?: AbortSignal) => Promise<Buffer>;
   budget: Budget;
   /** Follow by the words of the slides where there are no pictures. Not measured. */
@@ -72,6 +74,13 @@ export interface SpeakerSlidesOptions {
 }
 
 type Slides = SpeakerQuestion['slides'];
+
+/** What the questions about a deck have in common. */
+interface Asked {
+  reader: SlideReader;
+  slides: Slides;
+  about?: string;
+}
 
 export class SpeakerSlides implements SpeakerFollower {
   readonly #options: SpeakerSlidesOptions;
@@ -88,20 +97,37 @@ export class SpeakerSlides implements SpeakerFollower {
     return this.#options.parts.includes(part) && this.#rules(part) !== undefined;
   }
 
-  async check(deck: Deck): Promise<string> {
+  async check(deck: Deck, sermon?: Deck): Promise<string> {
     await this.#options.reader();
     const slides = await this.slides(deck);
     const pictured = slides.filter(({ picture }) => picture).length;
-    return `${slides.length} slides, ${pictured} with a picture`;
+    const has = `${slides.length} slides, ${pictured} with a picture`;
+    const rules = this.#rules('announcements')?.sermon;
+    if (!sermon || !rules) return has;
+    try {
+      const first = await this.#firstOf(sermon, rules.slides);
+      return `${has}, and the first ${first.length} of "${sermon.title}", to notice when it begins`;
+    } catch (error) {
+      return `${has}. ${noSermon(error as Error)}`;
+    }
   }
 
   begin(part: ServicePart, context: SpeakerContext): SpeakerRun {
     const rules = this.#rules(part);
     if (!rules) throw new Error(`The slides of this part cannot be followed: ${part}`);
-    const prepare = async (signal: AbortSignal) => ({
-      reader: await this.#options.reader(),
-      slides: await this.slides(context.deck, signal),
-    });
+    const prepare = async (signal: AbortSignal): Promise<Asked> => {
+      const reader = await this.#options.reader();
+      const slides = await this.slides(context.deck, signal);
+      if (!context.sermon || !rules.sermon) return { reader, slides };
+      try {
+        const first = await this.#firstOf(context.sermon.deck, rules.sermon.slides, signal);
+        const about = rules.sermon.about(slides.length + 1, slides.length + first.length);
+        return { reader, slides: [...slides, ...first], about };
+      } catch (error) {
+        if (!signal.aborted) context.note(noSermon(error as Error));
+        return { reader, slides };
+      }
+    };
     return new Run(rules, this.#options.budget, context, prepare);
   }
 
@@ -144,6 +170,21 @@ export class SpeakerSlides implements SpeakerFollower {
     return slides;
   }
 
+  /** The first slides of the sermon. Only with their pictures: by the words alone its beginning was never looked for. */
+  async #firstOf(deck: Deck, count: number, signal?: AbortSignal): Promise<Slides> {
+    const { pictures, sermonPictures, shrink } = this.#options;
+    const places = [...deck.slides.keys()].filter((at) => deck.slides[at]!.enabled).slice(0, count);
+    const raw = await (sermonPictures ?? pictures).of(deck, places);
+    if (places.length === 0 || raw.length !== deck.slides.length || places.some((at) => !raw[at]))
+      throw new Error(`there is no picture of the first slides of "${deck.title}"`);
+    return Promise.all(
+      places.map(async (at) => ({
+        words: inOneLine(deck.slides[at]!.text),
+        picture: await shrink(raw[at]!, signal),
+      })),
+    );
+  }
+
   #rules(part: ServicePart): SpeakerRules | undefined {
     return (this.#options.rules ?? SPEAKER_RULES)[part];
   }
@@ -158,7 +199,9 @@ class Run implements SpeakerRun {
   readonly #shown: number[];
   readonly #votes: Votes;
   readonly #startedAt: number;
-  #asked: { reader: SlideReader; slides: Slides } | null = null;
+  #asked: Asked | null = null;
+  /** Whether the sermon would be noticed now. */
+  #listening = false;
 
   readonly #lines: string[] = [];
   #words: string[] = [];
@@ -184,13 +227,15 @@ class Run implements SpeakerRun {
     rules: SpeakerRules,
     budget: Budget,
     context: SpeakerContext,
-    prepare: (signal: AbortSignal) => Promise<{ reader: SlideReader; slides: Slides }>,
+    prepare: (signal: AbortSignal) => Promise<Asked>,
   ) {
     this.#rules = rules;
     this.#budget = budget;
     this.#context = context;
-    this.#votes = new Votes(rules.alike);
     this.#shown = context.deck.slides.filter((slide) => slide.enabled).map((slide) => slide.index);
+    this.#votes = new Votes((move) =>
+      this.#ofSermon(move.to) ? (rules.sermon?.alike ?? Infinity) : rules.alike(move),
+    );
     this.#startedAt = context.clock.now();
     this.#since = this.#startedAt;
     this.screen(context.deck.currentIndex, false);
@@ -221,10 +266,22 @@ class Run implements SpeakerRun {
     this.#turn += 1;
     this.#votes.clear();
     this.#wish = null;
+    if (position === null) this.#listens(false);
   }
 
   stop(): void {
     this.#abort.abort();
+    this.#listens(false);
+  }
+
+  #ofSermon(position: number): boolean {
+    return position > this.#shown.length;
+  }
+
+  #listens(on: boolean): void {
+    if (on === this.#listening) return;
+    this.#listening = on;
+    this.#context.sermon?.listening(on);
   }
 
   async #listen(): Promise<void> {
@@ -255,13 +312,14 @@ class Run implements SpeakerRun {
     while (this.#lately[0] && this.#lately[0].at <= now - this.#rules.repeatMs) this.#lately.shift();
   }
 
-  async #ask({ reader, slides }: { reader: SlideReader; slides: Slides }, at: number): Promise<void> {
+  async #ask({ reader, slides, about }: Asked, at: number): Promise<void> {
     const { clock } = this.#context;
     const { signal } = this.#abort;
     const up = Math.floor((clock.now() - this.#since) / 1000);
     const question: SpeakerQuestion = {
       rules: this.#rules,
       slides,
+      ...(about ? { about } : {}),
       lines: [...this.#lines],
       question:
         `On the screen: slide ${at}, for ${Math.floor(up / 60)} min ${up % 60} s. The last ${this.#rules.repeatMs / 1000} seconds: ` +
@@ -288,6 +346,7 @@ class Run implements SpeakerRun {
       if (signal.aborted) return;
       if (this.#failures > 1) this.#context.note('Anthropic answers again: the slides are followed');
       this.#failures = 0;
+      if (about && !late) this.#listens(true);
       if (answer.usage.promptTokens > MOST_TOKENS) this.#giveUp('there is too much to send by now');
       else if (!late && answer.slide !== null) await this.#answered(at, answer.slide);
     } catch (error) {
@@ -318,12 +377,14 @@ class Run implements SpeakerRun {
     this.#wish = { move, at: now };
     const turn = this.#turn;
     const stale = () => this.#abort.signal.aborted || turn !== this.#turn;
-    await this.#context.show(this.#shown[to - 1]!, stale);
+    if (this.#ofSermon(to)) await this.#context.sermon?.begins(stale);
+    else await this.#context.show(this.#shown[to - 1]!, stale);
   }
 
   #report({ slide, usage }: SpeakerAnswer, at: number, tookMs: number, late: boolean): void {
     this.#context.answered({
-      index: slide === null ? null : this.#shown[slide - 1]!,
+      index: slide === null ? null : (this.#shown[slide - 1] ?? null),
+      ...(slide !== null && this.#ofSermon(slide) ? { sermon: true as const } : {}),
       shown: this.#shown[at - 1]!,
       ...(late ? { late: true as const } : {}),
       tookMs: Math.round(tookMs),
@@ -344,8 +405,9 @@ class Run implements SpeakerRun {
     // From when it was asked, and a little less: the next time to ask must not be missed by a hair.
     this.#notBefore = askedAt + wait - everyMs / 2;
     // One that is made up for two seconds later is in the journal only.
-    if (this.#failures === 2)
-      this.#context.fault(`${error.message}. The slides stay as they are until it does; a person moves them`);
+    if (this.#failures !== 2) return;
+    this.#listens(false);
+    this.#context.fault(`${error.message}. The slides stay as they are until it does; a person moves them`);
   }
 
   #giveUp(why: string): void {
@@ -354,6 +416,9 @@ class Run implements SpeakerRun {
     this.#context.fault(`Seeker leaves these slides alone, and a person moves them: ${why}`);
   }
 }
+
+const noSermon = (error: Error): string =>
+  `The beginning of the sermon is found by the prayer before it, not by what is said: ${error.message}`;
 
 const inOneLine = (text: string): string =>
   text

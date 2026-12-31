@@ -41,6 +41,7 @@ export class ServiceEars implements Guide {
   #part: { part: ServicePart; at: number } | null = null;
   #up: { song: number; slide: number } | null = null;
   #now = 0;
+  #sermonLeft = false;
 
   /** `wire`: also emit every answer of the process as it came, for the journal. */
   constructor(process: EarsProcess, options: { wire?: boolean } = {}) {
@@ -93,6 +94,12 @@ export class ServiceEars implements Guide {
     if (this.#listening) this.#process.order({ type: 'part', part, ...since });
   }
 
+  leaveSermon(on: boolean): void {
+    if (on === this.#sermonLeft) return;
+    this.#sermonLeft = on;
+    if (this.#listening) this.#process.order({ type: 'leave', on });
+  }
+
   screenIs(itemId: string | null, index: number): void {
     const song = this.#songs.findIndex((known) => known.id === itemId);
     if (this.#listening) this.#process.order({ type: 'screen', song: song < 0 ? null : song, slide: index });
@@ -133,6 +140,7 @@ export class ServiceEars implements Guide {
     });
     // After a crash: what part it was, and since when, and then the slide.
     if (this.#part) this.#process.order({ type: 'part', ...this.#part });
+    if (this.#sermonLeft) this.#process.order({ type: 'leave', on: true });
     if (this.#up) {
       const { song, slide } = this.#up;
       const added = this.#songs[song];

@@ -29,6 +29,23 @@ differently from one time to the next.
 
 Mistakes seen: the next slide during a general welcome, a slide that is only mentioned ahead, slides during the prayer at the end.
 
+## Where the announcements end and the sermon begins
+
+A prayer usually lies between them, but not every prayer or amen ends the announcements. So the model also gets the first two
+slides of the sermon, and is told what they are. Two answers in a row that name one of them mean that the sermon has begun.
+
+On 19 Sundays of 2021 this never happened before the announcements were over. On 16 of them it came no later than 15 seconds
+after the operator put up the first sermon slide; the others were 28, 37 and 113 seconds late. The mark set before the test was
+17 of 19, so **it missed the mark by one**. The wording was changed twice on these same Sundays, so new ones may go worse.
+
+Seeker's code was run with the answers recorded in that test: 5,171 questions with the same text, and the same slide changes and
+hand-over on all 19 Sundays. An answer that moved nothing had not been recorded and was taken to name the slide that was up.
+
+The listener's own rules, on the same words, began the sermon during the announcements on 2 of the 19 Sundays, 47 and 257
+seconds before their end. While the model answers, those rules wait, except that 20 minutes of talk count as the sermon. Ten
+minutes, the usual limit, would have been too short here: on 7 of the 19 it took longer than that until the sermon began. That
+limit still holds once the model hasn't answered for a minute.
+
 ## What these numbers do not say
 
 - Recordings only. Nobody has watched it run a room.
