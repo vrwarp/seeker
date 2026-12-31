@@ -1,6 +1,6 @@
 /** A model for tests: answers what it is told to, or fails, and remembers what it was asked. Nothing is sent. */
 
-import type { SentSlide, SermonReader, SpeakerAnswer, SpeakerQuestion } from './claude.ts';
+import type { SentSlide, SermonReader, SpeakerAnswer, SpeakerQuestion, YesNo } from './claude.ts';
 import type { AskingRules } from './rules.ts';
 import type { SlideKind } from './sermon-rules.ts';
 
@@ -20,6 +20,10 @@ export class FakeReader implements SermonReader {
   /** The answers to the two questions about the closing, by their wording. */
   closing: (rules: AskingRules) => boolean = () => false;
   readonly closingAsked: string[] = [];
+  /** The next answers to whether somebody is praying; after them no. */
+  praying: (boolean | Error)[] = [];
+  /** What it was given for that. */
+  readonly prayingAsked: string[] = [];
   /** While set, questions wait here until `release`. */
   hold = false;
   #held: (() => void)[] = [];
@@ -43,7 +47,13 @@ export class FakeReader implements SermonReader {
     };
   }
 
-  async yes(rules: AskingRules, question: string) {
+  async yes(rules: AskingRules, question: string, _signal: AbortSignal, what: YesNo) {
+    if (what === 'praying') {
+      this.prayingAsked.push(question);
+      const praying = this.praying.shift() ?? false;
+      if (praying instanceof Error) throw praying;
+      return { yes: praying, usage: this.#usage() };
+    }
     this.closingAsked.push(question);
     return { yes: this.closing(rules), usage: this.#usage() };
   }

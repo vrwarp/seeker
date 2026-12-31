@@ -135,6 +135,7 @@ describe('without the setting', () => {
     await r.sing('gamma', 0);
     expect(r.shown()).toEqual(['alpha 1', 'news 0', 'gamma 0']);
     expect(r.reader.asked).toHaveLength(0);
+    expect(r.reader.prayingAsked).toHaveLength(0);
     expect(r.answers()).toEqual([]);
     expect(r.errors()).toEqual([]);
   });
@@ -318,6 +319,74 @@ describe('where the announcements end and the sermon begins', () => {
     expect(r.guide.told).toEqual([]);
     expect(r.notes().filter((text) => text.includes('no picture of the first slides'))).toHaveLength(1);
     expect(r.errors()).toEqual([]);
+  });
+
+  it('does not open it into a prayer: asks again until nobody prays', async () => {
+    const r = await begin();
+    await r.announce();
+    await r.say('long ago said');
+    await r.pass(40);
+    r.reader.always = 6;
+    r.reader.praying = [true, true, true];
+    await r.say('father we thank you', 2);
+    expect(r.reader.prayingAsked).toEqual(['"father we thank you father we thank you"']);
+    await r.say('and we ask you', 5);
+    expect(r.reader.prayingAsked).toHaveLength(3); // four seconds apart
+    expect(r.shown()).toEqual(['alpha 1', 'news 0']);
+    expect(r.guide.told).toEqual(['leave the sermon']); // the listener may still find the edge
+    await r.say('amen so there was a man', 2);
+    expect(r.reader.prayingAsked).toHaveLength(4);
+    expect(r.shown().at(-1)).toBe('talk 0');
+    expect(r.notes().filter((text) => text.includes('somebody prays'))).toHaveLength(1);
+    expect(r.budget.spentUsd).toBeCloseTo((r.reader.asked.length + 4) * r.reader.costUsd);
+    expect(r.errors()).toEqual([]);
+  });
+
+  it('does not wait for a prayer when that is not answered', async () => {
+    for (const praying of [[new SpeakerError('no')], [true, new SpeakerError('no', { charged: true })]]) {
+      const r = await begin();
+      await r.announce();
+      r.reader.always = 6;
+      r.reader.praying = [...praying];
+      await r.say('father we thank you', 2 * praying.length);
+      expect(r.shown().at(-1)).toBe('talk 0');
+      expect(r.errors()).toEqual([]);
+    }
+  });
+
+  it('opens a sermon that waits when it has to give up', async () => {
+    const r = await begin();
+    await r.announce();
+    r.reader.answers = [6, 6];
+    r.reader.always = new SpeakerError('the key is not accepted', { forGood: true });
+    r.reader.praying = Array.from({ length: 20 }, () => true);
+    await r.say('father we thank you', 3);
+    expect(r.shown().at(-1)).toBe('talk 0');
+    expect(r.errors()).toHaveLength(1);
+  });
+
+  it('lets the listener open it during a prayer, and a person stay with the announcements', async () => {
+    const heard = await begin();
+    const moved = await begin();
+    for (const r of [heard, moved]) {
+      await r.announce();
+      r.reader.answers = [6, 6];
+      r.reader.always = 1;
+      r.reader.praying = [true, true];
+      await r.say('father we thank you', 2);
+      expect(r.shown()).toEqual(['alpha 1', 'news 0']);
+    }
+    await heard.part('sermon');
+    expect(heard.shown().at(-1)).toBe('talk 0');
+    const asked = heard.reader.prayingAsked.length;
+    await heard.say('there was a man', 6);
+    expect(heard.reader.prayingAsked).toHaveLength(asked);
+    expect(heard.shown().filter((slide) => slide === 'talk 0')).toHaveLength(1);
+
+    moved.reader.always = 5;
+    moved.presenter.operatorGoTo(5);
+    await moved.say('and one more thing', 8);
+    expect(moved.shown()).toEqual(['alpha 1', 'news 0']);
   });
 
   it('shows nothing of it while Seeker only watches', async () => {

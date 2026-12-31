@@ -47,6 +47,21 @@ after the operator put up the first sermon slide; the others were 28, 37 and 113
 Seeker's code was run with the answers recorded in that test: 5,171 questions with the same text, and the same slide changes and
 hand-over on all 19 Sundays. An answer that moved nothing had not been recorded and was taken to name the slide that was up.
 
+**Not into a prayer.** On one Sunday the two answers came during the prayer before the sermon, 216 seconds early. So the
+model is now asked first whether somebody is praying at that moment, with the last 40 seconds of the transcript, and again every
+four seconds until it says no. No answer counts as a no. The rule was replayed on 29 saved starts of the sermon from 19 Sundays,
+six times with fresh answers, each counted one second after it was asked:
+
+- That start came 15 to 25 seconds early instead of 216. The mark was 20, so **it missed the mark in some of the runs**: the
+  prayer was over, and the guest was still being introduced. This Sunday was known before; the rule was made because of it.
+- With the listener watching too, no other start moved by more than one second, except one that is now 20 instead of 26 seconds
+  early.
+- By the model alone, two starts came 16 seconds later, because of a prayer by the answers. The others moved by a second.
+- On nine more starts with real sound it was needed once, and answered no. That shows no harm, but it is no proof of the gain either.
+
+Asked at 300 moments, half of them in prayers found by a rule, it disagreed with the rule 37 times. Read by one person after
+the answers were known, about three of those were the model's mistakes.
+
 **The listener on this computer** watches for the same moment ([`edge.py`](../../../ears/seeker_ears/edge.py)), and whichever is
 first counts. It wakes when somebody says that the Word comes next, or introduces the preacher. The moment is then the first
 words after the prayer, or after the way to the front. It listens from one minute into the announcements until the sermon, and

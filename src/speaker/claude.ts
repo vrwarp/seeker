@@ -41,9 +41,19 @@ export interface SpeakerAnswer {
   usage: SpeakerUsage;
 }
 
+/** What is asked with yes or no: whether the talk is closing, or somebody praying. */
+export type YesNo = 'closing' | 'praying';
+
 /** Who is asked. Rejects with a `SpeakerError`. */
 export interface SlideReader {
   ask(question: SpeakerQuestion, signal: AbortSignal): Promise<SpeakerAnswer>;
+  /** A question that is answered with yes or no. `what`: the name of the answer. */
+  yes(
+    rules: AskingRules,
+    question: string,
+    signal: AbortSignal,
+    what: YesNo,
+  ): Promise<{ yes: boolean; usage: SpeakerUsage }>;
 }
 
 /** Who is asked about a sermon. */
@@ -53,12 +63,6 @@ export interface SermonReader extends SlideReader {
     slides: readonly SentSlide[],
     signal: AbortSignal,
   ): Promise<{ kinds: (SlideKind | null)[]; usage: SpeakerUsage }>;
-  /** A question that is answered with yes or no. */
-  yes(
-    rules: AskingRules,
-    question: string,
-    signal: AbortSignal,
-  ): Promise<{ yes: boolean; usage: SpeakerUsage }>;
 }
 
 /** `for-good`: it is no use to ask again. `charged`: it may have been charged though no answer came. */
@@ -154,15 +158,15 @@ const KIND_ANSWER = {
   },
 };
 
-const YES_ANSWER = {
+const yesAnswer = (what: YesNo) => ({
   type: 'json_schema' as const,
   schema: {
     type: 'object',
-    properties: { closing: { type: 'boolean' } },
-    required: ['closing'],
+    properties: { [what]: { type: 'boolean' } },
+    required: [what],
     additionalProperties: false,
   },
-};
+});
 
 const WORD_ANSWER = {
   type: 'json_schema' as const,
@@ -184,7 +188,7 @@ const WORD_ANSWER = {
   },
 };
 
-type Form = typeof WORD_ANSWER | typeof ANSWER | typeof KIND_ANSWER | typeof YES_ANSWER;
+type Form = typeof WORD_ANSWER | typeof ANSWER | typeof KIND_ANSWER | ReturnType<typeof yesAnswer>;
 
 export class ClaudeReader implements SermonReader, WordReader {
   readonly #client: Anthropic;
@@ -237,14 +241,14 @@ export class ClaudeReader implements SermonReader, WordReader {
     return { words: words.map(([found]) => found!.words.replace(/\s+/g, ' ').trim()), usage };
   }
 
-  async yes(rules: AskingRules, question: string, signal: AbortSignal) {
+  async yes(rules: AskingRules, question: string, signal: AbortSignal, what: YesNo) {
     const { message, usage } = await this.#send(
       rules,
       [{ type: 'text', text: question }],
-      YES_ANSWER,
+      yesAnswer(what),
       signal,
     );
-    return { yes: (answerIn(message) as { closing?: unknown } | null)?.closing === true, usage };
+    return { yes: (answerIn(message) as Partial<Record<YesNo, unknown>> | null)?.[what] === true, usage };
   }
 
   async #send(
