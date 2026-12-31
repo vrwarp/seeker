@@ -170,9 +170,11 @@ async function send(path, body) {
   if (!answer.ok) alert((await answer.json()).error);
 }
 
-$('script').addEventListener('click', (event) => {
+// Not a single click: one by accident would take the place away in the middle of a sermon.
+$('script').addEventListener('dblclick', (event) => {
   const i = event.target.dataset?.i;
-  if (i === undefined || String(getSelection())) return;
+  if (i === undefined) return;
+  getSelection().removeAllRanges(); // the browser has marked the word
   follows = true;
   $('back').hidden = true;
   send('/api/place', { word: Number(i) });
