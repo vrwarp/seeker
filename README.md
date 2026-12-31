@@ -233,6 +233,10 @@ brain:
   this computer by loosely comparing words, so paraphrasing is fine, and counts Claude's answers as further evidence. On 16
   recordings that was right 97 % of the time instead of 96 %. The text is not sent to Anthropic. A file older than six days
   is taken for last week's and not used.
+- **Without such a text**, Claude is asked once, at the start of the service, what will probably be said with each slide. That
+  takes the words of the slides only and costs about 0.2 cents. It is used on this computer while Claude doesn't answer, and for
+  nothing else. It is kept in the data folder (`slide-said`), so a restart doesn't ask again. If it fails, the console says so
+  and the slides' own words have to do.
 - **A person goes first.** After they move a slide, Seeker does nothing for five seconds and goes on from there.
 - **The first slide waits for the first item.** It is usually a welcome, and Claude's answers move it only after somebody has
   said something like "first of all", "this coming" or "let you know", or half a minute after the first answer that wanted to.
@@ -249,8 +253,9 @@ brain:
 - **If an answer hangs** for 2.5 seconds, the same question is sent once more beside the first, and the first answer counts. The
   one that is given up counts at the most it can cost.
 - **If Claude doesn't answer** (no key, no network, the money spent), Seeker follows on this computer alone, and the console
-  says so. On the same recordings that was right 93 % of the time with the text and 87 % by the slides' words alone (83 % on nine
-  others), so without the text it is only an emergency aid. It needs words on at least half of the slides.
+  says so. On the same recordings that was right 93 % of the time with the text, 91 % with what Claude expected to be said (87 % on
+  nine others) and 87 % by the slides' words alone (84 % on the nine). So without the text it is an emergency aid. It needs words
+  on at least half of the slides.
 - **If that isn't possible either**, the slide stays as it is and the console and journal say why (a single
   answer that fails is in the journal only): no key, no network, a slow answer, the
   money spent, or a prompt of more than 60,000 tokens.

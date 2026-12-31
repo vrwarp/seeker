@@ -7,7 +7,7 @@
  * the slides likelier that have it.
  */
 
-import { COMMON_WORDS, RARE_WORD } from './common-words.ts';
+import { COMMON_WORDS, LESS_COMMON_WORDS, RARE_WORD } from './common-words.ts';
 
 /** These are the numbers that were measured (docs/research/speaker-slides/README.md). */
 export const LOOSE = {
@@ -24,6 +24,8 @@ export const LOOSE = {
   /** How sure it takes to be to move a slide, with the model's answers and without. */
   sure: 0.8,
   sureAlone: 0.9,
+  /** What a word counts that was only expected to be said, where one on the slide counts 1. */
+  expected: 0.5,
 };
 
 type Bag = Map<string, number>;
@@ -40,12 +42,16 @@ export function wordsOf(text: string): string[] {
 
 /** How likely a word is in any talk. */
 const usual = (word: string): number => (COMMON_WORDS.get(word) ?? RARE_WORD) / 10_000;
+const usualInTalk = (word: string): number =>
+  (COMMON_WORDS.get(word) ?? LESS_COMMON_WORDS.get(word) ?? RARE_WORD) / 10_000;
 
 function bagOf(text: string): Bag {
   const bag: Bag = new Map();
   for (const word of wordsOf(text)) bag.set(word, (bag.get(word) ?? 0) + 1);
   return bag;
 }
+
+const sizeOf = (bag: Bag): number => [...bag.values()].reduce((sum, count) => sum + count, 0) || 1;
 
 /** How much two texts have in common; rare words count more. */
 function likeness(a: Bag, b: Bag): number {
@@ -85,8 +91,10 @@ export function pairUp(slides: readonly Bag[], paragraphs: readonly Bag[]): numb
 
 export class LoosePlace {
   readonly #bags: Bag[];
-  readonly #sizes: number[];
+  #sizes: number[];
+  #usual = usual;
   readonly #steps: number[][];
+  readonly #useful: boolean;
   /** How likely each slide is, as logarithms; the likeliest has 0. */
   #likely: number[];
   #heard: string[] = [];
@@ -100,7 +108,8 @@ export class LoosePlace {
       for (const [word, count] of texts[paragraph] ?? [])
         this.#bags[at]!.set(word, (this.#bags[at]!.get(word) ?? 0) + count);
     });
-    this.#sizes = this.#bags.map((bag) => [...bag.values()].reduce((sum, count) => sum + count, 0) || 1);
+    this.#sizes = this.#bags.map(sizeOf);
+    this.#useful = this.#bags.filter((bag) => bag.size >= 3).length >= this.#bags.length / 2;
     const count = slides.length;
     const others = Math.max(1, count - 1);
     const leave = 1 / LOOSE.stay;
@@ -117,7 +126,15 @@ export class LoosePlace {
 
   /** Whether there are words to go by: on half of the slides at least. */
   get useful(): boolean {
-    return this.#bags.filter((bag) => bag.size >= 3).length >= this.#bags.length / 2;
+    return this.#useful;
+  }
+
+  /** What will probably be said with each slide counts from now on as well, but less than what is on it. */
+  expect(said: readonly string[]): void {
+    for (const [at, bag] of this.#bags.entries())
+      for (const word of wordsOf(said[at] ?? '')) bag.set(word, (bag.get(word) ?? 0) + LOOSE.expected);
+    this.#sizes = this.#bags.map(sizeOf);
+    this.#usual = usualInTalk;
   }
 
   /** This slide it is, whatever was heard before. Positions from 1. */
@@ -144,7 +161,7 @@ export class LoosePlace {
       ),
     );
     for (const word of this.#heard) {
-      const least = usual(word);
+      const least = this.#usual(word);
       likely = likely.map((value, at) => {
         const share = (this.#bags[at]!.get(word) ?? 0) / this.#sizes[at]!;
         return value + Math.min(LOOSE.most, Math.log(1 - LOOSE.own + (LOOSE.own * share) / least));

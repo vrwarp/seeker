@@ -6,7 +6,8 @@
 import { readFile } from 'node:fs/promises';
 import Anthropic from '@anthropic-ai/sdk';
 import { type Clock, systemClock } from '../core/clock.ts';
-import { type AskingRules, READING } from './rules.ts';
+import { type AskingRules, READING, SAID } from './rules.ts';
+import type { SaidWriter } from './said.ts';
 import type { WordReader } from './words.ts';
 import { KINDS, SLIDE_KINDS, type SlideKind } from './sermon-rules.ts';
 
@@ -201,9 +202,34 @@ const WORD_ANSWER = {
   },
 };
 
-type Form = typeof WORD_ANSWER | typeof ANSWER | typeof KIND_ANSWER | ReturnType<typeof yesAnswer>;
+const SAID_ANSWER = {
+  type: 'json_schema' as const,
+  schema: {
+    type: 'object',
+    properties: {
+      slides: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { said: { type: 'string' } },
+          required: ['said'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['slides'],
+    additionalProperties: false,
+  },
+};
 
-export class ClaudeReader implements SermonReader, WordReader {
+type Form =
+  | typeof SAID_ANSWER
+  | typeof WORD_ANSWER
+  | typeof ANSWER
+  | typeof KIND_ANSWER
+  | ReturnType<typeof yesAnswer>;
+
+export class ClaudeReader implements SermonReader, WordReader, SaidWriter {
   readonly #client: Anthropic;
   readonly #clock: Clock;
 
@@ -255,6 +281,17 @@ export class ClaudeReader implements SermonReader, WordReader {
     if (read.length !== pictures.length || words.some((found) => found.length !== 1))
       throw new SpeakerError('the words on the slides were not answered', { charged: true });
     return { words: words.map(([found]) => found!.words.replace(/\s+/g, ' ').trim()), usage };
+  }
+
+  async said(slides: readonly string[], signal = new AbortController().signal) {
+    const content = pictured(
+      slides.map((words) => ({ words, picture: null })),
+      '(none)',
+    );
+    content.push({ type: 'text', text: `${SAID.question} Exactly ${slides.length} entries.` });
+    const { message, usage } = await this.#send(SAID, content, SAID_ANSWER, signal);
+    const told = (answerIn(message) as { slides?: { said: string }[] } | null)?.slides ?? [];
+    return { said: told.map(({ said }) => said), usage };
   }
 
   async yes(rules: AskingRules, question: string, signal: AbortSignal, what: YesNo, twice?: () => boolean) {

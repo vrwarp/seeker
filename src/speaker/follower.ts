@@ -24,6 +24,7 @@ import {
 import { LOOSE, LoosePlace } from './loose.ts';
 import type { PictureSource } from './pictures.ts';
 import { type PrayingRules, SPEAKER_RULES, type SpeakerRules, Votes } from './rules.ts';
+import type { SaidWords } from './said.ts';
 import { inOneLine, type Note, readAhead, sentSlides, toRead, wordlessOf, wordsOf } from './slides.ts';
 import type { PictureWords } from './words.ts';
 
@@ -108,6 +109,8 @@ export interface SpeakerSlidesOptions {
    * rejects with what is wrong with them. They are not sent to the model.
    */
   onThisComputer?: { text: () => Promise<string[] | null> };
+  /** Has written before the service what will probably be said, for following on this computer without such a text. */
+  said?: SaidWords;
   /** For tests. */
   rules?: Partial<Record<ServicePart, SpeakerRules>>;
 }
@@ -161,11 +164,34 @@ export class SpeakerSlides implements SpeakerFollower {
   }
 
   async prepare(decks: ReadonlyMap<ServicePart, Deck>, note: Note, signal: AbortSignal): Promise<void> {
+    // That takes long, and the first slides of the sermon need not wait for it.
+    const writing: Promise<void>[] = [];
     for (const [part, deck] of decks) {
       const count = part === 'sermon' ? this.#rules('announcements')?.sermon?.slides : undefined;
-      if (this.follows(part)) await readAhead(deck, this.#options, note, signal);
-      else if (count && this.follows('announcements') && decks.has('announcements'))
+      if (this.follows(part)) {
+        const words = await readAhead(deck, this.#options, note, signal);
+        if (words) writing.push(this.#sayAhead(deck, words, note, signal));
+      } else if (count && this.follows('announcements') && decks.has('announcements'))
         await this.#firstOf(deck, count, note, signal).catch(() => undefined); // said when it is needed
+    }
+    await Promise.all(writing);
+  }
+
+  /** Has written what will probably be said. Not where a text is given, also when that cannot be used. */
+  async #sayAhead(deck: Deck, words: readonly string[], note: Note, signal: AbortSignal): Promise<void> {
+    const { said, onThisComputer, budget } = this.#options;
+    if (!said || !onThisComputer) return;
+    const text = await onThisComputer.text().catch(() => undefined); // said when the deck is up
+    if (text !== null || signal.aborted) return;
+    try {
+      if (await said.prepare(shownOf(deck, words), budget, signal))
+        note(`Prepared what will probably be said for "${deck.title}", for when Anthropic does not answer`);
+    } catch (error) {
+      if (!signal.aborted)
+        note(
+          `What will probably be said for "${deck.title}" could not be prepared: ${(error as Error).message}. ` +
+            'When Anthropic does not answer, the words of the slides have to do',
+        );
     }
   }
 
@@ -193,7 +219,7 @@ export class SpeakerSlides implements SpeakerFollower {
     if (!this.#options.onThisComputer) return null;
     const text = await this.#options.onThisComputer.text().catch((error: Error) => {
       note(`The slides are followed without it: ${error.message}`);
-      return null;
+      return undefined;
     });
     // Mostly they were read before the service. Without pictures, or without an answer, it is the slides' own words.
     const { pictures } = this.#options;
@@ -207,7 +233,12 @@ export class SpeakerSlides implements SpeakerFollower {
     ]);
     const slides = words.filter((_, at) => deck.slides[at]!.enabled);
     const place = new LoosePlace(slides, text ?? []);
-    if (place.useful) return { place, leads: text !== null };
+    if (place.useful) {
+      // Mostly it is there already. When it comes later, it counts from then on.
+      if (text === null)
+        void this.#options.said?.of(shownOf(deck, words)).then((said) => said && place.expect(said));
+      return { place, leads: Boolean(text) };
+    }
     note(`Too few slides of "${deck.title}" have words to follow them on this computer`);
     return null;
   }
@@ -246,6 +277,10 @@ export class SpeakerSlides implements SpeakerFollower {
     return (this.#options.rules ?? SPEAKER_RULES)[part];
   }
 }
+
+/** The words of the slides that are shown, as they are sent. */
+const shownOf = (deck: Deck, words: readonly string[]): string[] =>
+  words.filter((_, at) => deck.slides[at]!.enabled).map(inOneLine);
 
 class Run implements SpeakerRun {
   readonly #rules: SpeakerRules;

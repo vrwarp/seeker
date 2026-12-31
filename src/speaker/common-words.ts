@@ -29,14 +29,37 @@ order:5 provid:5 speaker:5 these:5 use:5 visit:5 assistant:5 book:5 bridg:5 issu
 additional:4 both:4 comment:4 fifth:4 gospel:4 outside:4 read:4 say:4 shop:4
 `;
 
-export const COMMON_WORDS: ReadonlyMap<string, number> = new Map(
-  COUNTS.trim()
-    .split(/\s+/)
-    .map((entry) => {
-      const [word, count] = entry.split(':');
-      return [word!, Number(count)];
-    }),
-);
+const countsOf = (list: string): ReadonlyMap<string, number> =>
+  new Map(
+    list
+      .trim()
+      .split(/\s+/)
+      .map((entry) => {
+        const [word, count] = entry.split(':');
+        return [word!, Number(count)];
+      }),
+  );
+
+export const COMMON_WORDS = countsOf(COUNTS);
+
+/**
+ * Less common ones, for when what will probably be said counts as well (`said.ts`): that has them on many slides, where they
+ * say little. Counted in the same talks, in at least 4 of them and in such texts for at least 3; without names.
+ */
+export const LESS_COMMON_WORDS = countsOf(`
+sunday:39 online:33 website:28 youre:27 thing:23 reopen:19 vaccinat:17 familie:16 christ:15 friday:11 clas:11
+bible:10 jesu:8 july:8 ask:7 bread:7 facebook:7 fall:7 october:7 comfortable:6 think:6 retreat:6 speak:6 mov:6
+fellowship:5 nursery:5 weekend:5 whether:5 youtube:5 coronaviru:5 email:5 monday:5 morning:5 need:5 okay:5
+part:5 preschool:5 safe:5 share:5 welcom:5 friend:4 guest:4 hear:4 life:4 park:4 pick:4 place:4 point:4 relief:4
+she:4 supplie:4 ten:4 thursday:4 update:4 vision:4 along:4 another:4 bless:4 cant:4 communion:4 cost:4
+everybody:4 few:4 hall:4 hi:4 inspection:4 juice:4 merge:4 off:4 prepare:4 sanctuary:4 send:4 serve:4 support:4
+activitie:3 audio:3 care:3 greet:3 harvest:3 he:3 her:3 leader:3 limit:3 mask:3 minute:3 small:3 someth:3 tak:3
+thankful:3 vacation:3 wait:3 whole:3 addres:3 close:3 death:3 enrollment:3 fee:3 find:3 finish:3 furniture:3
+installation:3 item:3 marriage:3 november:3 option:3 project:3 screen:3 someone:3 stay:3 term:3 tune:3 turn:3
+visual:3 watch:3 wine:3 begin:2 bow:2 celebrate:2 far:2 fire:2 learn:2 material:2 neighbor:2 partial:2
+resource:2 rock:2 shar:2 sister:2 soon:2 answer:2 deadline:2 devotional:2 faq:2 fundraiser:2 giv:2 heart:2
+opportunity:2 real:2 rebuild:2 recovery:2 restore:2 resurrection:2 zoom:2
+`);
 
 /** The same for a word that is not in the list. */
 export const RARE_WORD = 0.2;

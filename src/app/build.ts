@@ -41,6 +41,7 @@ import { SermonSlides } from '../speaker/sermon.ts';
 import { SERMON } from '../speaker/sermon-rules.ts';
 import { ClaudeReader, readKey } from '../speaker/claude.ts';
 import { Budget, SpeakerSlides } from '../speaker/follower.ts';
+import { SaidWords } from '../speaker/said.ts';
 import { readParagraphs } from '../speaker/text.ts';
 import { PictureWords } from '../speaker/words.ts';
 import { FolderPictures, PresenterPictures, shrink } from '../speaker/pictures.ts';
@@ -220,6 +221,7 @@ export function buildSpeaker(config: AnnouncementsConfig, presenter: Presenter, 
     shrink,
     budget: new Budget(maxUsd),
     withoutPictures: withoutPictures === 'words',
+    said: new SaidWords({ writer: reader, folder: join(data, 'slide-said') }),
     onThisComputer: { text: async () => (text ? readParagraphs(text) : null) },
   });
 }
