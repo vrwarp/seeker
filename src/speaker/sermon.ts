@@ -279,8 +279,9 @@ class SermonRun implements SpeakerRun {
     this.#asking = true;
     this.#news = false;
     try {
-      const answer = await reader.ask(question, signal);
-      this.#options.budget.add(answer.usage.costUsd);
+      const { budget } = this.#options;
+      const answer = await budget.during(most, (twice) => reader.ask(question, signal, twice));
+      budget.add(answer.usage.costUsd);
       let { slide } = answer;
       if (slide !== null && slide !== from && !late()) {
         // It is asked twice more at once, and moves something only if it says the same each time.
@@ -296,7 +297,7 @@ class SermonRun implements SpeakerRun {
     } catch (error) {
       const failed = asSpeakerError(error);
       // Whether it was charged is not known then. Better to stop too early than to spend too much.
-      const costUsd = failed.charged ? most : 0;
+      const costUsd = failed.times * most;
       this.#options.budget.add(costUsd);
       if (signal.aborted) return;
       this.#context.answered({
@@ -313,11 +314,13 @@ class SermonRun implements SpeakerRun {
   /** What it says to the same question once more; null when it says nothing. */
   async #again(reader: SermonReader, question: SpeakerQuestion, most: number) {
     try {
-      const answer = await reader.ask(question, this.#abort.signal);
+      const answer = await this.#options.budget.during(most, (twice) =>
+        reader.ask(question, this.#abort.signal, twice),
+      );
       this.#besides(answer.usage.costUsd);
       return answer.slide;
     } catch (error) {
-      if (asSpeakerError(error).charged) this.#besides(most);
+      this.#besides(asSpeakerError(error).times * most);
       return null;
     }
   }
@@ -355,11 +358,13 @@ class SermonRun implements SpeakerRun {
         const most = mostItCosts({ rules, slides: [], lines: [], question });
         if (!this.#options.budget.allows(most)) return false;
         try {
-          const answer = await reader.yes(rules, question, this.#abort.signal, 'closing');
+          const answer = await this.#options.budget.during(most, (twice) =>
+            reader.yes(rules, question, this.#abort.signal, 'closing', twice),
+          );
           this.#besides(answer.usage.costUsd);
           return answer.yes;
         } catch (error) {
-          if (asSpeakerError(error).charged) this.#besides(most);
+          this.#besides(asSpeakerError(error).times * most);
           return false;
         }
       }),

@@ -246,6 +246,8 @@ brain:
   In tests this helped on the one Sunday it was made for, which still opened up to 25 seconds early (the mark was 20), and did no
   harm on the others.
 - **It ends** when the sermon begins or Seeker opens the next song. An answer that comes after that is not used.
+- **If an answer hangs** for 2.5 seconds, the same question is sent once more beside the first, and the first answer counts. The
+  one that is given up counts at the most it can cost.
 - **If Claude doesn't answer** (no key, no network, the money spent), Seeker follows on this computer alone, and the console
   says so. On the same recordings that was right 93 % of the time with the text and 87 % by the slides' words alone (83 % on nine
   others), so without the text it is only an emergency aid. It needs words on at least half of the slides.

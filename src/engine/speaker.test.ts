@@ -658,6 +658,20 @@ describe('when it does not work', () => {
     expect(r.notes().filter((text) => text.includes('Anthropic'))).toEqual([]);
   });
 
+  it('counts both when a question was sent twice and neither was answered', async () => {
+    const spent: number[] = [];
+    for (const times of [1, 2]) {
+      const r = await begin();
+      await r.announce();
+      r.reader.answers = [new SpeakerError('no answer', { charged: true, times })];
+      r.reader.always = 1;
+      await r.say('we have a picnic', 1);
+      spent.push(r.answers()[0]!.costUsd);
+    }
+    expect(spent[0]).toBeGreaterThan(0);
+    expect(spent[1]).toBeCloseTo(2 * spent[0]!, 9);
+  });
+
   it('stops before more is spent than was allowed', async () => {
     const r = await begin({ speaker: { budget: new Budget(0.004) } });
     await r.announce();

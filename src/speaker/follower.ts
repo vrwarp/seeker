@@ -45,6 +45,8 @@ const AGREED_MS = 30_000;
 export class Budget {
   readonly mostUsd: number;
   #spentUsd = 0;
+  /** What the questions that are on their way can cost at most. */
+  #openUsd = 0;
 
   constructor(mostUsd: number) {
     this.mostUsd = mostUsd;
@@ -65,6 +67,25 @@ export class Budget {
 
   add(usd: number): void {
     this.#spentUsd += usd;
+  }
+
+  /**
+   * Asks a question that costs `most` at most. `twice` says whether it may be sent once more beside itself: only if there is
+   * enough for everything that is on its way. What it did cost is for the caller to add.
+   */
+  async during<T>(most: number, ask: (twice: () => boolean) => Promise<T>): Promise<T> {
+    let mine = most;
+    this.#openUsd += most;
+    try {
+      return await ask(() => {
+        if (!this.allows(this.#openUsd + most)) return false;
+        mine += most;
+        this.#openUsd += most;
+        return true;
+      });
+    } finally {
+      this.#openUsd -= mine;
+    }
   }
 }
 
@@ -446,7 +467,7 @@ class Run implements SpeakerRun {
     this.#asking = true;
     this.#news = false;
     try {
-      const answer = await reader.ask(question, signal);
+      const answer = await this.#budget.during(most, (twice) => reader.ask(question, signal, twice));
       this.#budget.add(answer.usage.costUsd);
       const late = signal.aborted || namedAnew !== this.#namedAnew;
       this.#report(answer, at, clock.now() - started, late);
@@ -459,7 +480,7 @@ class Run implements SpeakerRun {
     } catch (error) {
       const failed = error instanceof SpeakerError ? error : new SpeakerError('something went wrong');
       // Whether it was charged is not known then. Better to stop too early than to spend too much.
-      const costUsd = failed.charged ? most : 0;
+      const costUsd = failed.times * most;
       this.#budget.add(costUsd);
       if (signal.aborted) return;
       this.#context.answered({
@@ -542,11 +563,14 @@ class Run implements SpeakerRun {
     const most = mostItCosts({ rules, slides: [], lines: [], question });
     if (!this.#budget.allows(most)) return false;
     try {
-      const { yes, usage } = await this.#asked.reader.yes(rules, question, signal, 'praying');
+      const { reader } = this.#asked;
+      const { yes, usage } = await this.#budget.during(most, (twice) =>
+        reader.yes(rules, question, signal, 'praying', twice),
+      );
       this.#besides(usage.costUsd);
       return yes;
     } catch (error) {
-      if (!(error instanceof SpeakerError) || error.charged) this.#besides(most);
+      this.#besides(error instanceof SpeakerError ? error.times * most : most);
       return false;
     }
   }
