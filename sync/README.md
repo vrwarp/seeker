@@ -19,7 +19,7 @@ not**: there, scripts only check the answers.
 - **Reading:** verses that are on the slides and not in the script are recognised, and a tag says which they are.
 - **The next mark** of the script, how many words away it is, and what comes up with it, are at the top. Small numbers
   in the script are its slides; the one that is up is filled.
-- **Click a word** to say "here". **From the top** starts again, for when the sermon begins.
+- **Double-click a word** to say "here"; a single click does nothing. **From the top** starts again, for when the sermon begins.
 
 Everything runs on this computer. No sound, no words and no script leave it. One thing can be allowed to: pictures of slides,
 see [Slides](#slides).

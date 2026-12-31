@@ -157,15 +157,13 @@ main .here {
   border-left-color: color-mix(in srgb, var(--said) calc(var(--k) * 100%), transparent);
 }
 .w {
-  cursor: pointer;
+  cursor: default;
+  touch-action: manipulation; /* a double tap is for the word, not for zooming */
   border-radius: 3px;
   transition:
     color 0.9s ease-out,
     background-color 0.9s ease-out,
     box-shadow 0.9s ease-out;
-}
-.w:hover {
-  background: #333;
 }
 .w.passed {
   color: var(--passed);
