@@ -46,6 +46,30 @@ seconds before their end. While the model answers, those rules wait, except that
 minutes, the usual limit, would have been too short here: on 7 of the 19 it took longer than that until the sermon began. That
 limit still holds once the model hasn't answered for a minute.
 
+## Following on this computer
+
+[`loose.ts`](../../../src/speaker/loose.ts) follows without a model. Every slide has a bag of words: its own, and those of the
+paragraph that fits it in the text the speaker was given, if there is one. Each word heard makes the slides likelier that have
+it; once a second the talk may go on to another slide. The model's answers can be added as evidence.
+
+The settings were chosen on 17 talks and checked on 16 others, with two unused slides in each. These are the figures of
+Seeker's code, with the model's recorded answers coming 0.7 s after each question:
+
+| 16 talks                                  | With 10 s allowed | With none | Ahead |
+| ----------------------------------------- | ----------------: | --------: | ----: |
+| This computer, with the text and Claude   |            96.6 % |    82.5 % | 1.0 % |
+| Claude alone                              |            95.6 % |    79.5 % | 0.7 % |
+| This computer, with the text              |            93.4 % |    80.4 % | 1.9 % |
+| This computer, only the slides' words     |            86.6 % |    74.1 % | 4.1 % |
+
+- One point more than Claude alone is little on 16 talks. On the 17 talks of the settings it was 93.0 % against 91.8 %.
+- In the experiment, on 9 further Sundays, the slides' words alone reached 83.4 %, below the mark of 85 %. So without the text,
+  this computer only steps in while Claude doesn't answer.
+- The recorded answers were given to questions that named the slide Claude itself had chosen. Here the question names the slide
+  both arrive at, which may change some answers. That was not tried with the real model.
+- How often words are said in general comes from a short list ([`common-words.ts`](../../../src/speaker/common-words.ts)): counts
+  of ordinary words from the 17 talks, without names.
+
 ## What these numbers do not say
 
 - Recordings only. Nobody has watched it run a room.

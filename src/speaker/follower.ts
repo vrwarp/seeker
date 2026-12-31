@@ -3,6 +3,9 @@
  * what was said so far, and names the slide that should be up. `rules.ts` says what is asked and what is done with the
  * answers, `claude.ts` does the asking.
  *
+ * Beside it, `loose.ts` follows on this computer. With the text that was given to whoever speaks, that is what moves the
+ * slides, and the model's answers are part of its evidence. Without the text it only steps in while the model is silent.
+ *
  * It only wishes for slides. The engine puts them up, through the same guards as everything else, and says what is
  * really on the screen. Whatever goes wrong here, the slide stays as it is and a person moves it: no key, no pictures,
  * no answer in time, the money spent.
@@ -17,6 +20,7 @@ import {
   SpeakerError,
   type SpeakerQuestion,
 } from './claude.ts';
+import { LOOSE, LoosePlace } from './loose.ts';
 import type { PictureSource } from './pictures.ts';
 import { SPEAKER_RULES, type SpeakerRules, Votes } from './rules.ts';
 
@@ -29,6 +33,8 @@ export const MOST_TOKENS = 60_000;
 const LONGEST_WAIT_MS = 30_000;
 /** A wish that was not granted is not made again before this. */
 const WISH_AGAIN_MS = 10_000;
+/** Still on the slide a person went to after this, it agrees with them. */
+const AGREED_MS = 30_000;
 
 /** What may be spent in one service, and what was. */
 export class Budget {
@@ -69,6 +75,11 @@ export interface SpeakerSlidesOptions {
   budget: Budget;
   /** Follow by the words of the slides where there are no pictures. Not measured. */
   withoutPictures?: boolean;
+  /**
+   * Follow on this computer as well. `text`: the paragraphs that were given to whoever speaks, null if there are none;
+   * rejects with what is wrong with them. They are not sent to the model.
+   */
+  onThisComputer?: { text: () => Promise<string[] | null> };
   /** For tests. */
   rules?: Partial<Record<ServicePart, SpeakerRules>>;
 }
@@ -76,6 +87,12 @@ export interface SpeakerSlidesOptions {
 type Slides = SpeakerQuestion['slides'];
 
 /** What the questions about a deck have in common. */
+interface Loose {
+  place: LoosePlace;
+  /** It has the text, so that it is better than the model alone. */
+  leads: boolean;
+}
+
 interface Asked {
   reader: SlideReader;
   slides: Slides;
@@ -101,7 +118,9 @@ export class SpeakerSlides implements SpeakerFollower {
     await this.#options.reader();
     const slides = await this.slides(deck);
     const pictured = slides.filter(({ picture }) => picture).length;
-    const has = `${slides.length} slides, ${pictured} with a picture`;
+    const text = await this.#options.onThisComputer?.text();
+    const and = text ? `, and a text of ${text.length} paragraphs that stays on this computer` : '';
+    const has = `${slides.length} slides, ${pictured} with a picture${and}`;
     const rules = this.#rules('announcements')?.sermon;
     if (!sermon || !rules) return has;
     try {
@@ -128,7 +147,20 @@ export class SpeakerSlides implements SpeakerFollower {
         return { reader, slides };
       }
     };
-    return new Run(rules, this.#options.budget, context, prepare);
+    return new Run(rules, this.#options.budget, context, () => this.#loose(context), prepare);
+  }
+
+  async #loose({ deck, note }: SpeakerContext): Promise<Loose | null> {
+    if (!this.#options.onThisComputer) return null;
+    const text = await this.#options.onThisComputer.text().catch((error: Error) => {
+      note(`The slides are followed without it: ${error.message}`);
+      return null;
+    });
+    const slides = deck.slides.filter((slide) => slide.enabled).map((slide) => slide.text);
+    const place = new LoosePlace(slides, text ?? []);
+    if (place.useful) return { place, leads: text !== null };
+    note(`Too few slides of "${deck.title}" have words to follow them on this computer`);
+    return null;
   }
 
   /** The slides that are shown, as they are sent. Rejects when they are not enough to go by. */
@@ -200,6 +232,9 @@ class Run implements SpeakerRun {
   readonly #votes: Votes;
   readonly #startedAt: number;
   #asked: Asked | null = null;
+  #loose: Loose | null = null;
+  /** The model is not asked any more. */
+  #alone = false;
   /** Whether the sermon would be noticed now. */
   #listening = false;
 
@@ -227,6 +262,7 @@ class Run implements SpeakerRun {
     rules: SpeakerRules,
     budget: Budget,
     context: SpeakerContext,
+    loose: () => Promise<Loose | null>,
     prepare: (signal: AbortSignal) => Promise<Asked>,
   ) {
     this.#rules = rules;
@@ -239,18 +275,31 @@ class Run implements SpeakerRun {
     this.#startedAt = context.clock.now();
     this.#since = this.#startedAt;
     this.screen(context.deck.currentIndex, false);
-    prepare(this.#abort.signal).then(
-      (asked) => {
-        this.#asked = asked;
-      },
-      (error: Error) => this.#giveUp(error.message),
-    );
+    void this.#prepare(loose, prepare);
     void this.#listen();
+  }
+
+  async #prepare(
+    loose: () => Promise<Loose | null>,
+    prepare: (signal: AbortSignal) => Promise<Asked>,
+  ): Promise<void> {
+    const { signal } = this.#abort;
+    try {
+      this.#loose = await loose();
+      if (this.#loose) {
+        if (this.#at !== null) this.#loose.place.is(this.#at);
+        void this.#follow(this.#loose);
+      }
+      this.#asked = await prepare(signal);
+    } catch (error) {
+      this.#giveUp((error as Error).message);
+    }
   }
 
   hear(text: string): void {
     const said = inOneLine(text);
     if (said === '' || this.#abort.signal.aborted) return;
+    this.#loose?.place.hear(said);
     this.#words.push(said);
     this.#lately.push({ at: this.#context.clock.now(), text: said });
   }
@@ -266,6 +315,7 @@ class Run implements SpeakerRun {
     this.#turn += 1;
     this.#votes.clear();
     this.#wish = null;
+    if (byPerson && position !== null) this.#loose?.place.is(position);
     if (position === null) this.#listens(false);
   }
 
@@ -295,7 +345,27 @@ class Run implements SpeakerRun {
       this.#write();
       const now = this.#context.clock.now();
       if (!this.#news || this.#asking || now < this.#notBefore || this.#context.yielding()) continue;
-      if (this.#asked && this.#at !== null) void this.#ask(this.#asked, this.#at);
+      if (this.#asked && !this.#alone && this.#at !== null) void this.#ask(this.#asked, this.#at);
+    }
+  }
+
+  /** Once a second, on this computer. */
+  async #follow({ place, leads }: Loose): Promise<void> {
+    const { clock, yielding } = this.#context;
+    const { signal } = this.#abort;
+    while (!signal.aborted) {
+      try {
+        await clock.sleep(1000, signal);
+      } catch {
+        return;
+      }
+      const { position, sure } = place.second();
+      const silent = this.#alone || this.#failures > 1;
+      if (this.#at === null || yielding() || !(leads || silent)) continue;
+      if (position === this.#at) {
+        // Where a person went it begins at once, so that this says something only after a while.
+        if (clock.now() - this.#since > AGREED_MS) this.#left = null;
+      } else if (sure >= (silent ? LOOSE.sureAlone : LOOSE.sure)) void this.#wishFor(this.#at, position);
     }
   }
 
@@ -371,7 +441,16 @@ class Run implements SpeakerRun {
     const now = clock.now();
     if (to === at) this.#left = null;
     const enough = this.#votes.count({ from: at, to, upMs: now - this.#since, before: this.#before });
-    if (!enough || to === this.#left) return;
+    if (!this.#ofSermon(to)) {
+      this.#loose?.place.answer(to);
+      if (this.#loose?.leads) return;
+    }
+    if (enough) await this.#wishFor(at, to);
+  }
+
+  async #wishFor(at: number, to: number): Promise<void> {
+    if (to === this.#left) return;
+    const now = this.#context.clock.now();
     const move = `${at}>${to}`;
     if (this.#wish?.move === move && now - this.#wish.at < WISH_AGAIN_MS) return;
     this.#wish = { move, at: now };
@@ -407,11 +486,20 @@ class Run implements SpeakerRun {
     // One that is made up for two seconds later is in the journal only.
     if (this.#failures !== 2) return;
     this.#listens(false);
-    this.#context.fault(`${error.message}. The slides stay as they are until it does; a person moves them`);
+    const until = this.#loose
+      ? 'Until it does, the slides are followed on this computer alone'
+      : 'The slides stay as they are until it does; a person moves them';
+    this.#context.fault(`${error.message}. ${until}`);
   }
 
   #giveUp(why: string): void {
     if (this.#abort.signal.aborted) return;
+    if (this.#loose) {
+      this.#alone = true;
+      this.#listens(false);
+      this.#context.fault(`The slides are followed on this computer alone: ${why}`);
+      return;
+    }
     this.stop();
     this.#context.fault(`Seeker leaves these slides alone, and a person moves them: ${why}`);
   }
