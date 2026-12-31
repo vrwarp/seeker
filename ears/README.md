@@ -61,7 +61,8 @@ ears/.venv/bin/seeker-ears --download --service --second-ear
 ```
 
 It gets the sound in pieces of 5 to 10 seconds, cut where it is quietest ([`second_ear.py`](seeker_ears/second_ear.py)). It
-takes about 1.6 GB of memory all the time, and the graphics chip only in those minutes. On twelve recorded
+takes about 1.6 GB of memory all the time, and the graphics chip only in those minutes: about a second for each piece on a
+MacBook Air (M4) that was busy with other work too, so the listener is up to two seconds behind now and then, while nobody sings. On twelve recorded
 services with nothing cut out, and with something following the slides of the announcements, the sermon was noticed within 20
 seconds on nine with the quick model alone and on all twelve with both. These recordings were also used to tune it.
 

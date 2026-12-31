@@ -70,8 +70,8 @@ class Transcriber:
 
 
 class SecondEar:
-    """Give it every second of sound while it is wanted. It listens in the caller's thread, a third of a second or
-    so for each piece: it shares the graphics chip with the letters, and two threads must not use that at once."""
+    """Give it every second of sound while it is wanted. It listens in the caller's thread, about a second
+    for each piece: it shares the graphics chip with the letters, and two threads must not use that at once."""
 
     def __init__(self, transcribe: Callable[[np.ndarray], str]):
         self._transcribe = transcribe
