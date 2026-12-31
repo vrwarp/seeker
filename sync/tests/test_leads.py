@@ -1,7 +1,10 @@
+from pathlib import Path
+
 import numpy as np
 
-from seeker_sync.follower import FRESH, MID_SENTENCE, Follower
-from seeker_sync.leads import Lately, count, tell
+from seeker_sync.conventions import load
+from seeker_sync.follower import EASIER, EASIER_FOR, FRESH, MID_SENTENCE, Follower
+from seeker_sync.leads import LAST, Lately, count, tell
 from seeker_sync.learn import Seen, look, meanings
 from seeker_sync.script import from_text
 from seeker_sync.shorthand import Learned
@@ -59,17 +62,35 @@ def test_a_file_from_before_teaches_nothing_about_it(tmp_path):
     assert not meanings([Seen.load(tmp_path / "old.json")]).leads
 
 
-def test_a_lead_brings_the_next_mark_up():
-    script = from_text(SCRIPT, "x")
-    mark = script.marks[0].first
+def test_what_leads_into_a_point_makes_it_easier_to_reach():
+    follower = Follower(from_text(SCRIPT, "x"), learned=Learned(leads={"so look": 9.0}))
+    first = int(np.searchsorted(follower._words, follower._marks[0].first)) + 1
 
-    def after(leads):
-        follower = Follower(script, learned=Learned(leads=leads))
-        for word in "the zebra climbs mountains under orange clouds. So look".split():
+    def way():
+        return follower._passing(np.array([first]), np.array([[first - 1]])).item()
+
+    for word in "the zebra climbs mountains under orange clouds. So".split():
+        follower.hear(word)
+    assert way() == 1
+    follower.hear("look")
+    assert way() == EASIER and follower.word < follower._marks[0].first
+    for _ in range(LAST + EASIER_FOR):
+        follower.hear("well")
+    assert way() == MID_SENTENCE
+
+
+def test_what_leads_into_verses_brings_them_up():
+    speaker = load(Path(__file__).parent.parent / "examples" / "speaker.yaml")
+    script = from_text(SCRIPT + "[[[15:3-7]]]\nPenguin builds bridges\n", "x", speaker)
+    verses = script.marks[1]
+
+    def after(verses):
+        follower = Follower(script, learned=Learned(verses=verses))
+        for word in "the zebra climbs mountains under orange clouds. The giraffe swims rivers. So look".split():
             follower.hear(word)
         return follower.word
 
-    assert after({}) < mark == after({"so look": 9.0})
+    assert verses.reading and after({}) < verses.first == after({"so look": 9.0})
 
 
 def test_marks_are_seldom_passed_in_mid_sentence():

@@ -36,6 +36,8 @@ class Seen:
     words: dict[str, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
     there: Counter[str] = field(default_factory=Counter)
     """What was said where a mark was passed,"""
+    verses: Counter[str] = field(default_factory=Counter)
+    """what where the mark was one for verses,"""
     elsewhere: Counter[str] = field(default_factory=Counter)
     """and what was said elsewhere, see `leads.py`."""
 
@@ -44,6 +46,7 @@ class Seen:
         self.among += other.among
         self.said += other.said
         self.there += other.there
+        self.verses += other.verses
         self.elsewhere += other.elsewhere
         for piece, words in other.words.items():
             self.words[piece] += words
@@ -51,7 +54,7 @@ class Seen:
     def save(self, file: Path) -> None:
         file.parent.mkdir(parents=True, exist_ok=True)
         kept = {"times": self.times, "among": self.among, "said": self.said, "words": self.words}
-        kept |= {"there": self.there, "elsewhere": self.elsewhere}
+        kept |= {"there": self.there, "verses": self.verses, "elsewhere": self.elsewhere}
         new = file.with_suffix(".new")
         new.write_text(json.dumps(kept, ensure_ascii=False))
         new.replace(file)
@@ -62,6 +65,7 @@ class Seen:
         words = defaultdict(Counter, {piece: Counter(found) for piece, found in kept["words"].items()})
         seen = cls(Counter(kept["times"]), Counter(kept["among"]), Counter(kept["said"]), words)
         seen.there, seen.elsewhere = Counter(kept.get("there", {})), Counter(kept.get("elsewhere", {}))
+        seen.verses = Counter(kept.get("verses", {}))
         return seen
 
 
@@ -77,18 +81,19 @@ def look(script: Script, follower: Follower, heard: list[str]) -> Seen:
             seen.times[piece] += 1
             seen.among[piece] += len(said)
             seen.words[piece].update(said)
-    seen.there, seen.elsewhere = leads.count(heard, _passed(script, way))
+    seen.there, seen.verses, seen.elsewhere = leads.count(heard, *_passed(script, way))
     return seen
 
 
-def _passed(script: Script, way: list[tuple[int, int]]) -> list[int]:
-    """With which of the words each mark was passed, as far as one of its first words was made out."""
+def _passed(script: Script, way: list[tuple[int, int]]) -> tuple[list[int], list[int]]:
+    """With which of the words each mark was passed, as far as one of its first words was made out. Those for verses are
+    apart."""
     words = [word for word, _ in script.atoms()]
-    found = []
+    found = [], []
     for mark in script.marks:
         soon = next((heard for piece, heard in way if mark.first <= words[piece] < mark.first + SOON), None)
         if soon is not None:
-            found.append(soon)
+            found[bool(mark.reading)].append(soon)
     return found
 
 
@@ -118,7 +123,8 @@ def meanings(seen: Iterable[Seen]) -> Learned:
         }
         if fits:
             found[piece] = fits
-    return Learned(found, every.said, leads.tell(every.there, every.elsewhere))
+    leading = leads.tell(every.there, every.elsewhere + every.verses)
+    return Learned(found, every.said, leading, leads.tell(every.verses, every.elsewhere + every.there))
 
 
 def load(folder: Path) -> Learned:

@@ -76,8 +76,13 @@ MID_SENTENCE = 0.4
 """A new point seldom begins there: how likely a mark is passed then, beside how likely it is otherwise."""
 FRESH = 4
 """So many words after a sentence began it is not yet its middle."""
-LEADS, LEADS_SHARE, LEADS_NEAR = 8.0, 0.5, 20
-"""When the last words speak so much for a new slide, and its mark is among so many words ahead, that counts too."""
+LEADS_NEAR = 20
+"""What was just said may lead into the next slide, if its mark is among so many words ahead."""
+LEADS, EASIER, EASIER_FOR = 6.0, 10.0, 8
+"""When it speaks so much for that, the mark is so many times easier to pass, for so many words. That alone does not pass
+it: "the big idea" is often said well before the idea."""
+TURNS, TURNS_SHARE = 8.0, 0.5
+"""Verses are shown before any of their words are said, so what leads into them is enough."""
 READ_BACK = 30
 NEAR = 12
 FAR = 60
@@ -117,10 +122,13 @@ class Follower:
         self._marks = script.marks
         self._reading: Reading | None = None
         self._announced = Announced(script.marks)
-        self._lately, self._leads = Lately(), (learned.leads if learned else {})
+        self._lately = Lately()
+        self._leads, self._turns = (learned.leads, learned.verses) if learned else ({}, {})
         firsts = [mark.first for mark in script.marks]
         self._passed = np.concatenate([[0], np.searchsorted(firsts, self._words, side="right")])
         """For each place, how many marks are before it."""
+        self._easier = 0, 0
+        """Which mark, counted from 1, and until how many words were heard."""
         self._start(0)
 
     def slides(self, of_marks: Sequence[Sequence[str]]) -> None:
@@ -188,16 +196,22 @@ class Follower:
 
     def _led(self) -> None:
         """What was just said may lead into the next slide."""
-        if not self._leads or sum(self._leads.get(sign, 0.0) for sign in self._lately.signs()) <= LEADS:
-            return
         ahead = next((mark for mark in self._marks if mark.first > self.word), None)
         if ahead and ahead.first - self.word <= LEADS_NEAR:
-            self.expect(ahead.first, ahead.first, LEADS_SHARE)
+            leads = self._turns if ahead.reading else self._leads
+            speaks = sum(leads.get(sign, 0.0) for sign in self._lately.signs())
+            if ahead.reading and speaks > TURNS:
+                self.expect(ahead.first, ahead.first, TURNS_SHARE)
+            elif not ahead.reading and speaks > LEADS:
+                self._easier = self._marks.index(ahead) + 1, self._heard + EASIER_FOR
 
     def _passing(self, at: np.ndarray, origins: np.ndarray) -> np.ndarray:
         """How likely it is, beside otherwise, that a mark was passed on the way to each place `at`."""
         likely = 1.0 if self._lately.since <= FRESH else MID_SENTENCE
-        return np.where(self._passed[at][:, None] > self._passed[origins], likely, 1.0)
+        now, before = self._passed[at][:, None], self._passed[origins]
+        likely = np.where(now > before, likely, 1.0)
+        mark, until = self._easier
+        return np.where((before < mark) & (now == mark), EASIER * likely, likely) if self._heard <= until else likely
 
     def _read(self, word: str) -> bool:
         """Whether it was read from the screen, where words of the script say nothing about the place."""

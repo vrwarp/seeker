@@ -135,7 +135,9 @@ class Learned:
     said: Mapping[str, int] = field(default_factory=dict)
     """How many times each word was said."""
     leads: Mapping[str, float] = field(default_factory=dict)
-    """What is said when a new slide comes, see `leads.py`."""
+    """What is said when a new slide comes, see `leads.py`,"""
+    verses: Mapping[str, float] = field(default_factory=dict)
+    """and what when it is one with verses."""
 
     def often(self) -> Mapping[str, float]:
         """How often each word is said: as people say it, and with every sermon more as this speaker does."""

@@ -37,14 +37,15 @@ class Lately:
         return {*self._words, *pairs, f"#{min(self.since, 8)}"} - {""}
 
 
-def count(heard: Iterable[str], passed: Iterable[int]) -> tuple[Counter[str], Counter[str]]:
-    """The signs where marks were passed, and the others. `passed`: with which of the words `heard`."""
-    near = {i for at in passed for i in range(at - BEFORE, at + AFTER)}
-    lately, there, elsewhere = Lately(), Counter(), Counter()
+def count(heard: Iterable[str], *passed: Iterable[int]) -> list[Counter[str]]:
+    """The signs where marks of each kind were passed, and last those elsewhere. `passed`: with which of the words
+    `heard`."""
+    near = {i: kind for kind, some in enumerate(passed) for at in some for i in range(at - BEFORE, at + AFTER)}
+    lately, found = Lately(), [Counter() for _ in range(len(passed) + 1)]
     for i, word in enumerate(heard):
         lately.hear(word)
-        (there if i in near else elsewhere).update([*lately.signs(), ""])  # "" counts the words themselves
-    return there, elsewhere
+        found[near.get(i, -1)].update([*lately.signs(), ""])  # "" counts the words themselves
+    return found
 
 
 def tell(there: Counter[str], elsewhere: Counter[str]) -> Mapping[str, float]:
