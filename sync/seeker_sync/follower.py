@@ -80,6 +80,8 @@ UNREAD = 0.2
 """The same for verses that were neither announced nor read: they are often spoken of before they are shown."""
 LEADS, LEADS_SHARE, LEADS_NEAR = 8.0, 0.5, 20
 """When the last words speak so much for a new slide, and its mark is among so many words ahead, that counts too."""
+UNLED = 0.6
+"""And how likely a mark is passed when they speak against one."""
 READ_BACK = 30
 NEAR = 12
 FAR = 60
@@ -117,6 +119,8 @@ class Follower:
         self._reading: Reading | None = None
         self._announced = Announced(script.marks)
         self._lately, self._leads = Lately(), (learned.leads if learned else {})
+        self._speaks = 0.0
+        """How much the last words speak for a new slide."""
         firsts = [mark.first for mark in script.marks]
         self._passed = np.concatenate([[0], np.searchsorted(firsts, self._words, side="right")])
         """For each place, how many marks are before it."""
@@ -177,6 +181,7 @@ class Follower:
         for piece in pieces(spoken):
             word = plain(piece)
             self._lately.hear(piece)
+            self._speaks = sum(self._leads.get(sign, 0.0) for sign in self._lately.signs())
             announced = self._announced.hear(word, self.word) if ANNOUNCED_SHARE else None
             if not self._read(word):
                 self._hear(word)
@@ -188,7 +193,7 @@ class Follower:
 
     def _led(self) -> None:
         """What was just said may lead into the next slide."""
-        if not self._leads or sum(self._leads.get(sign, 0.0) for sign in self._lately.signs()) <= LEADS:
+        if self._speaks <= LEADS:
             return
         ahead = next((mark for mark in self._marks if mark.first > self.word), None)
         if ahead and ahead.first - self.word <= LEADS_NEAR:
@@ -198,6 +203,7 @@ class Follower:
         """How likely it is, beside otherwise, that a mark was passed on the way to each place `at`."""
         now = self._passed[at]
         likely = np.where(self._verses[now], UNREAD, 1.0) * (1.0 if self._lately.since <= FRESH else MID_SENTENCE)
+        likely *= UNLED if self._speaks < 0 else 1.0
         return np.where(now[:, None] > self._passed[origins], likely[:, None], 1.0)
 
     def _read(self, word: str) -> bool:
