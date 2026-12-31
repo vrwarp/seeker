@@ -22,7 +22,10 @@ import { SPEAKER_RULES, type SpeakerRules, Votes } from './rules.ts';
 
 /** Never send more, whatever it costs. */
 export const MOST_TOKENS = 60_000;
-/** After a failure the next question waits, twice as long each time, up to this. */
+/**
+ * One failure costs nothing but its own answer: the next question is asked when it would have been. After more in a row
+ * it waits, twice as long each time, up to this.
+ */
 const LONGEST_WAIT_MS = 30_000;
 /** A wish that was not granted is not made again before this. */
 const WISH_AGAIN_MS = 10_000;
@@ -283,15 +286,22 @@ class Run implements SpeakerRun {
       const late = signal.aborted || turn !== this.#turn;
       this.#report(answer, at, clock.now() - started, late);
       if (signal.aborted) return;
-      if (this.#failures > 0) this.#context.note('Anthropic answers again: the slides are followed');
+      if (this.#failures > 1) this.#context.note('Anthropic answers again: the slides are followed');
       this.#failures = 0;
       if (answer.usage.promptTokens > MOST_TOKENS) this.#giveUp('there is too much to send by now');
       else if (!late && answer.slide !== null) await this.#answered(at, answer.slide);
     } catch (error) {
       const failed = error instanceof SpeakerError ? error : new SpeakerError('something went wrong');
       // Whether it was charged is not known then. Better to stop too early than to spend too much.
-      if (failed.charged) this.#budget.add(most);
-      if (!signal.aborted) this.#failed(failed);
+      const costUsd = failed.charged ? most : 0;
+      this.#budget.add(costUsd);
+      if (signal.aborted) return;
+      this.#context.answered({
+        ...{ index: null, shown: this.#shown[at - 1]!, failed: failed.message },
+        ...{ tookMs: Math.round(clock.now() - started), promptTokens: 0, cachedTokens: 0 },
+        ...{ costUsd, spentUsd: this.#budget.spentUsd },
+      });
+      this.#failed(failed, started);
     } finally {
       this.#asking = false;
     }
@@ -322,16 +332,19 @@ class Run implements SpeakerRun {
     });
   }
 
-  #failed(error: SpeakerError): void {
+  #failed(error: SpeakerError, askedAt: number): void {
     if (error.forGood) {
       this.#giveUp(error.message);
       return;
     }
     this.#failures += 1;
     this.#news = true; // what was said has not been answered
-    const wait = Math.min(LONGEST_WAIT_MS, this.#rules.everyMs * 2 ** (this.#failures - 1));
-    this.#notBefore = this.#context.clock.now() + wait;
-    if (this.#failures === 1)
+    const { everyMs } = this.#rules;
+    const wait = Math.min(LONGEST_WAIT_MS, everyMs * 2 ** (this.#failures - 1));
+    // From when it was asked, and a little less: the next time to ask must not be missed by a hair.
+    this.#notBefore = askedAt + wait - everyMs / 2;
+    // One that is made up for two seconds later is in the journal only.
+    if (this.#failures === 2)
       this.#context.fault(`${error.message}. The slides stay as they are until it does; a person moves them`);
   }
 

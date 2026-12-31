@@ -435,6 +435,8 @@ export interface SpeakerReport {
   shown: number;
   /** The screen or the part of the service had changed before it came, so nothing was done with it. */
   late?: true;
+  /** There was no answer, for this reason. The cost is then what it may have been. */
+  failed?: string;
   tookMs: number;
   promptTokens: number;
   cachedTokens: number;
