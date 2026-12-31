@@ -83,8 +83,11 @@ export interface Item {
   empty?: number[];
   /** Guidance for the whole item, in plain words. */
   notes?: string;
-  /** Which part of the service it belongs to, where the plan says so. */
-  part?: ServicePart;
+  /**
+   * Which part of the service it belongs to, where the plan says so. `special`: something else that takes a while, such
+   * as a baptism or a reading. It opens nothing; where it stands says what Seeker has to wait for.
+   */
+  part?: ServicePart | 'special';
   deck?: DeckRef;
   /** BCP-47 language the item is spoken or sung in. */
   language?: string;
@@ -394,6 +397,10 @@ export interface GuideContext {
   communion: boolean;
   /** Announcements are made after the last song before the sermon. */
   announcements: boolean;
+  /** Something else comes between that song and the announcements. */
+  special?: boolean;
+  /** Something comes between the last song of all and the blessing. */
+  late?: boolean;
 }
 
 export type GuideEvent =

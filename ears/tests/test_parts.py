@@ -284,3 +284,83 @@ def test_without_communion_in_the_plan_nobody_waits_for_it():
     day.talk(1500)
     day.say("we are going to move into a time of communion")
     assert day.found == [SERMON]
+
+
+READING = "and the people came to the river and they prayed for rain in those days amen and it was said to them"
+GREETING = "good morning my name is anna and these are the news"
+
+
+def special() -> Day:
+    day = Day(announcements=True, special=True)
+    day.song(0)
+    day.song(1)
+    return day
+
+
+def test_only_the_greeting_opens_the_announcements_after_something_special():
+    day = special()
+    day.say(PRAYER)
+    day.say(AMEN)
+    day.quiet(15)
+    for _ in range(20):
+        day.say(READING)
+    assert day.found == []
+    day.say(GREETING)
+    assert day.found == [ANNOUNCEMENTS]
+    day.talk(120)
+    day.say(WORD_NEXT)
+    day.say(PRAYER)
+    day.say(AMEN)
+    day.quiet(3)
+    day.say(TALK)
+    assert day.found == [ANNOUNCEMENTS, SERMON]
+
+
+def test_a_song_after_all_ends_the_wait_for_the_greeting():
+    day = special()
+    day.say(READING)
+    day.song(1)
+    day.say(PRAYER)
+    day.say(AMEN)
+    assert day.found == []
+    day.say(GREETING)
+    assert day.found == [ANNOUNCEMENTS]
+
+
+def test_the_sermon_is_not_lost_when_no_greeting_was_heard():
+    day = special()
+    day.talk(1400)
+    assert day.found == []
+    day.talk(200)
+    assert day.found == [SERMON]
+
+
+def test_without_something_special_planned_nothing_changes():
+    day = Day(announcements=True)
+    day.song(0)
+    day.song(1)
+    day.say(PRAYER)
+    day.say(AMEN)
+    assert day.found == [ANNOUNCEMENTS]
+
+
+def last_song(**more) -> Day:
+    day = sermon(**more)
+    day.talk(1500)
+    day.say(PRAYER)
+    day.say(AMEN)
+    day.song(2)
+    return day
+
+
+def test_only_its_words_open_the_blessing_after_something_else():
+    day = last_song(late=True)
+    day.talk(200)
+    day.say(PRAYER)
+    day.say(AMEN)
+    assert BLESSING not in day.found
+    day.say("please stand and receive the blessing")
+    assert BLESSING in day.found
+    day = last_song()
+    day.talk(20)
+    assert BLESSING in day.found

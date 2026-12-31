@@ -8,7 +8,9 @@ In, one after another: a byte for the kind, four for the length (little-endian),
        {"type": "stop"}
      For a whole service, in place of start:
        {"type": "service", "songs": [{"song": 1, "slides": ..., "order": ..., ...}], "before": 4, "communion": false,
-        "announcements": false}: `before` so many of the songs comes the sermon, and `now` may say how late it is
+        "announcements": false}: `before` so many of the songs comes the sermon, and `now` may say how late it is.
+        With "special": true something else comes between the last song and the announcements, with "late": true
+        between the last song of all and the blessing
        {"type": "moved", "song": 1, "slide": 3}, {"type": "screen", "song": 1, "slide": 3}, the latter with a song of
        null when something else is up. {"type": "part", "part": "sermon"}: a person opened what belongs to it, or
        with an `at`, it has been so since then.
@@ -160,6 +162,8 @@ class Server:
             bool(message.get("communion")),
             bool(message.get("announcements")),
             Watcher() if self._watch else None,
+            special=bool(message.get("special")),
+            late=bool(message.get("late")),
         )
         self._service.now = float(message.get("now", 0)) / 1000
         self._sound, self._kept = Sound(), None

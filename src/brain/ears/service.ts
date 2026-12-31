@@ -136,6 +136,8 @@ export class ServiceEars implements Guide {
       before: context.beforeSermon,
       communion: context.communion,
       announcements: context.announcements,
+      ...(context.special ? { special: true } : {}),
+      ...(context.late ? { late: true } : {}),
       now: this.#now,
     });
     // After a crash: what part it was, and since when, and then the slide.

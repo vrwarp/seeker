@@ -77,6 +77,8 @@ export type EarsOrder =
       before: number;
       communion: boolean;
       announcements: boolean;
+      special?: boolean;
+      late?: boolean;
       /** The sound's clock, ms: a process that takes over begins in the middle of the service. */
       now: number;
     }

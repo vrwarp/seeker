@@ -7,7 +7,7 @@ recognizer that mishears a lot in a full room: that is why some of the patterns 
 
 import re
 
-from .edge import FromSermon, ToSermon
+from .edge import FromSermon, ToAnnouncements, ToBlessing, ToSermon, opens_blessing
 
 OFFERING, ANNOUNCEMENTS, SERMON, BACK = "offering", "announcements", "sermon", "after-sermon"
 COMMUNION, BLESSING, END = "communion", "blessing", "end"
@@ -18,6 +18,10 @@ SHORTEST_SERMON = 24 * 60
 ANNOUNCEMENTS_S, WITH_ANOTHER_S = 15 * 60, 20 * 60
 """Talk for this long is the sermon, whoever has not noticed; the second while somebody else listens for its beginning.
 Not sooner: on 45 Sundays the latest came 890 s after the announcements began, and nine came after more than 600."""
+
+WITH_SPECIAL_S = 25 * 60
+"""So long after the last song, talk is the sermon, though nobody was heard to greet for the announcements. Without that
+the rest of the service would be lost. A guess, not measured."""
 
 _OFFERING = re.compile(
     r"\b(time of (free ?\w* )?offering|(in|of|our|your|the|through) (tithes and )?offerings?|offering (this|if|bag)"
@@ -82,9 +86,17 @@ class Parts:
         communion: bool = False,
         announcements: bool = False,
         two_people: bool = False,
+        special: bool = False,
+        late: bool = False,
     ):
         """`before`: how many songs come before the sermon, of `total`. `two_people`: it is known that somebody else
-        preaches than makes the announcements."""
+        preaches than makes the announcements. `special`: something else is planned between the last song and the
+        announcements. `late`: something is planned between the last song of all and the blessing."""
+        self.special, self.late = special and announcements, late
+        self._greeting: ToAnnouncements | None = None
+        """There from the last song until the announcements, if something special comes first."""
+        self._opening: ToBlessing | None = None
+        """There from the last song until the blessing, if something comes first."""
         self._two_people = two_people
         self._edge: ToSermon | None = None
         """There during the announcements only."""
@@ -137,6 +149,9 @@ class Parts:
         return len(heard) >= 2 or "communion" in heard
 
     def blessing_words(self) -> bool:
+        if self.late:
+            now = self.words[-1][0] if self.words else 0.0
+            return opens_blessing(" ".join(word for at, word in self.words if at > now - 12))
         return bool(_BLESSING.search(self.tail(7)) or _RECEIVE.search(self.tail(6)))
 
     def _praying(self, since: float) -> float:
@@ -158,12 +173,18 @@ class Parts:
         """Somebody else has the screen now: first whoever makes the announcements, if they are planned here."""
         self.singing, self._prayer, self.since = False, None, now
         if self.announcements and ANNOUNCEMENTS not in self.told:
-            self.phase = "between"
+            self.phase, self._greeting = "between", None
             self.say(now, ANNOUNCEMENTS)
             self._edge = ToSermon(now, self._two_people)
         else:
-            self.phase, self._edge, self._end = "sermon", None, FromSermon(now)
+            self.phase, self._greeting, self._edge, self._end = "sermon", None, None, FromSermon(now)
             self.say(now, SERMON)
+
+    def songs_over(self, now: float) -> None:
+        """Those before the sermon, sung or not."""
+        self.phase, self.since = "between", now
+        if self.special and ANNOUNCEMENTS not in self.told:
+            self._greeting = ToAnnouncements()
 
     def _seems_over(self, now: float) -> None:
         """The sermon may be over: at once if that is sure, otherwise when what follows says so."""
@@ -178,9 +199,16 @@ class Parts:
         elif self.total > self.before:
             self.phase = "response"
         else:
-            self.phase, self.since = "closing", now
+            self._close(now)
+
+    def _close(self, now: float) -> None:
+        """Nothing is sung any more."""
+        self.phase, self.since = "closing", now
+        if self.late and BLESSING not in self.told:
+            self._opening = ToBlessing([each for each in self.words if each[0] > now - 6])
 
     def bless(self, now: float) -> None:
+        self._opening = None
         self.say(now, BLESSING)
         self.blessed = now
 
@@ -199,6 +227,11 @@ class Parts:
         return ANNOUNCEMENTS in self.told and SERMON not in self.told
 
     @property
+    def in_special(self) -> bool:
+        """The last song is over, and nobody has greeted for the announcements yet."""
+        return self._greeting is not None and self.phase == "between"
+
+    @property
     def longest(self) -> int:
         """How long people may talk in the announcements before it is the sermon."""
         return WITH_ANOTHER_S if self.sermon_left else ANNOUNCEMENTS_S
@@ -209,15 +242,18 @@ class Parts:
         self.singing = begins
         if begins:
             self._song, self._prayer = number, None
+            if self.in_special:
+                self.phase = "worship"
+            self._greeting = self._opening = None
             if self.phase in ("sermon", "communion") and number >= self.before:
                 self.phase = "response"
                 self.say(now, BACK)
             return
         self.song_ended = now
         if number == self.before - 1 and self.phase == "worship":
-            self.phase, self.since = "between", now
+            self.songs_over(now)
         if number == self.total - 1 and number >= self.before:
-            self.phase, self.since = "closing", now
+            self._close(now)
 
     def tick(self, now: float) -> None:
         """What silence says."""
@@ -245,7 +281,7 @@ class Parts:
             settled = quiet >= 10 and last - self._prayer >= 6 and self._praying(last - 25) >= 3.5
             if settled or (quiet >= 3 and last - self._name <= 1.5):
                 if self.phase == "between" and last > self.song_ended + 4:
-                    if not self.announcing:
+                    if not self.announcing and not self.in_special:
                         self.hand_over(now)
                 elif self.phase == "sermon" and now - self.since > SHORTEST_SERMON:
                     self._seems_over(now)
@@ -343,6 +379,13 @@ class Parts:
             if (self._edge and self._edge.word(now, word)) or talk:
                 self.hand_over(now)
             return
+        if self._greeting:
+            if self._greeting.word(now, word):
+                self.hand_over(now)
+            elif now - self.since > WITH_SPECIAL_S and self.rate(now, 20) >= 1.8:
+                self.told[ANNOUNCEMENTS] = now  # over by now, unheard
+                self.hand_over(now)
+            return
         if self.announcements and _WELCOME.search(self.tail(8)):
             self.hand_over(now)
             return
@@ -377,7 +420,10 @@ class Parts:
         return False
 
     def _hear_blessing(self, now: float, word: str) -> None:
-        if BLESSING not in self.told:
+        if self._opening:
+            if self._opening.word(now, word):
+                self.bless(now)
+        elif BLESSING not in self.told and not self.late:
             talk = sum(at > max(self.since + 1, now - 8) for at, _ in self.words) >= 12
             if (
                 _BLESSING.search(self.tail(7))

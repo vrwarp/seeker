@@ -168,8 +168,20 @@ It needs three things:
      - kind: other
        title: QR code
        slides: presenter
-       part: offering # offering, announcements, sermon, communion, blessing or end
+       part: offering # offering, announcements, sermon, communion, blessing, end or special
    ```
+
+   **Something that takes a while and isn't on every Sunday**, such as a baptism or a reading, needs `part: special` if it
+   comes in one of these two places:
+
+   - Between the last song before the sermon and the announcements. The screen goes blank after the song, and only the
+     announcer's greeting opens the announcements. If no greeting is heard, talk 25 minutes after the song counts as the
+     sermon.
+   - After the last song of all, before the blessing. Only the words that open a blessing count then. Communion in that place
+     has the same effect without being marked.
+
+   Without the mark, Seeker takes the first prayer or talk there for the announcements or the blessing. `doctor` names every
+   unmarked item in these places.
 
 `node bin/seeker.mjs doctor` prints how Seeker reads the running order. **Read that line before every service**: a wrong
 sermon item means a wrong hand-over. A person who changes a slide or opens another item is always followed, and Seeker keeps

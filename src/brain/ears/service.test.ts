@@ -39,6 +39,19 @@ function listen(...args: string[]) {
 }
 
 describe('listening to a whole service', () => {
+  it('says what has to be waited for, and only then', async () => {
+    const plain = listen();
+    await plain.guide.start({ ...context, special: false, late: false });
+    plain.second();
+    await vi.waitFor(() => expect(plain.told()[0]).toBeDefined());
+    expect(plain.told()[0]).not.toHaveProperty('special');
+    expect(plain.told()[0]).not.toHaveProperty('late');
+    const r = listen();
+    await r.guide.start({ ...context, announcements: true, special: true, late: true });
+    r.second();
+    await vi.waitFor(() => expect(r.told()[0]).toMatchObject({ special: true, late: true }));
+  });
+
   it('says what the service consists of and passes on what is due, by song', async () => {
     const r = listen();
     await r.guide.start(context);

@@ -85,6 +85,63 @@ describe('the running order of a service', () => {
     expect(order.parts.has('announcements')).toBe(false);
   });
 
+  describe('with something else that takes a while', () => {
+    const marked =
+      (...names: string[]) =>
+      (found: Deck): Item => ({
+        ...itemFromDeck(found),
+        ...(names.includes(found.title) ? { part: 'special' as const } : {}),
+      });
+    const service = [
+      song('One'),
+      other('Baptism', 30),
+      other('Announcements', 5),
+      other('Sermon', 20),
+      song('Two'),
+      other('Reading'),
+      other('Benediction'),
+    ];
+
+    it('knows from its place what comes after it', () => {
+      const order = runningOrder(service, marked('Baptism', 'Reading'));
+      expect(order).toMatchObject({ special: true, late: true, announcements: true, notes: [] });
+      expect(order.parts.get('sermon')?.title).toBe('Sermon');
+      expect([...order.parts.keys()]).not.toContain('special');
+      expect(runningOrder(service, marked('Baptism'))).toMatchObject({ special: true, late: false });
+      expect(runningOrder(service, marked('Reading'))).toMatchObject({ special: false, late: true });
+    });
+
+    it('changes nothing for one the plan does not mark, and says that it is there', () => {
+      const order = runningOrder(service, itemFromDeck);
+      expect(order).toMatchObject({ special: false, late: false });
+      expect(order.notes).toEqual([
+        expect.stringMatching(/^"Baptism" stands between the last song and the announcements.*part: special/),
+        expect.stringMatching(/^"Reading" stands between the last song and the blessing/),
+      ]);
+    });
+
+    it('takes communion after the last song for such a thing, and not before it', () => {
+      const parts = [song('One'), other('Sermon', 20)];
+      expect(runningOrder([...parts, song('Two'), other('Communion')], itemFromDeck).late).toBe(true);
+      expect(runningOrder([...parts, other('Communion'), song('Two')], itemFromDeck).late).toBe(false);
+    });
+
+    it('has nothing to wait for elsewhere', () => {
+      const order = runningOrder(
+        [
+          other('Baptism'),
+          song('One'),
+          other('Reading'),
+          song('Two'),
+          other('Announcements'),
+          other('Sermon'),
+        ],
+        marked('Baptism', 'Reading'),
+      );
+      expect(order).toMatchObject({ special: false, late: false, notes: [] });
+    });
+  });
+
   it('keeps a song that is sung twice apart', () => {
     const order = runningOrder([song('One'), other('Sermon'), song('One', 'again')], itemFromDeck);
     expect(order.songs.map(({ item }) => item.id)).toEqual(['one', 'one-2']);

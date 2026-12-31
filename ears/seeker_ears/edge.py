@@ -45,6 +45,47 @@ FROM_S = 60
 AWAKE_S, PRAYER_S = 75, 240
 """How long what was said of the Word or the preacher counts, and how long a prayer after it."""
 
+_ANNOUNCER = re.compile(
+    r"\bwel?come\w* (you )?((this morning )?to )(the |our )?(cros\w*|church)\b|\bmy name is\b"
+    r"|\b(thank\w*|thanks) (you )?for joining\b|\bjoining us (in|for) wor\w*|\bchurch cros\w+ (generation|gen)\w*"
+    r"|\b(news|new) and (upcoming|\w*coming) events\b|\bupcoming (news|events)\b"
+)
+_VERSE = r"(w\w{0,4}d|sc?\w{0,3}r\w*pture|prayer|christ)"
+_OPENS_BLESSING = re.compile(
+    r"\breceiv\w*( \w+){0,3} (blessing|benediction)\b|\b(stand|standing|stain|rise)( \w+){0,5} receiv\w*\b"
+    r"|\bbenediction\b|\bblessing from the w\w{0,4}d\b|\b(remain|continue|keep) (standing|stain)\b"
+    r"|\b(clos\w*|end)( \w+){0,4} (time|service|worship|us)( \w+){0,4} " + _VERSE + r"\b"
+    r"|\bwor*d of (the )?s\w{0,4}r\w*pture\b"
+)
+
+
+def opens_blessing(said: str) -> bool:
+    return bool(_OPENS_BLESSING.search(said))
+
+
+class ToAnnouncements:
+    """From something special after the last song to the announcements: only the announcer's greeting is the moment.
+    People pray, talk and read in what comes before it."""
+
+    def __init__(self):
+        self._words: list[tuple[float, str]] = []
+
+    def word(self, now: float, word: str) -> bool:
+        self._words = [each for each in self._words if each[0] > now - 8] + [(now, word)]
+        return bool(_ANNOUNCER.search(" ".join(word for _, word in self._words)))
+
+
+class ToBlessing:
+    """From something else after the last song to the blessing: only the words that open a blessing are the moment."""
+
+    def __init__(self, before: list[tuple[float, str]] | None = None):
+        """`before`: what was said in the last seconds of the song."""
+        self._words = list(before or [])
+
+    def word(self, now: float, word: str) -> bool:
+        self._words = [each for each in self._words if each[0] > now - 12] + [(now, word)]
+        return opens_blessing(" ".join(word for _, word in self._words))
+
 
 class ToSermon:
     """From the announcements to the sermon. Somebody says that the Word comes next, or introduces the preacher: that
