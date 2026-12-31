@@ -219,8 +219,8 @@ brain:
   works.
 - **It ends** when the sermon begins or Seeker opens the next song. An answer that comes after that is not used.
 - **If Claude doesn't answer** (no key, no network, the money spent), Seeker follows on this computer alone, and the console
-  says so. On the same recordings that was right 93 % of the time with the text and 87 % by the slides' words alone. It needs
-  words on at least half of the slides.
+  says so. On the same recordings that was right 93 % of the time with the text and 87 % by the slides' words alone (83 % on nine
+  others), so without the text it is only an emergency aid. It needs words on at least half of the slides.
 - **If that isn't possible either**, the slide stays as it is and the console and journal say why (a single
   answer that fails is in the journal only): no key, no network, a slow answer, the
   money spent, or a prompt of more than 60,000 tokens.

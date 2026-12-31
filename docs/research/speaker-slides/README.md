@@ -63,8 +63,8 @@ Seeker's code, with the model's recorded answers coming 0.7 s after each questio
 | This computer, only the slides' words     |            86.6 % |    74.1 % | 4.1 % |
 
 - One point more than Claude alone is little on 16 talks. On the 17 talks of the settings it was 93.0 % against 91.8 %.
-- In the experiment, on 9 further Sundays, the slides' words alone reached 83.4 %, below the mark of 85 %. So without the text,
-  this computer only steps in while Claude doesn't answer.
+- In the experiment, on 9 further Sundays, the slides' words alone reached 83.4 %, below the mark of 85 %. So without the text it
+  is only an emergency aid, for when Claude doesn't answer.
 - The recorded answers were given to questions that named the slide Claude itself had chosen. Here the question names the slide
   both arrive at, which may change some answers. That was not tried with the real model.
 - How often words are said in general comes from a short list ([`common-words.ts`](../../../src/speaker/common-words.ts)): counts
