@@ -173,7 +173,6 @@ It needs three things:
 
    **Something that takes a while and isn't on every Sunday**, such as a baptism or a reading, needs `part: special` if it
    comes in one of these two places:
-
    - Between the last song before the sermon and the announcements. The screen goes blank after the song, and only the
      announcer's greeting opens the announcements. If no greeting is heard, talk 25 minutes after the song counts as the
      sermon.

@@ -343,3 +343,13 @@ def test_with_something_before_the_blessing_talk_is_not_the_blessing():
     day.say("let us stand to receive the benediction")
     day.quiet(3)
     assert BLESSING in day.parts
+
+
+def test_the_screen_is_empty_during_something_special_and_the_announcements_open_after_it():
+    day = to_the_sermon(announcements=True, special=True)  # a prayer and an amen after the last song
+    day.say(TALK, 20)
+    assert day.up[1] is None
+    assert day.parts == []
+    day.say("welcome to church my name is anna")
+    day.quiet(3)
+    assert day.parts == ["announcements"]
