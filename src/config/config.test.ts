@@ -237,6 +237,9 @@ describe('listening on this computer', () => {
     expect(args({ wholeService: true, watcher: true })).not.toContain('--no-watcher');
     expect(args({ wholeService: true, watcher: false })).toContain('--no-watcher');
     expect(args({ watcher: false })).not.toContain('--no-watcher');
+    expect(args({ wholeService: true })).not.toContain('--second-ear');
+    expect(args({ secondEar: true })).not.toContain('--second-ear');
+    expect(args({ wholeService: true, secondEar: true })).toContain('--second-ear');
   });
 
   describe('the slides of the announcements', () => {

@@ -100,6 +100,11 @@ const brain = z.discriminatedUnion('kind', [
      */
     watcher: z.boolean().optional(),
     /**
+     * With `wholeService`, true: a better model for spoken words listens as well while the sermon may begin. It has to be
+     * fetched once (1.6 GB) and takes about 1.6 GB of memory; see ears/README.md.
+     */
+    secondEar: z.boolean().optional(),
+    /**
      * With `wholeService`: follow the announcements' slides too, by what is said. **This sends the slides of that deck
      * (pictures and words), the first two of the sermon's, and the transcript of the announcements up to the beginning of
      * the sermon to Anthropic**, whose model says which slide should be up and when the sermon has begun. Not there: a person moves those slides, and nothing is sent. Never used in a real service so far; see
