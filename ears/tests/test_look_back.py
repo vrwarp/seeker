@@ -107,6 +107,16 @@ def test_an_answer_becomes_slides_of_the_deck():
     assert expected(Song(DECK, [0, 5, 2, 3]), [1, 2, 3, 3], [{"sheet_says": 4}]) is not None
 
 
+def test_in_a_deck_laid_out_as_it_is_sung_only_what_is_different_changes_its_slide():
+    deck = {0: GRACE[0], 1: GRACE[1], 2: GRACE[2], 3: GRACE[1], 4: GRACE[3], 5: GRACE[1]}
+    song = Song(deck, [0, 1, 2, 3, 4, 5], sections=[0, 1, 2, 3, 4, 5])
+    again = expected(song, [1, 2, 2, 3, 2, 4, 2], [])
+    assert again in ([0, 1, 1, 2, 3, 4, 5], [0, 3, 1, 2, 3, 4, 5])
+    assert len(sections_of(song, again)) == 7
+    assert expected(song, [1, 2, 3, 2, 4], []) == [0, 1, 2, 3, 4]
+    assert expected(song, [1, 3, 2, 4, 2], []) == [0, 2, 3, 4, 5]
+
+
 def test_what_is_different_in_plain_words():
     assert differences([0, 1, 2], [0, 1, 0, 2]) == ["slide 1 again after slide 2"]
     assert differences([0, 1, 2, 3], [0, 3]) == ["no slides 2 and 3 after slide 1"]

@@ -100,6 +100,34 @@ describe('what the listener is told of a song', () => {
     });
   });
 
+  describe('is planned without an arrangement', () => {
+    const deck = (...slides: [label: string, text: string][]) =>
+      earsSong({ ...song, cues: slides.map(([label, text], at) => cue(at, label, text)) });
+    const [verse, chorus, second]: [string, string][] = [
+      ['V1', 'one'],
+      ['C', 'two'],
+      ['V2', 'three'],
+    ];
+
+    it('when the deck has a section again after another one, as it is sung', () => {
+      const laidOut = deck(verse!, chorus!, ['C', 'more'], second!, chorus!, ['C', 'more']);
+      expect(laidOut).toMatchObject({ planned: true, order: [0, 1, 2, 3, 4, 5], sections: [0, 1, 3, 4] });
+      expect(laidOut.names).toEqual(['V1', 'C', 'V2', 'C']);
+    });
+
+    it('but not when every section is there once, or only twice in a row', () => {
+      expect(deck(verse!, chorus!, second!).planned).toBe(false);
+      expect(deck(verse!, chorus!, chorus!, second!).planned).toBe(false);
+      expect(deck(verse!, chorus!, ['C', 'more'], chorus!, ['C', 'more'], second!).planned).toBe(false);
+      expect(deck(['Blank', 'small print'], verse!, chorus!, ['Blank', 'small print']).planned).toBe(false);
+    });
+
+    it('nor when other words have the same label, or nothing says where the sections are', () => {
+      expect(deck(['V', 'one'], chorus!, ['V', 'three']).planned).toBe(false);
+      expect(deck(['', 'one'], ['', 'two'], ['', 'one']).planned).toBe(false);
+    });
+  });
+
   it('knows no sections when the slides have no labels, or all the same one', () => {
     for (const label of ['', 'Song']) {
       const cues = [cue(0, label, 'one'), cue(1, label, 'two'), cue(2, label, 'one')];
