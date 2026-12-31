@@ -9,8 +9,8 @@ by how surprising it is.
 
 import difflib
 import re
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 
 from wordfreq import get_frequency_dict
@@ -129,6 +129,15 @@ class Learned:
 
 PEOPLE = 20_000
 """So many words of a speaker count as much as how everybody talks."""
+
+
+def together(learned: Learned | None, said: Iterable[tuple[str, tuple[str, ...]]]) -> Learned | None:
+    """What was learned, and what somebody wrote down, which counts for sure."""
+    means = {piece: dict.fromkeys(map(plain, words), 1.0) for name, words in said for piece in atoms(name)}
+    if not means:
+        return learned
+    known = learned or Learned({}, {})
+    return replace(known, means={**known.means, **means})
 
 
 class Lexicon:

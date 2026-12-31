@@ -1,6 +1,6 @@
 /** `seeker sync`: shows whoever moves the slides where in their script the speaker is. It moves none itself. */
 
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Io } from '../cli.ts';
@@ -39,7 +39,8 @@ export async function syncCommand(argv: readonly string[], io: Io): Promise<numb
         .filter(([at]) => 1000 * at >= startMs)
         .map(([at, word]): [number, string] => [at - startMs / 1000, word])
     : undefined;
-  const slides = values.slides ? paragraphsOf(await readFile(values.slides, 'utf8')) : undefined;
+  const pictures = values.slides && (await stat(values.slides)).isDirectory() ? resolve(values.slides) : null;
+  const slides = values.slides && !pictures ? paragraphsOf(await readFile(values.slides, 'utf8')) : undefined;
   const [script] = positionals;
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
   const sessionDir = join(config.data, 'sessions', `${stamp}-sync`);
@@ -61,6 +62,7 @@ export async function syncCommand(argv: readonly string[], io: Io): Promise<numb
       sessionDir,
       ...(script ? { script: { path: resolve(script) } } : {}),
       ...(slides ? { slides } : {}),
+      ...(pictures ? { pictures } : {}),
       ...(said ? { said } : {}),
       listener: (event) => {
         journal.write(event);

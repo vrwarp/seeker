@@ -77,6 +77,8 @@ readings: # a slide mark that is nothing but this is read from the screen, and i
   - "[number]"
   - "[number-number]"
   - "[reference]"
+said: # what is said for a word of the script that has other letters
+  Main: big idea
 ```
 
 `number` is a verse and `reference` a place in the Bible. After a mark such as `[Luke 15] The lost`, a green `[4-7]` is Luke
@@ -105,7 +107,8 @@ Verses are read word for word from the screen, so they say where the speaker is 
 
 Slides that are only a picture have no words. With `sync.readPictures` in the configuration, Claude Haiku reads them once
 before the sermon. **That sends the pictures of those slides to Anthropic**, and nothing else: no script, no sound, no words
-that were said. It is off unless it is asked for.
+that were said. It is off unless it is asked for. Without a presenter, `--slides FOLDER` takes the pictures from a folder,
+in the order of their names.
 
 Haiku is not asked where the speaker is. That would mean sending it the script, and it would not help: in tests with a
 stand-in that always gave the right answer, the place was right 97.1 % of the time with it and without it.
@@ -115,15 +118,23 @@ stand-in that always gave the right answer, the place was right 97.1 % of the ti
 Past sermons of one speaker, who writes everything in shorthand and keeps close to it, were played through it as words that
 had been made out before. These are the eight that the settings were chosen on.
 
-|                                                  | Right stretch, between two marks | Ahead / behind | Marks from 5 s before to 10 s after |
-| ------------------------------------------------ | -------------------------------: | -------------: | ----------------------------------: |
-| A hand-made list of 100 abbreviations, no slides |                           96.3 % |    1.2 / 2.4 % |                           82 of 104 |
-| Letters alone, nothing learned                   |                           95.7 % |    1.3 / 3.0 % |                           76 of 104 |
-| Learned from the other sermons                   |                           96.3 % |    1.3 / 2.4 % |                           83 of 104 |
-| **And with the slides**                          |                       **97.1 %** |    0.6 / 2.3 % |                           88 of 104 |
+A mark is reached in time from 1 s before it is said to 5 s after. The words themselves come up to 2 s after they are said.
+
+|                                                                 | Right stretch, between two marks | Ahead / behind | Marks in time |
+| --------------------------------------------------------------- | -------------------------------: | -------------: | ------------: |
+| Learned shorthand and the slides                                |                           97.2 % |    0.6 / 2.2 % |     75 of 104 |
+| And verses count once they are announced ("look at verse nine") |                           97.3 % |    0.6 / 2.1 % |     79 of 104 |
+| And "big idea" is said for "Main:"                              |                           97.4 % |    0.6 / 2.0 % |     83 of 104 |
+| **And it begins at the first mark, not at the title**           |                       **97.6 %** |    0.7 / 1.8 % | **85 of 104** |
+
+Of the other 19, 11 come too early and 8 too late. To wait for more words before a mark is passed made it worse: it saved
+few of the early ones and made many more late. Words that come twice as fast would hardly help.
+
+In the wider window of 5 s before to 10 s after, which was used at first, a hand-made list of 100 abbreviations without
+slides reached 82 of 104, learning instead of the list 83, with the slides 88, and all of the above 93.
 
 The other eleven are only for testing. Before the learning, the conventions and the slides were added they came to 97.3 %, 0.5 / 2.2 % and
-125 of 142; they have not been scored again since.
+125 of 142 in the wider window; they have not been scored again since.
 
 Real sermons seldom have big cuts and asides, so those were made from the eight: a part was taken out, or a minute and a half of
 another sermon was put in.
@@ -170,6 +181,7 @@ and leaves out the Sundays in `data/closed.txt`, which are kept unread for Seeke
 | [`follower.py`](seeker_sync/follower.py)                                     | A belief over every place in the script, renewed with each word                                                                                    |
 | [`learn.py`](seeker_sync/learn.py)                                           | What a speaker's own shorthand stands for                                                                                                          |
 | [`conventions.py`](seeker_sync/conventions.py)                               | How a speaker marks a script                                                                                                                       |
+| [`announced.py`](seeker_sync/announced.py)                                   | Hears when verses are announced                                                                                                                    |
 | [`slides.py`](seeker_sync/slides.py), [`reading.py`](seeker_sync/reading.py) | Which slides belong to which mark, and when they are read aloud                                                                                    |
 | [`serve.py`](seeker_sync/serve.py)                                           | The process that Seeker's engine talks to, in the format of its listener                                                                           |
 | [`src/sync/`](../src/sync)                                                   | The engine's side: the command, the slides, only to look at, and the page                                                                          |

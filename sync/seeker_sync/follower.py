@@ -16,9 +16,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .announced import Announced
 from .reading import Reading
 from .script import Script
-from .shorthand import Learned, Lexicon, plain
+from .shorthand import Learned, Lexicon, plain, together
 
 
 @dataclass(frozen=True)
@@ -64,6 +65,12 @@ class Place:
 
 
 READ_SHARE = 0.5
+ANNOUNCED_SHARE = 0.6
+"""How much it counts that verses are announced."""
+FRONT = 40
+"""A first mark among so many words is where the speaker begins: the title and the main idea above it are not said."""
+OPENING, OPENING_SHARE = 6, 0.6
+"""It is shown after so many words."""
 READ_BACK = 30
 NEAR = 12
 FAR = 60
@@ -86,7 +93,7 @@ class Follower:
         self._words = [i for i, _ in script.atoms()]
         names = [atom for _, atom in script.atoms()]
         distinct = sorted(set(names))
-        self._lexicon = Lexicon(distinct, learned)
+        self._lexicon = Lexicon(distinct, together(learned, script.conventions.said))
         index = {atom: k for k, atom in enumerate(distinct)}
         kind = np.array([index[atom] for atom in names])
         self._where = [np.flatnonzero(kind == k) + 1 for k in range(len(distinct))]
@@ -99,6 +106,7 @@ class Follower:
         self._before: list[int] = []
         self._marks = script.marks
         self._reading: Reading | None = None
+        self._announced = Announced(script.marks)
         self._start(0)
 
     def slides(self, of_marks: Sequence[Sequence[str]]) -> None:
@@ -125,7 +133,7 @@ class Follower:
         """One that goes on from here by itself."""
         other = copy(self)
         other._counts, other._from = dict(self._counts), list(self._from)
-        other._reading = deepcopy(self._reading)
+        other._reading, other._announced = deepcopy(self._reading), deepcopy(self._announced)
         other._telling = deque(self._telling, self._telling.maxlen)
         return other
 
@@ -153,8 +161,15 @@ class Follower:
     def hear(self, spoken: str) -> None:
         for piece in spoken.replace("-", " ").split():
             word = plain(piece)
-            if word and not self._read(word):
+            if not word:
+                continue
+            announced = self._announced.hear(word, self.word) if ANNOUNCED_SHARE else None
+            if not self._read(word):
                 self._hear(word)
+            if announced:
+                self.expect(announced.last, announced.last, ANNOUNCED_SHARE)
+            elif self._heard == OPENING and self._marks and self.word < self._marks[0].first <= FRONT:
+                self.expect(self._marks[0].first, self._marks[0].first, OPENING_SHARE)
 
     def _read(self, word: str) -> bool:
         """Whether it was read from the screen, where words of the script say nothing about the place."""

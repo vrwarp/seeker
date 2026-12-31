@@ -242,6 +242,14 @@ async function take(event) {
   else return;
   if (last) show(last);
 }
+let lost = false;
+// Another run of the program may have another script, and what the last one said of itself is over.
+events.onopen = () => {
+  if (lost) Object.assign(engine, { trouble: null, over: false, silent: false });
+  if (lost) turn = turn.then(load).catch(() => undefined);
+  lost = false;
+};
 events.onerror = () => {
+  lost = true;
   setState('Seeker Sync is not running', true);
 };

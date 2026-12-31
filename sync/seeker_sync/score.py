@@ -1,8 +1,8 @@
 """How well the follower keeps the place on past sermons: `python -m seeker_sync.score [build|test|all]`.
 
 `LEARN=0` goes without what was learned from other sermons, `SLIDES=0` without the slides. The words come 2 s after
-they were said, as they do live. A sermon's slide times say when the speaker reached each green mark, so between
-them it is known which stretch of the script is right.
+they were said, or `LATE` seconds; live it is about 1.4. A sermon's slide times say when the speaker reached each green
+mark, so between them it is known which stretch of the script is right.
 """
 
 import os
@@ -19,7 +19,10 @@ from .library import Sermon, build, sermons
 from .shorthand import Learned, plain
 from .slides import pair
 
-LATE_S = 2.0
+LATE_S = float(os.environ.get("LATE", 2.0))
+STEP_S = 0.25
+EARLY_S, SOON_S = 1.0, 5.0
+"""A mark is reached in time from so long before it is said to so long after."""
 LEARN = os.environ.get("LEARN", "1") != "0"
 SLIDES = os.environ.get("SLIDES", "1") != "0"
 WORKERS = int(os.environ.get("WORKERS", 4))
@@ -59,7 +62,7 @@ def replay(job: tuple[Sermon, Learned | None], habits: Habits | None = None) -> 
         follower.slides([[sermon.deck[k] for k in of] for of in pair(script, sermon.deck, learned)])
     seen: list[tuple[float, int]] = []
     began, i = time.time(), 0
-    for now in np.arange(start, end, 1.0):
+    for now in np.arange(start, end, STEP_S):
         while i < len(words) and words[i][0] + LATE_S <= now:
             follower.hear(words[i][1])
             i += 1
@@ -95,9 +98,13 @@ def learned_for(chosen: list[Sermon], pool: Executor) -> list[Learned]:
     return [meanings(seen for name, seen in taught.items() if name != s.folder.name) for s in chosen]
 
 
+def _in_time(late: list[float]) -> int:
+    return sum(-EARLY_S <= x <= SOON_S for x in late)
+
+
 def _stays(seen: list, i: int, cue: int) -> bool:
     """A glance does not count: five seconds."""
-    return all(word >= cue for _, word in seen[i : i + 5])
+    return all(word >= cue for _, word in seen[i : i + int(5 / STEP_S)])
 
 
 def _date(sermon: Sermon) -> str:
@@ -117,17 +124,19 @@ def main() -> None:
         if row is None:
             continue
         rows.append(row)
-        near = sum(-5 <= x <= 10 for x in row["late"])
+        near = _in_time(row["late"])
         print(
             f"{date}  right {row['right']:4.0%}  ahead {row['ahead']:4.0%}  behind {row['behind']:4.0%}  "
-            f"marks within 10 s {near:2}/{len(row['late']):2}  said {row['said']:.0%}  {row['took']:.0f} s"
+            f"marks in time {near:2}/{len(row['late']):2}  said {row['said']:.0%}  {row['took']:.0f} s"
         )
     if rows:
         late = [x for row in rows for x in row["late"]]
         print(
             f"\n{len(rows)} sermons: right {np.mean([r['right'] for r in rows]):.1%}, "
             f"ahead {np.mean([r['ahead'] for r in rows]):.1%}, behind {np.mean([r['behind'] for r in rows]):.1%}; "
-            f"marks within 10 s {sum(-5 <= x <= 10 for x in late)}/{len(late)}, "
+            f"marks in time {_in_time(late)}/{len(late)}, "
+            f"{sum(x < -EARLY_S for x in late)} too early, {sum(x > SOON_S for x in late)} too late "
+            f"(from 5 s before to 10 s after: {sum(-5 <= x <= 10 for x in late)}), "
             f"middle one {np.median(late):.1f} s after it was said"
         )
 

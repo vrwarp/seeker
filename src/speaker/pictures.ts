@@ -36,12 +36,22 @@ export class FolderPictures implements PictureSource {
     this.#folder = folder;
   }
 
-  async of(deck: Deck): Promise<(Buffer | null)[]> {
+  /** All of them, where there is no deck to compare with. */
+  async all(): Promise<Buffer[]> {
+    return Promise.all((await this.#names()).map((name) => readFile(join(this.#folder, name))));
+  }
+
+  async #names(): Promise<string[]> {
     const names = (await readdir(this.#folder).catch(() => null))?.filter((name) =>
       /^[^.].*\.(jpe?g|png|webp)$/i.test(name),
     );
     if (!names) throw new Error(`the folder ${this.#folder} cannot be read`);
     names.sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+    return names;
+  }
+
+  async of(deck: Deck): Promise<(Buffer | null)[]> {
+    const names = await this.#names();
     const shown = deck.slides.filter((slide) => slide.enabled);
     const pictured = [deck.slides, shown].find((slides) => slides.length === names.length);
     // Last week's folder, or a slide added since: every picture after it would belong to another slide.

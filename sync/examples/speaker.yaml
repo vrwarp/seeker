@@ -13,3 +13,7 @@ readings:
   - "[number-number]"
   - "[reference]"
   - "number-number"
+
+# What is said for a word of the script that has other letters. Shorthand that is only shortened needs no line here.
+said:
+  Main: big idea

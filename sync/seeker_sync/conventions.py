@@ -8,6 +8,9 @@
       - "[number-number]"
       - "[reference]"
 
+    said:             # what is said for a word of the script that has other letters
+      Main: big idea
+
 `number` is a verse, with or without its chapter, `reference` a place in the Bible such as Luke 15:4-7. A reading
 that names only verses is of the book and chapter that was named last in a slide mark.
 """
@@ -35,6 +38,8 @@ class Conventions:
     """The colours of what comes with a new slide."""
     time: frozenset[str] = frozenset()
     readings: tuple[str, ...] = ()
+    said: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    """A word of the script, and the words that are said for it."""
 
     def meaning(self, colour: str | None) -> str | None:
         return "slide" if colour in self.slide else "time" if colour in self.time else None
@@ -79,8 +84,8 @@ def load(path: Path) -> Conventions:
         found = yaml.safe_load(path.read_text("utf-8")) or {}
     except yaml.YAMLError as error:
         raise ValueError(f"{path.name} is not valid YAML: {error}") from None
-    if not isinstance(found, dict) or set(found) - {"marks", "readings"}:
-        raise ValueError(f"{path.name}: there can be `marks` and `readings` in it, nothing else")
+    if not isinstance(found, dict) or set(found) - {"marks", "readings", "said"}:
+        raise ValueError(f"{path.name}: there can be `marks`, `readings` and `said` in it, nothing else")
     marks, readings = found.get("marks") or {}, found.get("readings") or []
     if not isinstance(marks, dict) or not isinstance(readings, list):
         raise ValueError(f"{path.name}: `marks` has a line for each colour, and `readings` is a list")
@@ -92,5 +97,8 @@ def load(path: Path) -> Conventions:
     for form in readings:
         if not isinstance(form, str) or not re.search("number|reference", form):
             raise ValueError(f'{path.name}: a reading is written with number or reference, such as "[number]"')
+    said = found.get("said") or {}
+    if not isinstance(said, dict) or not all(isinstance(x, str) and x.strip() for pair in said.items() for x in pair):
+        raise ValueError(f"{path.name}: `said` has a line for each word of the script, such as Main: big idea")
     of = {meaning: frozenset(c for c, m in marks.items() if m == meaning) for meaning in MEANINGS}
-    return Conventions(of["slide"], of["time"], tuple(readings))
+    return Conventions(of["slide"], of["time"], tuple(readings), tuple((k, tuple(v.split())) for k, v in said.items()))

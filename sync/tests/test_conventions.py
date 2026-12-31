@@ -41,7 +41,8 @@ def test_colours():
 @pytest.mark.parametrize(
     ("text", "wrong"),
     [("marks: {green: slides}", "can mean"), ("marks: {lime: slide}", "no colour"), ("mark: {}", "nothing else"),
-     ('readings: ["(x)"]', "number or reference"), ("marks: [", "valid YAML")],
+     ('readings: ["(x)"]', "number or reference"), ("said: {Main: }", "a line for each word"),
+     ("marks: [", "valid YAML")],
 )  # fmt: skip
 def test_a_slip_in_the_file_is_told(tmp_path, text, wrong):
     file = tmp_path / "speaker.yaml"

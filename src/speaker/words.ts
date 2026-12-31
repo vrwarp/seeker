@@ -114,5 +114,6 @@ export class PictureWords {
   }
 }
 
-const nameOf = (picture: Buffer): string =>
+/** Under which what was read off a picture is kept. */
+export const nameOf = (picture: Buffer): string =>
   createHash('sha256').update(`${EDITION}\n`).update(picture).digest('hex');
