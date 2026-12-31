@@ -145,10 +145,35 @@ def test_the_chords_of_an_earlier_day_tell_the_slides_apart():
 
 def test_the_kept_models_answer_with_and_without_what_is_not_known():
     made = Watcher()
-    for trees, columns in ((made._which, 53), (made._wrong, 16)):
+    for trees, columns in ((made._which, 53), (made._wrong, 26)):
         assert isinstance(trees, Trees)
         for row in (np.zeros((3, columns)), np.full((3, columns), np.nan)):
             assert ((trees.likely(row) > 0) & (trees.likely(row) < 1)).all()
+
+
+def test_in_a_pause_the_way_of_the_band_counts_too():
+    asked = []
+    room = Room(watcher(wrong=lambda row: asked.append(row) or 0.0))
+    room.hear((GRACE[1], 4000))
+    room.watcher.shown(5, 1, room.now, "heard")
+    room.hear((GRACE[1], 8000))
+    room.watcher.shown(5, 0, room.now, "heard")
+    room.hear((GRACE[0], 0), ("", 20_000))
+    recordings, today = asked[-1][16:21], asked[-1][21:]
+    assert np.isnan(recordings).all() and np.isfinite(today).all()
+    # What is up now was up in some of the seconds before, and followed slide 1 in others.
+    assert 0 < today[1] < 1 and 0 < today[2] < 1
+
+
+def test_what_was_up_in_another_song_is_forgotten():
+    made = watcher()
+    room = Room(made)
+    made.shown(5, 0, 0, "heard")
+    room.hear((GRACE[0], 8000))
+    room.song = Song(dict(FOUNT), list(FOUNT))
+    made.shown(5, 1, room.now, "opening")
+    room.hear((FOUNT[1], 0))
+    assert [slide for _, _, slide in made._shown] == [1]
 
 
 def service_with(made) -> Day:
