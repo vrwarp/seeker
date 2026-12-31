@@ -86,6 +86,8 @@ function audioOf(
 ): SeekerConfig['audio'] | null {
   if ([device, recording, said].filter((one) => one !== undefined).length > 1)
     throw new Error('Name one of --device, --recording and --said.');
+  // Else it would listen to the microphone instead.
+  if (recording === '' || said === '') throw new Error('The file to play has no name.');
   if (said) return { kind: 'synthetic', wave: 'noise', pace: 'realtime' };
   if (recording) return { kind: 'file', path: resolve(recording), pace: 'realtime', loop: false, startMs };
   return device ? { kind: 'device', device } : null;
