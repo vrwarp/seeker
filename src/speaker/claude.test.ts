@@ -240,7 +240,12 @@ describe('asking about a sermon', () => {
   });
 
   it('asks once what each slide is there for', async () => {
-    const { reader, seen } = await api(200, message('{"slides":["title","picture","headline"]}'));
+    const { reader, seen } = await api(
+      200,
+      message(
+        '{"slides":[{"slide":2,"kind":"picture"},{"slide":1,"kind":"title"},{"slide":3,"kind":"headline"}]}',
+      ),
+    );
     const { kinds, usage } = await reader.kinds(question.slides, never);
     expect(kinds).toEqual(['title', 'picture', 'headline']);
     expect(usage.costUsd).toBeGreaterThan(0);
@@ -252,9 +257,21 @@ describe('asking about a sermon', () => {
     expect(body.messages[0]!.content.at(-1)!.text).toBe(KINDS.question);
   });
 
-  it('takes no kinds that do not fit the deck', async () => {
-    const { reader } = await api(200, message('{"slides":["title"]}'));
-    expect(await failure(reader.kinds(question.slides, never))).toMatchObject({ charged: true });
+  it('takes the kinds by their numbers, and says which slides were left out', async () => {
+    const answers: [string, unknown[]][] = [
+      ['{"slides":[{"slide":3,"kind":"title"}]}', [null, null, 'title']],
+      // One too many, and one slide with two answers.
+      [
+        '{"slides":[{"slide":0,"kind":"blank"},{"slide":1,"kind":"title"},{"slide":2,"kind":"picture"},{"slide":2,"kind":"reading"},{"slide":4,"kind":"title"}]}',
+        ['title', null, null],
+      ],
+      ['{"slides":[]}', [null, null, null]],
+      ['not an answer', [null, null, null]],
+    ];
+    for (const [text, kinds] of answers) {
+      const { reader } = await api(200, message(text));
+      expect((await reader.kinds(question.slides, never)).kinds).toEqual(kinds);
+    }
   });
 
   it('takes only a plain yes for a yes', async () => {

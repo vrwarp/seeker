@@ -344,7 +344,7 @@ describe('when something is missing', () => {
     expect(r.shown().at(-1)).toBe('talk 1');
   });
 
-  it('asks again what the slides are there for, and gives up after five times', async () => {
+  it('asks again what the slides are there for, and goes on without after five times', async () => {
     const r = await begin();
     r.reader.kindErrors = [new SpeakerError('Anthropic answered 529')];
     await r.preach();
@@ -355,8 +355,33 @@ describe('when something is missing', () => {
     const never = await begin();
     never.reader.kindErrors = Array.from({ length: 5 }, () => new SpeakerError('Anthropic answered 529'));
     await never.preach();
-    await never.say('good morning', 12);
-    expect(never.errors()).toEqual([`${told}Anthropic answered 529`]);
+    await never.say('good morning', 16);
+    expect(never.errors()).toEqual([]);
+    expect(never.notes()).toContainEqual(expect.stringContaining('What 6 of the 6 slides are there for'));
+    never.reader.always = 2;
+    await never.say('the gardener went out early and covered every rose', 12);
+    expect(never.shown().at(-1)).toBe('talk 1');
+  });
+
+  it('goes on after three answers that leave slides out, and keeps what was answered', async () => {
+    const r = await begin();
+    r.reader.kind = [null, 'reading', null, 'headline', 'headline', 'title'];
+    await r.preach();
+    r.reader.always = 1;
+    await r.say('good morning', 3);
+    expect(r.reader.kindsAsked).toBe(3);
+    expect(r.reader.asked.length).toBeGreaterThan(0);
+    expect(r.notes()).toContainEqual(expect.stringContaining('What 2 of the 6 slides are there for'));
+    expect(r.errors()).toEqual([]);
+    expect(r.budget.spentUsd).toBeGreaterThan(0.003);
+  });
+
+  it('leaves the slides alone at once when it is no use to ask', async () => {
+    const r = await begin();
+    r.reader.kindErrors = [new SpeakerError('the key is not valid', { forGood: true })];
+    await r.preach();
+    await r.say('good morning', 3);
+    expect(r.errors()).toEqual([`${told}the key is not valid`]);
   });
 
   it('counts every question in what was spent, and stops at the most that may be', async () => {

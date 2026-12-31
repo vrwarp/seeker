@@ -29,8 +29,10 @@ const WISH_AGAIN_MS = 10_000;
 /** For the questions about the closing. */
 const KEPT_MS = 180_000;
 const LATELY_MS = 30_000;
-/** So often the model is asked for the kinds of the slides before that is given up. */
+/** So often the model is asked for the kinds of the slides before it goes on without: while it does not answer at all, */
 const KINDS_TIMES = 5;
+/** and when it answers, but not for every slide. */
+const KINDS_ANSWERS = 3;
 
 export interface SermonSlidesOptions extends Omit<SlideSources, 'withoutPictures' | 'instead'> {
   /** Makes what is asked; rejects when there is no key. Called for each deck. */
@@ -136,21 +138,33 @@ class SermonRun implements SpeakerRun {
     const { clock } = this.#context;
     const { signal } = this.#abort;
     const most = mostItCosts({ rules: KINDS, slides, lines: [], question: KINDS.question });
-    for (let time = 1; ; time += 1) {
+    let known: (SlideKind | null)[] = slides.map(() => null);
+    let answers = 0;
+    for (let time = 1; time <= KINDS_TIMES && answers < KINDS_ANSWERS; time += 1) {
       if (signal.aborted) return null;
       if (!this.#affords(most)) return null;
       try {
         const { kinds, usage } = await reader.kinds(slides, signal);
         this.#besides(usage.costUsd);
-        return kinds;
+        answers += 1;
+        known = known.map((kind, at) => kind ?? kinds[at] ?? null);
+        if (!known.includes(null)) break;
       } catch (error) {
         const failed = asSpeakerError(error);
         if (failed.charged) this.#besides(most);
         if (signal.aborted) return null;
-        if (failed.forGood || time === KINDS_TIMES) throw failed;
-        await clock.sleep(1000 * 2 ** time, signal).catch(() => undefined);
+        if (failed.forGood) throw failed;
+        if (time < KINDS_TIMES) await clock.sleep(1000 * 2 ** time, signal).catch(() => undefined);
       }
     }
+    if (signal.aborted) return null;
+    const missing = known.filter((kind) => kind === null).length;
+    if (missing > 0)
+      this.#context.note(
+        `What ${missing} of the ${slides.length} slides are there for was not answered: they are followed without that`,
+      );
+    // The kinds that change least: no closing is waited for, and only a slide without words counts as a picture.
+    return known.map((kind, at) => kind ?? (slides[at]!.words ? 'headline' : 'picture'));
   }
 
   hear(text: string): void {

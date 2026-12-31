@@ -48,11 +48,11 @@ export interface SlideReader {
 
 /** Who is asked about a sermon. */
 export interface SermonReader extends SlideReader {
-  /** What each slide of the deck is there for. */
+  /** What each slide of the deck is there for; null for those it left out. */
   kinds(
     slides: readonly SentSlide[],
     signal: AbortSignal,
-  ): Promise<{ kinds: SlideKind[]; usage: SpeakerUsage }>;
+  ): Promise<{ kinds: (SlideKind | null)[]; usage: SpeakerUsage }>;
   /** A question that is answered with yes or no. */
   yes(
     rules: AskingRules,
@@ -138,7 +138,17 @@ const KIND_ANSWER = {
   type: 'json_schema' as const,
   schema: {
     type: 'object',
-    properties: { slides: { type: 'array', items: { type: 'string', enum: [...SLIDE_KINDS] } } },
+    properties: {
+      slides: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { slide: { type: 'integer' }, kind: { type: 'string', enum: [...SLIDE_KINDS] } },
+          required: ['slide', 'kind'],
+          additionalProperties: false,
+        },
+      },
+    },
     required: ['slides'],
     additionalProperties: false,
   },
@@ -202,9 +212,13 @@ export class ClaudeReader implements SermonReader, WordReader {
     const content: Anthropic.ContentBlockParam[] = [...pictured(slides, '(none)')];
     content.push({ type: 'text', text: KINDS.question });
     const { message, usage } = await this.#send(KINDS, content, KIND_ANSWER, signal);
-    const kinds = (answerIn(message) as { slides?: SlideKind[] } | null)?.slides;
-    if (kinds?.length !== slides.length)
-      throw new SpeakerError('the kinds of the slides were not answered', { charged: true });
+    const told =
+      (answerIn(message) as { slides?: { slide: number; kind: SlideKind }[] } | null)?.slides ?? [];
+    // By their numbers: one entry too many or too few must not give a slide the kind of another.
+    const kinds = slides.map((_, at) => {
+      const found = new Set(told.filter(({ slide }) => slide === at + 1).map(({ kind }) => kind));
+      return found.size === 1 ? [...found][0]! : null;
+    });
     return { kinds, usage };
   }
 

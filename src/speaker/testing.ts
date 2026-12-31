@@ -12,7 +12,9 @@ export class FakeReader implements SermonReader {
   always: number | null | Error = null;
   costUsd = 0.001;
   /** What each slide is there for; one that is not named is a headline. */
-  kind: SlideKind[] = [];
+  /** Null is a slide that is left out of the answer. */
+  kind: (SlideKind | null)[] = [];
+  kindsAsked = 0;
   /** What went wrong the next times it is asked for that. */
   kindErrors: Error[] = [];
   /** The answers to the two questions about the closing, by their wording. */
@@ -32,9 +34,13 @@ export class FakeReader implements SermonReader {
   }
 
   async kinds(slides: readonly SentSlide[]) {
+    this.kindsAsked += 1;
     const error = this.kindErrors.shift();
     if (error) throw error;
-    return { kinds: slides.map((_, at) => this.kind[at] ?? 'headline'), usage: this.#usage() };
+    return {
+      kinds: slides.map((_, at) => (this.kind[at] === undefined ? 'headline' : this.kind[at])),
+      usage: this.#usage(),
+    };
   }
 
   async yes(rules: AskingRules, question: string) {

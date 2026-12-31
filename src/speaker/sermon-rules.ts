@@ -31,7 +31,7 @@ export const KINDS: AskingRules & { question: string } = {
   maxTokens: 4000,
   pictureHeight: 240,
   system: '',
-  question: `Say for every slide of this deck what kind it is. reading: a Bible passage or a long quotation meant to be read aloud. headline: a point, main idea, question or list in the speaker's own words. picture: a photo, drawing, map, chart, book cover, poster or screenshot, even if something is printed on it. title: the title of the talk or series. blank: empty.`,
+  question: `Say for every slide of this deck what kind it is. reading: a Bible passage or a long quotation meant to be read aloud. headline: a point, main idea, question or list in the speaker's own words. picture: a photo, drawing, map, chart, book cover, poster or screenshot, even if something is printed on it. title: the title of the talk or series. blank: empty. Give every slide exactly once, with its number.`,
   answerWithinMs: 60_000,
 };
 
