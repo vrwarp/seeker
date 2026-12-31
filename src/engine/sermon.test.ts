@@ -330,7 +330,7 @@ describe('a passage that is read aloud', () => {
   ];
   const kind: SlideKind[] = ['title', 'reading', 'reading', 'headline'];
 
-  it('is followed word by word, whatever the model says, and the model is told where it is', async () => {
+  it('is followed word by word, whatever the model says', async () => {
     const r = await begin({ talk });
     r.reader.kind = kind;
     await r.preach();
@@ -347,7 +347,19 @@ describe('a passage that is read aloud', () => {
     expect(r.shown().at(-1)).toBe('talk 3'); // over the one that is left out
     await read('a lantern because the river had frozen early');
     expect(r.shown().at(-1)).toBe('talk 3');
-    expect(r.reader.asked.at(-1)!.question).toMatch(/^On the screen: slide 3,/);
+    expect(r.reader.asked.length).toBeGreaterThan(2);
+  });
+
+  it('gives the screen back to the follower when only its verse was named', async () => {
+    const r = await begin({ talk });
+    r.reader.kind = kind;
+    await r.preach();
+    r.reader.always = 1;
+    await r.say('as we saw in verse four');
+    expect(r.shown().at(-1)).toBe('talk 1');
+    await r.say('people carried things in those days', 3);
+    expect(r.shown().at(-1)).toBe('talk 0');
+    expect(r.reader.asked.at(-1)!.question).toMatch(/^On the screen: slide 1,/);
     expect(r.errors()).toEqual([]);
   });
 

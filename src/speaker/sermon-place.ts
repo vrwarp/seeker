@@ -6,8 +6,10 @@
  * was just said, a far one has to come several times, and going back takes the most. The title that is shown again at the
  * end is left to questions of its own: its words are rarely said.
  *
- * While a Bible passage is read aloud, `reading.ts` alone says where it is, word by word. What the model answers meanwhile is
- * kept in mind, and moves something only when the reading is over.
+ * While a Bible passage is read aloud, `reading.ts` says word by word what is on the screen. That lies on top: the place itself
+ * goes on by the words and the model as if there were no such listener, and is on the screen again when the reading is over.
+ * The model has to be asked about the place and not about the screen. It agrees with a slide it is told is up, and one that
+ * came up for a verse that was only mentioned would then stay for minutes.
  */
 
 import { Reading } from './reading.ts';
@@ -62,6 +64,8 @@ export class SermonPlace {
   /** Slides that are gone on to without a reason in the words. */
   readonly #wordless: Set<number>;
   readonly #reading: Reading;
+  /** The slide that is read from. */
+  #aloud: number | null = null;
 
   #now: number;
   #since: number;
@@ -101,9 +105,15 @@ export class SermonPlace {
     this.#since = at;
   }
 
-  /** The slide it is. */
+  /** The slide it is, whatever is read meanwhile. */
   get now(): number {
     return this.#now;
+  }
+
+  /** The slide that should be on the screen. */
+  screen(at: number): number {
+    if (!this.#reading.runs(at)) this.#aloud = null;
+    return this.#aloud ?? this.#now;
   }
 
   get since(): number {
@@ -120,16 +130,17 @@ export class SermonPlace {
     this.#running = 0;
     this.#readings = [];
     this.#reading.forget();
+    this.#aloud = null;
   }
 
-  /** True when another slide is due at once, because it is read. `mayMove`: nothing else is under way. */
-  hear(text: string, at: number, mayMove = false): boolean {
-    const from = this.#now;
+  /** `mayRead`: a slide that is read may come up now. */
+  hear(text: string, at: number, mayRead = false): void {
     for (const word of tokensOf(text)) {
-      const read = this.#reading.hear(word, at, this.#now);
-      if (read !== null && read !== this.#left && mayMove) {
-        this.#byModel = false;
-        if (read !== this.#now) this.#move(read, at);
+      const up = this.screen(at);
+      const read = this.#reading.hear(word, at, up);
+      if (read !== null && read !== this.#left && mayRead) {
+        this.#aloud = read;
+        if (read !== up) this.#left = null;
       }
       this.#heard.push({ at, word });
       this.#said.set(word, (this.#said.get(word) ?? 0) + 1);
@@ -152,12 +163,10 @@ export class SermonPlace {
         this.#readings.push({ at, slide, often: often(READ_FAR.withinMs) });
     }
     while (this.#heard.length > 3 && this.#heard[0]!.at <= at - REASON_MS) this.#heard.shift();
-    return this.#now !== from;
   }
 
   /** Go where the words alone say: to a slide that is being read. */
-  read(now: number): void {
-    if (this.#reading.runs(now)) this.#readings = [];
+  read(): void {
     for (const { at, slide, often } of this.#readings) {
       if (slide === this.#left) continue;
       const on = slide > this.#now && slide <= this.#now + READ_ON;
@@ -182,14 +191,14 @@ export class SermonPlace {
   /** The answer to that. True when the closing title is up now: the other answer is then of no use. */
   closes(yes: boolean, at: number): boolean {
     this.#closes = yes ? this.#closes + 1 : 0;
-    if (this.#closes < CLOSING_TIMES || this.closing === null || this.#reading.runs(at)) return false;
+    if (this.#closes < CLOSING_TIMES || this.closing === null) return false;
     this.#move(this.closing, at);
     this.#byModel = false;
     return true;
   }
 
   /** The model named this slide at `at`. */
-  answered(named: number, at: number, now = at): void {
+  answered(named: number, at: number): void {
     const answer = named === this.closing ? this.#now : named;
     this.#running = answer === this.#last ? this.#running + 1 : 1;
     this.#last = answer;
@@ -202,7 +211,6 @@ export class SermonPlace {
     this.#times = slide === this.#wanted ? this.#times + 1 : 1;
     this.#wanted = slide;
     if (!anyway && this.#times < this.#alike(slide, at)) return;
-    if (this.#reading.runs(now)) return; // the next answer that says the same moves it
     this.#move(slide, at);
     this.#byModel = true;
   }

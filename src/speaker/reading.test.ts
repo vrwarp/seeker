@@ -117,43 +117,41 @@ describe('a verse that is named', () => {
 describe('the place in the sermon', () => {
   const place = () => new SermonPlace(SLIDES, KINDS, 1, 0);
 
-  it('stays with the reading whatever is answered, and goes by the answers afterwards', () => {
-    const talk = place();
-    expect(talk.hear(FIRST, 10_000, true)).toBe(true);
-    expect(talk.now).toBe(2);
-    for (const at of [11_000, 12_000, 13_000, 14_000]) talk.answered(1, at);
-    expect(talk.now).toBe(2);
-    talk.answered(1, 15_100);
-    expect(talk.now).toBe(1);
-  });
-
-  it('counts an answer when it comes, not when it was asked for', () => {
+  it('is on the screen again when the reading is over', () => {
     const talk = place();
     talk.hear(FIRST, 10_000, true);
-    for (let i = 0; i < 4; i += 1) talk.answered(1, 11_000, 14_900);
-    expect(talk.now).toBe(2);
-    talk.answered(1, 14_900, 15_100);
-    expect(talk.now).toBe(1);
+    expect([talk.screen(10_000), talk.screen(14_900), talk.now]).toEqual([2, 2, 1]);
+    expect(talk.screen(15_000)).toBe(1);
   });
 
-  it('does not move while something else is under way, and keeps listening', () => {
+  it('goes on by the answers meanwhile, which do not touch what is read', () => {
     const talk = place();
-    expect(talk.hear('the gardener carried seven baskets', 10_000)).toBe(false);
-    expect(talk.now).toBe(1);
-    expect(talk.hear('down', 10_500, true)).toBe(true);
-    expect(talk.now).toBe(2);
+    talk.hear(FIRST, 10_000, true);
+    for (const at of [11_000, 12_000]) talk.answered(2, at);
+    expect([talk.screen(12_000), talk.now]).toEqual([2, 2]);
+    for (const at of [12_500, 13_000, 13_500, 14_000]) talk.answered(1, at);
+    expect([talk.screen(14_000), talk.now]).toEqual([2, 1]);
   });
 
-  it('begins afresh where a person went', () => {
+  it('does not show what is read while something else is under way, and keeps listening', () => {
+    const talk = place();
+    talk.hear('the gardener carried seven baskets', 10_000);
+    expect(talk.screen(10_000)).toBe(1);
+    talk.hear('down', 10_500, true);
+    expect(talk.screen(10_500)).toBe(2);
+  });
+
+  it('begins afresh where a person went, and does not go back to what they left', () => {
     const talk = place();
     talk.hear(FIRST, 10_000, true);
     talk.is(1, 11_000);
-    expect(talk.hear('brought a lantern', 11_500, true)).toBe(false);
-    expect(talk.now).toBe(1);
+    talk.hear('brought a lantern', 11_500, true);
+    expect(talk.screen(11_500)).toBe(1);
     talk.is(1, 12_000, 2);
-    expect(talk.hear(FIRST, 12_500, true)).toBe(false);
+    talk.hear(FIRST, 12_500, true);
+    expect(talk.screen(12_500)).toBe(1);
     talk.is(3, 13_000);
-    expect(talk.hear(FIRST, 13_500, true)).toBe(true);
-    expect(talk.now).toBe(2);
+    talk.hear(FIRST, 13_500, true);
+    expect(talk.screen(13_500)).toBe(2);
   });
 });

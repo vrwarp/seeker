@@ -3,7 +3,7 @@
  * slides, in that order. So what is said is laid along the text of the slides word by word, here, without asking anybody.
  *
  * It knows only slides that begin with a reference such as "John 3:16" and have a text. What is not read from there is none
- * of its business: `sermon-place.ts` asks it, and goes by the model as soon as the reading is over. Slides count from 1,
+ * of its business: `sermon-place.ts` shows its slide while it runs, and its own when it is over. Slides count from 1,
  * times are in ms.
  */
 

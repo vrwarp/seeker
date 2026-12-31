@@ -125,7 +125,7 @@ test, so it explains the failure and does not undo it.
 How it works, every four seconds:
 
 - **A passage that is read aloud** is followed on this computer, word by word, much like a song
-  ([below](#passages-that-are-read-aloud)). While that goes on, nothing else moves the slides.
+  ([below](#passages-that-are-read-aloud)). While that goes on, nothing else decides what is on the screen.
 - **Then other words.** Three words in a row that only one slide has, three different times within 12 seconds, mean that slide is
   being read. It comes up without asking anybody.
 - **Then the model** gets the deck, the transcript so far and the question. If it names another slide than the one that is up, it
@@ -154,8 +154,10 @@ reference such as "John 3:16". It asks nobody and needs no internet.
 - A slide that stops in mid-sentence is left four words before its end. After a full stop it waits for the first three words of
   the next slide, because the preacher may stop there to explain.
 - "Verse sixteen" shows the next slide at once if that is its first verse.
-- Five seconds after the last word that was read, or eight after a verse was named, the model decides again, from the slide that is
-  up then.
+- Five seconds after the last word that was read, or eight after a verse was named, the screen is the follower's again, which has
+  kept its own place all the while. The model is asked about that place and not about the slide that is read. It agrees too
+  easily with the slide it is told is up: in a first version, a verse that was only mentioned brought up a slide, and it stayed for
+  seven minutes.
 - A slide that a person went away from is not brought back by its words until something else has moved.
 
 @@READ@@
