@@ -145,7 +145,7 @@ class Learned:
         if not self.said:
             return everybody
         words = sum(self.said.values())
-        both = dict.fromkeys([*everybody, *(word for word, times in self.said.items() if times >= 3)])
+        both = dict.fromkeys([*everybody, *(word for word, times in self.said.items() if word and times >= 3)])
         return {word: (self.said.get(word, 0) + PEOPLE * everybody.get(word, RARE)) / (words + PEOPLE) for word in both}
 
 

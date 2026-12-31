@@ -50,3 +50,8 @@ def test_an_everyday_word_has_to_be_there_nearly_every_time():
 
     assert "q" in meanings([seen(5, "captain")]).means and "q" not in meanings([seen(5, "so")]).means
     assert "q" in meanings([seen(9, "so")]).means
+
+
+def test_a_file_that_counted_a_lone_dash_does_no_harm():
+    learned = meanings([Seen(said=Counter({"": 5, "bread": 5}))])
+    assert Lexicon(["brd"], learned).hear("bread")
