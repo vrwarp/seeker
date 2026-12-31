@@ -25,7 +25,7 @@ from .shorthand import Learned, Lexicon, pieces, plain, together
 
 @dataclass(frozen=True)
 class Habits:
-    """How a speaker treats a script. Chosen on eight sermons, see the README."""
+    """How a speaker treats a script. Chosen on past sermons, see the README."""
 
     beside: float = 0.75
     """How many of the spoken words are not in the script."""
