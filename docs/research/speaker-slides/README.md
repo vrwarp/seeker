@@ -117,6 +117,7 @@ Seeker's code, with the model's recorded answers coming 0.7 s after each questio
 | This computer, with the text and Claude   |            96.7 % |    82.5 % | 0.9 % |
 | Claude alone                              |            95.6 % |    79.5 % | 0.7 % |
 | This computer, with the text              |            93.4 % |    80.4 % | 1.9 % |
+| This computer, with [what will probably be said](#what-will-probably-be-said) | 91.3 % | 78.0 % | 3.0 % |
 | This computer, only the slides' words     |            86.6 % |    74.1 % | 4.1 % |
 
 **With the real model**, the words coming in at the pace they were spoken, the first row was 96.2 % with 10 s allowed, 80.8 % with
@@ -131,6 +132,25 @@ was 86.8 % right and 13.2 % ahead, where Claude alone had been right 89.1 %.
   are the same as if it were alone, and stay evidence of their own.
 - How often words are said in general comes from a short list ([`common-words.ts`](../../../src/speaker/common-words.ts)): counts
   of ordinary words from the 17 talks, without names.
+
+### What will probably be said
+
+Announcers rarely use the words on the slide. If nobody has given their text, the model writes 60 to 90 words for each slide before
+the service: how the item will probably be put. It sees the words of the slides and nothing else. On this computer a word from there
+counts half as much as one on the slide. With the model silent all the time, by Seeker's code:
+
+| Right with 10 s allowed / ahead           | Slides' words only | With what will probably be said |
+| ----------------------------------------- | -----------------: | ------------------------------: |
+| 17 talks the settings were chosen on      |    83.3 % / 10.9 % |                  86.9 % / 7.9 % |
+| 16 others                                 |     86.6 % / 4.1 % |                  91.3 % / 3.0 % |
+| 9 more                                    |     83.9 % / 4.8 % |                  86.7 % / 4.4 % |
+
+- In an outage of one minute, on 9 talks, 70.4 % of that minute was right instead of 67.0 %. Three talks were better, two worse.
+- **It is not used while the model answers**: there it added nothing. With recorded answers the slides are the same as without it.
+- The first version was right only 84.4 % on the 9. "Sunday" or "website" were not in the list of ordinary words, and such a text
+  has them with every slide. A second list was then made from the 17 talks, and the others looked at a second time. All of these
+  talks had been used before.
+- One text was written for each deck. How much another one would change was not measured.
 
 ## What these numbers do not say
 

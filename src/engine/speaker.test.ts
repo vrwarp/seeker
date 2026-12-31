@@ -801,6 +801,84 @@ describe('with the follower on this computer', () => {
     expect(r.presenter.screen.index).toBe(2);
   });
 
+  describe('and what will probably be said', () => {
+    const none = { text: async () => null };
+    const frisbee = 'bring a sandwich and a frisbee';
+    /** Writes it at once, or says why not. `kept`: as it is after a restart. */
+    const writer = (answer: Error | null = null, kept = new Map<string, string[]>()) => {
+      const asked: (readonly string[])[] = [];
+      const said = {
+        of: async (words: readonly string[]) => kept.get(words.join()) ?? null,
+        prepare: async (words: readonly string[]) => {
+          if (kept.has(words.join())) return false;
+          asked.push(words);
+          if (answer) throw answer;
+          kept.set(words.join(), ['good morning everybody', `${frisbee} everybody`, 'we need some tenors']);
+          return true;
+        },
+      };
+      return { asked, kept, said: said as never };
+    };
+
+    it('has it written at the start of the service, and goes by it only while the model is silent', async () => {
+      const { asked, said } = writer();
+      const r = await begin({ own, speaker: { said, onThisComputer: none } });
+      expect(asked).toEqual([slides.map(({ text: words }) => words)]);
+      expect(r.notes().filter((note) => note.includes('probably'))).toEqual([
+        'Prepared what will probably be said for "Announcements", for when Anthropic does not answer',
+      ]);
+      await r.announce();
+      await r.say(frisbee, 5);
+      expect(r.shown().at(-1)).toBe('news 0');
+      r.reader.always = new SpeakerError('no answer');
+      await r.say(frisbee, 5);
+      expect(r.shown().at(-1)).toBe('news 1');
+      const told = JSON.stringify([
+        r.events.filter(({ type }) => type === 'note'),
+        r.reader.asked[0]!.slides,
+      ]);
+      expect(told).not.toContain('frisbee');
+    });
+
+    it('does not have it written again after a restart', async () => {
+      const { asked, said } = writer(null, writer().kept);
+      const first = await begin({ own, speaker: { said, onThisComputer: none } });
+      await first.engine.stop();
+      const r = await begin({ own, speaker: { said, reader: noKey, onThisComputer: none } });
+      expect(asked).toHaveLength(1);
+      await r.announce();
+      await r.say(frisbee, 5);
+      expect(r.shown().at(-1)).toBe('news 1');
+    });
+
+    it('goes by the words of the slides when it could not be written', async () => {
+      const { said } = writer(new Error('no answer'));
+      const r = await begin({ own, speaker: { said, reader: noKey, onThisComputer: none } });
+      expect(r.notes().at(-1)).toContain('could not be prepared: no answer');
+      await r.announce();
+      await r.say(frisbee, 5);
+      expect(r.shown().at(-1)).toBe('news 0');
+      await r.say(picnic, 3);
+      expect(r.shown().at(-1)).toBe('news 1');
+    });
+
+    it('does without it where there is a text, also one that cannot be used', async () => {
+      const broken = async () => {
+        throw new Error('the text is old');
+      };
+      for (const given of [async () => ['Good morning.', 'Our picnic.'], broken]) {
+        const { asked, kept, said } = writer();
+        kept.set('something else', []);
+        const r = await begin({ own, speaker: { said, reader: noKey, onThisComputer: { text: given } } });
+        kept.set(slides.map(({ text: words }) => words).join(), ['', frisbee, '']);
+        await r.announce();
+        await r.say(frisbee, 5);
+        expect(asked).toEqual([]);
+        expect(r.shown().at(-1)).toBe('news 0');
+      }
+    });
+  });
+
   it('says what is wrong with the text and goes on without it', async () => {
     const broken = async () => {
       throw new Error('the text is old');

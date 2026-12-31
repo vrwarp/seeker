@@ -44,6 +44,24 @@ describe('following by loose evidence', () => {
     expect(last.sure).toBeGreaterThan(LOOSE.sureAlone);
   });
 
+  it('goes by what will probably be said as well, but less than by what is on a slide', () => {
+    const said = ['', 'bring a sandwich and a frisbee', '', 'winter jackets'];
+    const talk = 'bring a sandwich and a frisbee';
+    const without = new LoosePlace(SLIDES);
+    expect(say(without, talk).position).toBe(1);
+    const place = new LoosePlace(SLIDES);
+    place.expect(said);
+    expect(say(place, talk).position).toBe(2);
+    // Both slides have the word, one of them really.
+    const both = new LoosePlace(['Welcome to church', 'Garden party', 'Summer party']);
+    both.expect(['', '', 'garden garden']);
+    expect(say(both, 'garden and garden and garden and garden').position).toBe(2);
+    // Whether there are words enough to follow by is for the slides to say.
+    const bare = new LoosePlace(['Welcome to church', '', '']);
+    bare.expect(['', ...said.slice(1, 3)]);
+    expect(bare.useful).toBe(false);
+  });
+
   it('stays where it is when nothing fits', () => {
     const last = say(
       new LoosePlace(SLIDES),

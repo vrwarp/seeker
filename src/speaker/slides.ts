@@ -118,14 +118,14 @@ export const toRead = (deck: Deck): string => {
     : '';
 };
 
-/** Has the words of the deck read before they are needed. */
+/** Has the words of the deck read before they are needed. Those of each slide; null when its pictures cannot be had. */
 export async function readAhead(
   deck: Deck,
   sources: SlideSources,
   note: Note,
   signal: AbortSignal,
-): Promise<void> {
-  if (!sources.words || wordlessOf(deck).length === 0) return;
+): Promise<string[] | null> {
+  if (!sources.words || wordlessOf(deck).length === 0) return deck.slides.map((slide) => slide.text);
   const raw = await sources.pictures.of(deck).catch(() => null); // said when the deck is up
-  if (raw?.length === deck.slides.length) await wordsOf(deck, raw, sources, note, signal);
+  return raw?.length === deck.slides.length ? wordsOf(deck, raw, sources, note, signal) : null;
 }

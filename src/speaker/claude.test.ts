@@ -15,7 +15,7 @@ import {
   type SpeakerQuestion,
 } from './claude.ts';
 import { Budget } from './follower.ts';
-import { READING, SPEAKER_RULES } from './rules.ts';
+import { READING, SAID, SPEAKER_RULES } from './rules.ts';
 import { CLOSING, KINDS, SERMON } from './sermon-rules.ts';
 
 const KEY = 'made-up-key-for-this-test';
@@ -435,6 +435,39 @@ describe('asking about a sermon', () => {
     const small = { ...question, rules: { ...rules, pictureHeight: 240 } };
     expect(promptTokens(question) - promptTokens(small)).toBe(500); // two pictures of 450 and of 200
     expect(promptTokens({ ...small, notes: ['x'.repeat(3000)] })).toBeGreaterThan(promptTokens(small) + 900);
+  });
+
+  it('asks what will probably be said by the words of the slides alone', async () => {
+    const { reader, seen } = await api(
+      200,
+      message('{"slides":[{"said":"good morning"},{"said":"a picnic"}]}'),
+    );
+    const { said, usage } = await reader.said(['Welcome', '']);
+    expect(said).toEqual(['good morning', 'a picnic']);
+    expect(usage.costUsd).toBeGreaterThan(0);
+    expect(seen[0]!.body).toMatchObject({
+      model: 'claude-haiku-5-5',
+      max_tokens: 16_000,
+      system: SAID.system,
+      messages: [
+        {
+          content: [
+            { type: 'text', text: 'Slide 1. Its words: Welcome' },
+            { type: 'text', text: 'Slide 2. Its words: (none)' },
+            { type: 'text', text: `${SAID.question} Exactly 2 entries.` },
+          ],
+        },
+      ],
+      output_config: {
+        effort: 'low',
+        format: {
+          type: 'json_schema',
+          schema: { properties: { slides: { items: { required: ['said'] } } } },
+        },
+      },
+    });
+    const cut = await api(200, message('{"slides":[', { stop_reason: 'max_tokens' }));
+    expect((await cut.reader.said(['Welcome'])).said).toEqual([]);
   });
 
   it('asks once what each slide is there for', async () => {

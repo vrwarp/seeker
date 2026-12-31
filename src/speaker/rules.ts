@@ -150,3 +150,19 @@ export const READING: AskingRules & { question: string } = {
     'an empty text. Do not describe pictures.',
   answerWithinMs: 45_000,
 };
+
+/** How the model is asked what will probably be said with each slide of the announcements: see `said.ts`. */
+export const SAID: AskingRules & { question: string } = {
+  model: 'claude-haiku-5-5',
+  effort: 'low',
+  maxTokens: 16_000,
+  system:
+    'You know well how announcements are made in an American church: by a friendly emcee, in everyday words, often not the ' +
+    'words on the slide.',
+  question:
+    'For every slide, in order, write what the emcee will probably say while it is up, as it is spoken: the item in ' +
+    'everyday words, how they lead into it, who should come, when, where, how to sign up, why it matters, with the synonyms ' +
+    'and turns of phrase that are likely. 60 to 90 words for each slide. For the welcome or a general slide: what is said ' +
+    'there. Only for that slide; do not repeat phrases that fit every item.',
+  answerWithinMs: 60_000,
+};
