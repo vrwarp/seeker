@@ -15,19 +15,43 @@ export const TAIL_MS = 8000;
 
 export const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
 
+/** A clock that can be told how far it may go. It waits there, and the time it waited is not made up for. */
+export interface PlayingClock extends Clock {
+  upTo?(ms: number): void;
+}
+
 /**
  * A clock that runs `speed` times faster than life. Given to everything in a run (the audio, the engine, the
  * model's session), it plays the whole run through in a fraction of the time with nothing else changed. Only
  * for a stand-in, which keeps time by the audio it is sent: the real API expects audio at the pace it was
  * spoken.
+ *
+ * The audio tells it how far it may go: up to the frame that is due next. Otherwise a moment in which this process
+ * was held up for 50 ms would be a second for everybody in the run, and nobody would have heard anything in it.
  */
-export function fastClock(speed: number): Clock {
+export function fastClock(speed: number): PlayingClock {
   if (speed <= 1) return systemClock;
-  const origin = performance.now();
+  let at = 0;
+  let seen = performance.now();
+  let limit = Number.POSITIVE_INFINITY;
+  const now = () => {
+    const real = performance.now();
+    at = Math.max(at, Math.min(limit, at + (real - seen) * speed));
+    seen = real;
+    return at;
+  };
   return {
-    now: () => (performance.now() - origin) * speed,
+    now,
     wall: () => new Date(),
-    sleep: (ms, signal) => systemClock.sleep(ms / speed, signal),
+    sleep: async (ms, signal) => {
+      const until = now() + ms;
+      do await systemClock.sleep(Math.max(0, until - now()) / speed, signal);
+      while (now() < until);
+    },
+    upTo: (ms) => {
+      now();
+      limit = ms;
+    },
   };
 }
 
@@ -75,7 +99,12 @@ export interface PlayedOptions {
   /** Silence after the voice. Default `TAIL_MS`. */
   tailMs?: number;
   /** The clock the audio is paced by. Default: the real one. */
-  clock?: Clock;
+  clock?: PlayingClock;
+  /**
+   * How many frames were answered so far, by a stand-in that answers every one. The audio, and with it a clock
+   * that waits, then goes no more than a frame ahead of the answers.
+   */
+  answered?: () => number;
 }
 
 /**
@@ -113,26 +142,38 @@ export class Played implements AudioSource {
     const began = this.#clock.now();
     this.#began = began;
     this.#sent = 0;
-    const due = () => this.#clock.sleep(Math.max(0, began + this.#sent * 100 - this.#clock.now()));
-    const { pcm, inner } = this.#options;
-    if (pcm) {
-      for (let at = 0; at + AUDIO_FRAME_BYTES <= pcm.length && !this.#stopped; at += AUDIO_FRAME_BYTES) {
+    const { pcm, inner, clock, answered } = this.#options;
+    const due = async () => {
+      const at = began + this.#sent * 100;
+      // A clock that waits stands still at this very moment: a sleep that ends a hair after it would never end.
+      if (clock?.upTo) while (clock.now() < at) await systemClock.sleep(1);
+      else await this.#clock.sleep(Math.max(0, at - this.#clock.now()));
+      while (answered && !this.#stopped && answered() < this.#sent - 1) await systemClock.sleep(1);
+      clock?.upTo?.(began + (this.#sent + 1) * 100);
+    };
+    try {
+      if (pcm) {
+        clock?.upTo?.(began + 100);
+        for (let at = 0; at + AUDIO_FRAME_BYTES <= pcm.length && !this.#stopped; at += AUDIO_FRAME_BYTES) {
+          await due();
+          yield { pcm: pcm.subarray(at, at + AUDIO_FRAME_BYTES), offsetMs: this.#sent * 100 };
+          this.#sent += 1;
+        }
+      } else if (inner) {
+        for await (const frame of inner.frames()) {
+          if (this.#stopped) break;
+          yield frame;
+          this.#sent += 1;
+        }
+      }
+      const tail = Math.round((this.#options.tailMs ?? TAIL_MS) / 100);
+      for (let i = 0; i < tail && !this.#stopped; i += 1) {
         await due();
-        yield { pcm: pcm.subarray(at, at + AUDIO_FRAME_BYTES), offsetMs: this.#sent * 100 };
+        yield { pcm: Buffer.alloc(AUDIO_FRAME_BYTES), offsetMs: this.#sent * 100 };
         this.#sent += 1;
       }
-    } else if (inner) {
-      for await (const frame of inner.frames()) {
-        if (this.#stopped) break;
-        yield frame;
-        this.#sent += 1;
-      }
-    }
-    const tail = Math.round((this.#options.tailMs ?? TAIL_MS) / 100);
-    for (let i = 0; i < tail && !this.#stopped; i += 1) {
-      await due();
-      yield { pcm: Buffer.alloc(AUDIO_FRAME_BYTES), offsetMs: this.#sent * 100 };
-      this.#sent += 1;
+    } finally {
+      clock?.upTo?.(Number.POSITIVE_INFINITY);
     }
   }
 
