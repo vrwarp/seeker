@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { buildPieces, communionToday, earsArguments } from '../app/build.ts';
+import { buildLookBack, buildPieces, communionToday, earsArguments } from '../app/build.ts';
 import { ConfigError, loadConfig, parseConfig, substituteEnv } from './config.ts';
 
 const env = { GEMINI_API_KEY: 'key-123', ORDO_PIN: '246810' };
@@ -285,6 +285,39 @@ describe('listening on this computer', () => {
       const { speaker } = await pieces({ announcements: { maxUsd: 0.1 } });
       expect(speaker?.follows('announcements')).toBe(true);
       expect(speaker?.follows('sermon')).toBe(false);
+    });
+  });
+
+  describe('looking back at songs', () => {
+    const presenter = { kind: 'ordo', url: 'http://op.localhost:1', pin: '1' };
+    const parse = (more: object) =>
+      parseConfig({ presenter, brain: { kind: 'ears', python: '/no/python', ...more } }, '/etc/seeker', {});
+
+    it('is off unless the file says so, and has a key and money of its own', () => {
+      expect(parse({ wholeService: true }).brain).not.toHaveProperty('lookBack');
+      expect(parse({ wholeService: true, lookBack: { keyFile: 'key' } }).brain).toMatchObject({
+        lookBack: { keyFile: '/etc/seeker/key', maxUsd: 0.25 },
+      });
+    });
+
+    it('needs the whole service, and what is kept of the songs', () => {
+      expect(() => parse({ lookBack: {} })).toThrow('needs brain.wholeService');
+      expect(() => parse({ wholeService: true, remember: false, lookBack: {} })).toThrow('remember');
+    });
+
+    it('leaves an order alone that is written in the plan file', () => {
+      const config = { keyEnv: 'KEY', maxUsd: 0.25 };
+      const item = (id: string, more: object = {}) => ({
+        ...{ id, kind: 'song' as const, title: id, cues: [] },
+        ...more,
+      });
+      const items = [item('a'), item('b'), item('c', { arrangement: ['Verse 1'] })];
+      const pending = [{ itemId: 'a' }, { itemId: 'b', arrangement: ['Verse 1', 'Chorus'] }];
+      const lookBack = buildLookBack(config, { plan: { id: 'p', title: 'p', items }, pending }, '/data');
+      expect(['a', 'b', 'c', 'from-the-presenter'].map((id) => lookBack.wants(id))).toEqual([
+        ...[true, false],
+        ...[false, true],
+      ]);
     });
   });
 

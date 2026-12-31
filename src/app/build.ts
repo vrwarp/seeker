@@ -14,6 +14,7 @@ import { createAudioSource, withKeepalive } from '../audio/index.ts';
 import { Duplex1Brain } from '../brain/duplex1.ts';
 import { EarsBrain } from '../brain/ears/ears.ts';
 import { EarsProcess } from '../brain/ears/process.ts';
+import { LookBack } from '../brain/ears/look-back.ts';
 import { ServiceEars } from '../brain/ears/service.ts';
 import { ScriptedBrain, type ScriptStep } from '../brain/scripted.ts';
 import type {
@@ -22,6 +23,7 @@ import type {
   AudioConfig,
   BrainConfig,
   FollowerName,
+  LookBackConfig,
   PresenterConfig,
   SeekerConfig,
   TimekeeperName,
@@ -39,8 +41,9 @@ import { ProPresenterPresenter } from '../presenter/propresenter.ts';
 import { FollowersByPart } from '../speaker/by-part.ts';
 import { SermonSlides } from '../speaker/sermon.ts';
 import { SERMON } from '../speaker/sermon-rules.ts';
-import { ClaudeReader, readKey } from '../speaker/claude.ts';
+import { ClaudeReader, mostItCosts, readKey } from '../speaker/claude.ts';
 import { Budget, SpeakerSlides } from '../speaker/follower.ts';
+import { LOOK_BACK } from '../speaker/rules.ts';
 import { SaidWords } from '../speaker/said.ts';
 import { readParagraphs } from '../speaker/text.ts';
 import { PictureWords } from '../speaker/words.ts';
@@ -109,9 +112,26 @@ export async function buildBrainFactory(
   return (await buildListeners(config, options)).createBrain;
 }
 
+/** What says in which order songs are to be expected that were sung before. */
+export function buildLookBack(config: LookBackConfig, draft: PlanDraft, data: string): LookBack {
+  const { keyEnv, keyFile, maxUsd } = config;
+  const byHand = new Set([
+    ...draft.pending.filter(({ arrangement }) => arrangement).map(({ itemId }) => itemId),
+    ...draft.plan.items.filter(({ arrangement }) => arrangement).map(({ id }) => id),
+  ]);
+  return new LookBack({
+    reader: claude({ keyEnv, keyFile }),
+    folder: join(data, 'song-orders'),
+    maxUsd,
+    mostEachUsd: (past) =>
+      mostItCosts({ rules: LOOK_BACK, slides: [], lines: [past], question: LOOK_BACK.question }),
+    byHand: (itemId) => byHand.has(itemId),
+  });
+}
+
 export async function buildListeners(
   config: BrainConfig,
-  options: { wire: boolean; library?: string },
+  options: { wire: boolean; library?: string; lookBack?: LookBack },
 ): Promise<Listeners> {
   if (config.kind === 'scripted') {
     let steps: ScriptStep[] = [];
@@ -126,9 +146,10 @@ export async function buildListeners(
     const ears = buildEars(config, options.library);
     // The model takes seconds to load: begin now, not when the first song does. What goes wrong is said then.
     ears.ready().catch(() => undefined);
+    const how = { wire: options.wire, ...(options.lookBack ? { lookBack: options.lookBack } : {}) };
     return {
       createBrain: () => new EarsBrain(ears, { wire: options.wire }),
-      ...(config.wholeService ? { createGuide: () => new ServiceEars(ears, { wire: options.wire }) } : {}),
+      ...(config.wholeService ? { createGuide: () => new ServiceEars(ears, how) } : {}),
     };
   }
   return {
@@ -252,9 +273,11 @@ export interface Pieces {
 export async function buildPieces(config: SeekerConfig): Promise<Pieces> {
   const draft = await buildPlan(config);
   const presenter = buildPresenter(config.presenter, draft.plan);
+  const lookBack = config.brain.kind === 'ears' ? config.brain.lookBack : undefined;
   const listeners = await buildListeners(config.brain, {
     wire: config.journal.verbose,
     library: songLibrary(config.data),
+    ...(lookBack ? { lookBack: buildLookBack(lookBack, draft, config.data) } : {}),
   });
   const { announcements, sermon } =
     config.brain.kind === 'ears' ? config.brain : { announcements: undefined, sermon: undefined };

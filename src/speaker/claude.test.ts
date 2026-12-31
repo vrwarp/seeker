@@ -15,7 +15,7 @@ import {
   type SpeakerQuestion,
 } from './claude.ts';
 import { Budget } from './follower.ts';
-import { READING, SAID, SPEAKER_RULES } from './rules.ts';
+import { LOOK_BACK, READING, SAID, SPEAKER_RULES } from './rules.ts';
 import { CLOSING, KINDS, SERMON } from './sermon-rules.ts';
 
 const KEY = 'made-up-key-for-this-test';
@@ -435,6 +435,24 @@ describe('asking about a sermon', () => {
     const small = { ...question, rules: { ...rules, pictureHeight: 240 } };
     expect(promptTokens(question) - promptTokens(small)).toBe(500); // two pictures of 450 and of 200
     expect(promptTokens({ ...small, notes: ['x'.repeat(3000)] })).toBeGreaterThan(promptTokens(small) + 900);
+  });
+
+  it('asks in which order to expect a song, and keeps no words of the answer', async () => {
+    const hint = { after: [1], expect: 2, sheet_says: 3, sure: 80, why: 'they sing amazing grace twice' };
+    const text = JSON.stringify({ lookback: 'amazing grace', hints: [hint], order: [1, 2] });
+    const { reader, seen } = await api(200, message(text));
+    const { expected, costUsd } = await reader.expected('The slides of the song:');
+    expect(expected).toEqual({ order: [1, 2], hints: [{ after: [1], expect: 2, sheet_says: 3 }] });
+    expect(costUsd).toBeGreaterThan(0);
+    expect(seen[0]!.body).toMatchObject({
+      model: 'claude-haiku-5-5',
+      max_tokens: 32_000,
+      system: LOOK_BACK.system,
+      output_config: { effort: 'high' },
+      messages: [{ content: [{ type: 'text', text: `The slides of the song:\n\n${LOOK_BACK.question}` }] }],
+    });
+    const cut = await api(200, message('{"lookback":"ama'));
+    await expect(cut.reader.expected('x')).rejects.toThrow('cut short');
   });
 
   it('asks what will probably be said by the words of the slides alone', async () => {

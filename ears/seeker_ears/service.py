@@ -520,6 +520,17 @@ class Service:
             self.before += 1
             self.parts.before += 1
 
+    def expect(self, number: int, order: list[int], sections: list[int]) -> bool:
+        """This song is likely to be sung in this order. False when it is too late: it is being sung, or was."""
+        part = next((part for part in self.songs if part.number == number), None)
+        on = self._on if self._on and self._on.part is part else None
+        if part is None or part.over or part.shown > 1 or (on and on.heard):
+            return False
+        part.song.order, part.song.sections = order, sections
+        if on:
+            self._follow(on.session.screen)
+        return True
+
     # What is heard -----------------------------------------------------------------------------------------
 
     def word(self, at: float, word: str) -> None:

@@ -19,7 +19,7 @@ MOST_OF_IT = 0.6
 MOST_SLIPS = 4
 
 
-def _steps(a: list[int], b: list[int]) -> int:
+def steps(a: list[int], b: list[int]) -> int:
     """How many slides must be put in, taken out or replaced to make `b` of `a`."""
     row = list(range(len(b) + 1))
     for i, x in enumerate(a, 1):
@@ -74,7 +74,7 @@ def slips(song: Song) -> list[str]:
         return []
 
     def far(order: list[int]) -> list[int]:
-        return [_steps([same[k] for k in order], sung) for sung in past]
+        return [steps([same[k] for k in order], sung) for sung in past]
 
     found = []
     order = song.order

@@ -1,7 +1,8 @@
 """When a song is over: where was each slide sung? Now all of it was heard, which is far easier than live.
 
 Seeker keeps no sound. What it keeps of a song, in the library, is how well each moment fitted each letter, until this
-has read it, then only when each slide began, and what the band played as chord colours (`chords.py`).
+has read it, then only when each slide began and ended, what was on the screen, and what the band played as chord
+colours (`chords.py`).
 """
 
 import json
@@ -31,9 +32,9 @@ def alike(a: str, b: str) -> bool:
     return a == b or SequenceMatcher(None, a, b, autojunk=False).ratio() > 0.7
 
 
-def align(scores: np.ndarray, slides: list[str], order: list[int]) -> list[tuple[int, int]]:
-    """The likeliest way through the song: (slide, when it began in ms), in the order sung. Slides may come in any
-    order; the planned one is only the cheapest."""
+def align(scores: np.ndarray, slides: list[str], order: list[int]) -> list[tuple[int, int, int]]:
+    """The likeliest way through the song: (slide, when it began and when it ended in ms), in the order
+    sung. Slides may come in any order; the planned one is only the cheapest."""
     count = len(slides)
     letters: list[int] = []
     first, last, owner = [], [], []
@@ -85,6 +86,8 @@ def align(scores: np.ndarray, slides: list[str], order: list[int]) -> list[tuple
         key=lambda pair: pair[0],
     )[1]
     found = []
+    ended = None
+    """The last letter of the slide that is being gone through, backwards."""
     for t in range(len(scores) - 1, -1, -1):
         if kind == "after":
             kind = "on" if how_after[t, at] else kind
@@ -94,9 +97,11 @@ def align(scores: np.ndarray, slides: list[str], order: list[int]) -> list[tuple
                 kind, at = ("on" if step == 1 else "after"), int(last[at])
         else:
             step = how_on[t, at]
+            ended = t if ended is None else ended
             if step == 3:
                 slide = owner[at]
-                found.append((slide, t * FRAME_MS))
+                found.append((slide, t * FRAME_MS, (ended + 1) * FRAME_MS))
+                ended = None
                 kind, at = "between", int(came_from[t, slide])
                 if at < 0:
                     break
@@ -130,6 +135,8 @@ class Keeper:
             sung = [bool(clean(texts.get(k, ""))) for k in order]
             sections = [(sum(sung[:at]), name) for at, name in plan.get("sections", [])]
             self._plan = {"title": plan.get("title", ""), "order": self._order, "sections": sections}
+        self._shown: list[tuple[int | None, int]] = []
+        self._place = {k: slides.index(clean(text)) for k, text in texts.items() if clean(text)}
         self._rows: list[np.ndarray] = []
         self._done = 0
         self._last: tuple[int, np.ndarray] | None = None
@@ -139,6 +146,12 @@ class Keeper:
             return
         self._last = (t, rows)
         self._take(t, rows, t // FRAME_MS - 75)  # what is heard best has some sound after it, too
+
+    def shown(self, slide: int | None, at: float) -> None:
+        """`slide` came up at `at`, ms, or with None the words came off. For whoever looks back at the song."""
+        place = self._place.get(slide)
+        if at <= LONGEST_MS and (not self._shown or self._shown[-1][0] != place):
+            self._shown.append((place, round(at)))
 
     def _take(self, t: int, rows: np.ndarray, until: int) -> None:
         end = t // FRAME_MS
@@ -165,7 +178,9 @@ class Keeper:
                 file,
                 scores=np.concatenate(self._rows),
                 chords=self._chords.rows[: int(LONGEST_MS / HOP_MS)].astype(np.float16),
-                words=json.dumps({"slides": self._slides, "order": self._order, "plan": self._plan}),
+                words=json.dumps(
+                    {"slides": self._slides, "order": self._order, "plan": self._plan, "shown": self._shown}
+                ),
             )
         return path
 
@@ -179,11 +194,15 @@ def settle(path: Path | None) -> Path | None:
         scores, chords = heard["scores"].astype(np.float32), heard["chords"]
     out = None
     if was_sung(scores, words["slides"]):
-        starts = [(words["slides"][k], at) for k, at in align(scores, words["slides"], words["order"])]
+        sung = align(scores, words["slides"], words["order"])
+        starts = [(words["slides"][k], at) for k, at, _ in sung]
         out = path.with_name(path.name.replace(".heard.npz", ".npz"))
         half = out.with_suffix(".half")
         with open(half, "wb") as file:
             kept = {"starts": json.dumps(starts), "slides": json.dumps(words["slides"])}
+            kept["ends"] = json.dumps([end for _, _, end in sung])
+            if words.get("shown"):
+                kept["shown"] = json.dumps(words["shown"])  # these two for `look_back`
             if words.get("plan"):
                 kept["plan"] = json.dumps(words["plan"])  # for `check`
             np.savez_compressed(file, chords=chords, **kept)

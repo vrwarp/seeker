@@ -151,6 +151,7 @@ and not only the song that is open:
 | The offering is announced | Puts the offering slide up, then the next song's first slide                                                        |
 | A slide looks wrong       | Puts up the one that is clearly sung, or in a pause none, by [many weak signs together](ears/README.md#the-watcher) |
 | The band leaves the sheet | Goes along when a slide that has followed here before, today or on an earlier Sunday, is plainly heard              |
+| A song sung before        | If you [turn it on](ears/README.md#a-look-back-before-the-service), expects what the band usually does with it      |
 | Announcements             | Opens their deck and leaves the screen to whoever makes them, unless you [let it follow](#the-announcements-slides) |
 | The sermon begins         | Opens the sermon's deck on its first slide and **touches nothing until the sermon is over**                         |
 | The sermon is over        | Takes the screen back when the next song comes, or opens the communion deck                                         |

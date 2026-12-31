@@ -9,6 +9,7 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
 import type { ServicePart } from '../../core/types.ts';
+import type { ExpectedOrder, PastOfSong } from './look-back.ts';
 import type { EarsSong } from './song.ts';
 
 export interface EarsStep {
@@ -69,17 +70,29 @@ export type EarsAnswer =
   | { type: 'started'; song: number | null }
   /** A song was sung otherwise than its order says, the last times. Nothing was changed. */
   | { type: 'slips'; title: string; what: string[] }
+  /** How a song with `lookBack` went on earlier Sundays. */
+  | EarsPast
+  /** What became of an `expect`, and what is different from the sheet if it is used. */
+  | EarsExpects
   | EarsStep
   | EarsServiceStep
   | { type: 'error'; message: string }
   | Gone;
+
+export type EarsPast = { type: 'past'; song: number } & PastOfSong;
+export interface EarsExpects {
+  type: 'expects';
+  song: number;
+  became: 'used' | 'same' | 'unfit' | 'late';
+  what: string[];
+}
 
 /** For people to read. */
 export function slipsIn({ title, what }: { title: string; what: string[] }): string {
   return `"${title}" is probably in the wrong order. The last times, ${what.join('; ')}`;
 }
 
-export type EarsServiceSong = { song: number; title: string } & EarsSong;
+export type EarsServiceSong = { song: number; title: string; lookBack?: true } & EarsSong;
 
 export type EarsOrder =
   | {
@@ -96,6 +109,7 @@ export type EarsOrder =
   | { type: 'add'; song: EarsServiceSong }
   | { type: 'part'; part: ServicePart; at?: number }
   | { type: 'leave'; on: boolean }
+  | ({ type: 'expect'; song: number } & ExpectedOrder)
   | { type: 'moved' | 'screen'; song: number | null; slide: number }
   | ({ type: 'start'; song: number; title: string; shown: number | null; next: string[] } & EarsSong)
   | { type: 'moved' | 'screen'; slide: number }

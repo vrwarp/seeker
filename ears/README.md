@@ -114,7 +114,7 @@ those after it.
 ## It remembers songs
 
 What the listener hears of a song is kept in `songs/` in Seeker's data folder, about 250 KB a song: what the band played
-as chord colours, the plan of the day, and when each slide began, which [`afterwards.py`](seeker_ears/afterwards.py) works out once the song is over.
+as chord colours, the plan of the day, what was on the screen, and when each slide began and ended, which [`afterwards.py`](seeker_ears/afterwards.py) works out once the song is over.
 **No sound is kept, but the words of the slides are**, so do not publish the folder. The next time a song with the same words
 is opened, its three newest recordings tell when each slide is due, also in another key, and also for a slide that has
 not been sung yet that day. A recording is believed only when its sound
@@ -128,6 +128,41 @@ A song that comes without an arrangement is followed in the order of the last ti
 Some slips in an arrangement or a deck come back every time: two slides the wrong way round, or one that is missing. When most of
 the last times agree on it and none speaks against it, the log says so when the song or the service begins ([`slips.py`](seeker_ears/slips.py)).
 Nothing is changed: the slides are followed as they came until a person corrects them.
+
+### A look back before the service
+
+Off unless you turn it on, and never used in a real service yet. Bands have habits that are on no sheet: a last chorus once more, a
+verse left out. With
+
+```yaml
+brain:
+  kind: ears
+  wholeService: true
+  lookBack:
+    keyEnv: ANTHROPIC_API_KEY # or keyFile: a file with the key
+    maxUsd: 0.25 # for one service; a song costs about a quarter of a cent
+```
+
+Claude Haiku 5.5 is asked about each planned song that was sung before, one after another, when the service is started: how was it
+planned, sung and shown on up to four earlier Sundays, and in which order is it to be expected today?
+**This sends the beginning of each slide of the song, today's order, and those of the earlier Sundays to Anthropic**, without the
+title or a date. Seeker then listens for the song in the order of the answer ([`look_back.py`](seeker_ears/look_back.py)):
+
+- The slides and their order in the presenter stay as they are, and so does what is written down for the check after the service.
+- The answer is used only when it names slides there are, leaves none out without saying so, and is at most a third different from the
+  sheet. Without an answer, or when it comes after the song has begun, the sheet counts.
+- A song whose order is written in the plan file is left alone, and so is one that came without an order.
+- The log says what is expected, such as `expects slide 4 again after slide 6, as on earlier Sundays`. The answer is kept in
+  `song-orders/` in the data folder, so a restart does not ask again.
+
+Measured on recordings of 36 services, in all but two of which it changed the order of a song. A slide was really wrong for 48.0
+instead of 50.4 seconds a service in one half of them and for 45.8 instead of 49.2 in the other, and the right slide was up a little
+more often (90.3 and 90.7% instead of 90.0 and 90.4%). For this it had only the coming order and the orders sung before, which is
+all there is in a library learned from videos. With the earlier plans, the pauses and what was on the screen, which are kept from now
+on, it was about the same. These recordings had been used for tests before. In 3 of 16 other services it changed an order, which made
+no difference.
+
+### Where it is kept
 
 The folder is only on the computer that Seeker runs on. To use another one, copy it there while Seeker is not running, and keep a
 copy somewhere private in case it is lost:

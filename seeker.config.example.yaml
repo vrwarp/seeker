@@ -35,6 +35,11 @@ audio:
 #     watcher: true                    # with wholeService: a second look at the slide that is up; false turns it off
 #     secondEar: false                 # with wholeService: a better model listens for the sermon's start too; see ears/README.md
 #     communionOnFirstSundays: false   # true if there is communion then and the running order does not say so
+#     # Before the service, have songs that were sung before looked back at, to expect today what the band usually does. It
+#     # SENDS THE WORDS OF THOSE SONGS' SLIDES TO ANTHROPIC, and how they were sung before. See ears/README.md.
+#     lookBack:
+#       keyEnv: ANTHROPIC_API_KEY      # or keyFile, as below
+#       maxUsd: 0.25
 #     # Also move the announcements' slides, by what is said. Off unless this is here; never used in a real service yet.
 #     # It SENDS THE SLIDES AND THE TRANSCRIPT OF THE ANNOUNCEMENTS TO ANTHROPIC, and the first two slides of the sermon,
 #     # to notice when it begins. See README.md first.

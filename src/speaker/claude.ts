@@ -6,8 +6,9 @@
 import { readFile } from 'node:fs/promises';
 import Anthropic from '@anthropic-ai/sdk';
 import { type Clock, systemClock } from '../core/clock.ts';
-import { type AskingRules, READING, SAID } from './rules.ts';
+import { type AskingRules, LOOK_BACK, READING, SAID } from './rules.ts';
 import type { SaidWriter } from './said.ts';
+import { isExpected, type OrderReader } from '../brain/ears/look-back.ts';
 import type { WordReader } from './words.ts';
 import { KINDS, SLIDE_KINDS, type SlideKind } from './sermon-rules.ts';
 
@@ -222,14 +223,43 @@ const SAID_ANSWER = {
   },
 };
 
+const LOOK_BACK_ANSWER = {
+  type: 'json_schema' as const,
+  schema: {
+    type: 'object',
+    properties: {
+      lookback: { type: 'string' },
+      hints: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            after: { type: 'array', items: { type: 'integer' } },
+            expect: { type: 'integer' },
+            sheet_says: { type: 'integer' },
+            sure: { type: 'integer' },
+            why: { type: 'string' },
+          },
+          required: ['after', 'expect', 'sheet_says', 'sure', 'why'],
+          additionalProperties: false,
+        },
+      },
+      order: { type: 'array', items: { type: 'integer' } },
+    },
+    required: ['lookback', 'hints', 'order'],
+    additionalProperties: false,
+  },
+};
+
 type Form =
+  | typeof LOOK_BACK_ANSWER
   | typeof SAID_ANSWER
   | typeof WORD_ANSWER
   | typeof ANSWER
   | typeof KIND_ANSWER
   | ReturnType<typeof yesAnswer>;
 
-export class ClaudeReader implements SermonReader, WordReader, SaidWriter {
+export class ClaudeReader implements SermonReader, WordReader, SaidWriter, OrderReader {
   readonly #client: Anthropic;
   readonly #clock: Clock;
 
@@ -292,6 +322,21 @@ export class ClaudeReader implements SermonReader, WordReader, SaidWriter {
     const { message, usage } = await this.#send(SAID, content, SAID_ANSWER, signal);
     const told = (answerIn(message) as { slides?: { said: string }[] } | null)?.slides ?? [];
     return { said: told.map(({ said }) => said), usage };
+  }
+
+  async expected(past: string, signal = new AbortController().signal) {
+    const text = `${past}\n\n${LOOK_BACK.question}`;
+    const { message, usage } = await this.#send(
+      LOOK_BACK,
+      [{ type: 'text', text }],
+      LOOK_BACK_ANSWER,
+      signal,
+    );
+    const told = answerIn(message);
+    if (!isExpected(told)) throw new SpeakerError('the answer was cut short', { charged: true });
+    // Without what it thought of it: that may have words of the song.
+    const hints = told.hints.map(({ after, expect, sheet_says }) => ({ after, expect, sheet_says }));
+    return { expected: { order: told.order, hints }, costUsd: usage.costUsd };
   }
 
   async yes(rules: AskingRules, question: string, signal: AbortSignal, what: YesNo, twice?: () => boolean) {

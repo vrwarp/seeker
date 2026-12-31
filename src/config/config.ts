@@ -142,6 +142,19 @@ const brain = z.discriminatedUnion('kind', [
         pictures: z.string().optional(),
       })
       .optional(),
+    /**
+     * With `wholeService`: before the service, have each song that was sung before looked back at, and expect it in the
+     * order in which the band is likely to sing it. **This sends the words of its slides (the beginning of each), today's
+     * order, and how it was planned, sung and shown on up to four earlier Sundays to Anthropic.** The slides and their order
+     * stay as they are, and an order written in the plan file is left alone. Not there: nothing is sent.
+     */
+    lookBack: z
+      .strictObject({
+        ...anthropicKey,
+        /** What may be spent in one service, in US dollars. After that songs are followed by their sheets. */
+        maxUsd: z.number().positive().default(0.25),
+      })
+      .optional(),
     /** There is communion on the first Sunday of a month, though the running order does not say so. */
     communionOnFirstSundays: z.boolean().optional(),
   }),
@@ -277,6 +290,7 @@ export type SeekerConfig = z.infer<typeof schema>;
 export type AudioConfig = SeekerConfig['audio'];
 export type BrainConfig = SeekerConfig['brain'];
 export type AnnouncementsConfig = NonNullable<Extract<BrainConfig, { kind: 'ears' }>['announcements']>;
+export type LookBackConfig = NonNullable<Extract<BrainConfig, { kind: 'ears' }>['lookBack']>;
 export type SermonConfig = NonNullable<Extract<BrainConfig, { kind: 'ears' }>['sermon']>;
 export type SyncConfig = SeekerConfig['sync'];
 export type PresenterConfig = SeekerConfig['presenter'];
@@ -338,11 +352,18 @@ export function parseConfig(
     if (config.brain.python?.includes('/')) config.brain.python = at(config.brain.python);
     if (config.brain.model && !config.brain.model.startsWith('~'))
       config.brain.model = at(config.brain.model);
-    const { announcements, sermon } = config.brain;
+    const { announcements, sermon, lookBack } = config.brain;
     if (announcements && !config.brain.wholeService)
       throw new ConfigError('brain.announcements needs brain.wholeService: true, which finds them');
     if (sermon && !config.brain.wholeService)
       throw new ConfigError('brain.sermon needs brain.wholeService: true, which finds it');
+    if (lookBack && !config.brain.wholeService)
+      throw new ConfigError(
+        'brain.lookBack needs brain.wholeService: true, which knows the songs beforehand',
+      );
+    if (lookBack && config.brain.remember === false)
+      throw new ConfigError('brain.lookBack needs what is kept of the songs: take out brain.remember: false');
+    if (lookBack?.keyFile) lookBack.keyFile = at(lookBack.keyFile);
     if (sermon?.keyFile) sermon.keyFile = at(sermon.keyFile);
     if (sermon?.pictures) sermon.pictures = at(sermon.pictures);
     if (announcements?.keyFile) announcements.keyFile = at(announcements.keyFile);

@@ -166,3 +166,25 @@ export const SAID: AskingRules & { question: string } = {
     'there. Only for that slide; do not repeat phrases that fit every item.',
   answerWithinMs: 60_000,
 };
+
+/** Looking back at a song. It is asked before the service, one song after another. */
+export const LOOK_BACK: AskingRules & { question: string } = {
+  model: 'claude-haiku-5-5',
+  effort: 'high',
+  // With 16,000 about one answer in seventy was cut short.
+  maxTokens: 32_000,
+  system:
+    'A program shows the words of worship songs by listening to the band and following the song sheet. After a service you ' +
+    'look back at how a song went on earlier Sundays and leave hints for the next time it is sung. You never change slides; ' +
+    'you only tell the program what to expect. A wrong hint does more harm than none.',
+  question:
+    'The record of what was sung was made by a program too: a slide missing or doubled once may be a hole in the record, not ' +
+    'the band. If the sheet of the coming Sunday differs from the earlier sheets, the band has changed its plan: then trust ' +
+    'the new sheet there.\n' +
+    'lookback: in at most 60 words, where the program had trouble and why.\n' +
+    'hints: only places where the band, by habit, goes on differently from the coming sheet. after = the last 2 to 4 slides ' +
+    'sung before that place, in order; expect = the slide that then comes; sheet_says = what the coming sheet has there; ' +
+    'sure = 0 to 100. No hint if the band just does it now and then. An empty list is a good answer.\n' +
+    'order: the whole order you expect on the coming Sunday, the sheet with only those changes.',
+  answerWithinMs: 240_000,
+};
