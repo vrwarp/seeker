@@ -198,20 +198,29 @@ brain:
   announcements:
     keyEnv: ANTHROPIC_API_KEY # the variable that has the key; or keyFile: a file with nothing else in it
     maxUsd: 0.25 # for one service; a talk cost about 2 cents
+    # text: announcements.txt # what the speaker was given to read, this week's; stays on this computer
     # pictures: slides/announcements # a folder with one picture for each slide, in order
     # withoutPictures: words # go by the words alone where a slide has no picture; not measured
 ```
 
 - **Pictures.** ordo has them for PDF pages, for PowerPoint slides shown as pictures, and for slides that are one big
   picture. It draws other slides itself, and there is no picture of those to fetch. If any slide has none, Seeker says
-  so and leaves the deck alone. Then export the slides as images into a folder, or choose `withoutPictures: words`.
+  so and doesn't ask Claude. Then export the slides as images into a folder, or choose `withoutPictures: words`.
   Pictures are made small with ffmpeg, which has to be installed.
+- **The speaker's text.** If you have what the speaker was given to read, save the part with the announcements as plain
+  text, a paragraph for each item with empty lines between them, and name it with `text`. Seeker then follows the slides on
+  this computer by loosely comparing words, so paraphrasing is fine, and counts Claude's answers as further evidence. On 16
+  recordings that was right 97 % of the time instead of 96 %. The text is not sent to Anthropic. A file older than six days
+  is taken for last week's and not used.
 - **A person goes first.** After they move a slide, Seeker does nothing for five seconds and goes on from there.
 - **It also notices when the sermon begins**, and opens its deck: two answers in a row that name one of the sermon's
   first slides. The listener on this computer watches for it too, and whichever is first counts. If ordo has no picture of
   those two slides, or Anthropic doesn't answer, the listener does it alone. Opening the sermon yourself always works.
 - **It ends** when the sermon begins or Seeker opens the next song. An answer that comes after that is not used.
-- **If anything fails**, the slide stays as it is and the console and journal say why (a single
+- **If Claude doesn't answer** (no key, no network, the money spent), Seeker follows on this computer alone, and the console
+  says so. On the same recordings that was right 93 % of the time with the text and 87 % by the slides' words alone (83 % on nine
+  others), so without the text it is only an emergency aid. It needs words on at least half of the slides.
+- **If that isn't possible either**, the slide stays as it is and the console and journal say why (a single
   answer that fails is in the journal only): no key, no network, a slow answer, the
   money spent, or a prompt of more than 60,000 tokens.
 - **While Seeker only watches**, it follows too and says which slides it would show. That also sends the slides and transcript,

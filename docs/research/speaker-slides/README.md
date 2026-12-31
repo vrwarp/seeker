@@ -56,6 +56,35 @@ at no other time: awake through whole services it gave 18 false alarms in 14 of 
 As a last resort, 15 minutes of talk count as the sermon, or 20 while the model answers. It used to be ten, but on 9 of the 45
 Sundays the sermon began later than that, at most 890 seconds after the announcements began.
 
+## Following on this computer
+
+[`loose.ts`](../../../src/speaker/loose.ts) follows without a model. Every slide has a bag of words: its own, and those of the
+paragraph that fits it in the text the speaker was given, if there is one. Each word heard makes the slides likelier that have
+it; once a second the talk may go on to another slide. The model's answers can be added as evidence.
+
+The settings were chosen on 17 talks and checked on 16 others, with two unused slides in each. These are the figures of
+Seeker's code, with the model's recorded answers coming 0.7 s after each question:
+
+| 16 talks                                  | With 10 s allowed | With none | Ahead |
+| ----------------------------------------- | ----------------: | --------: | ----: |
+| This computer, with the text and Claude   |            96.7 % |    82.5 % | 0.9 % |
+| Claude alone                              |            95.6 % |    79.5 % | 0.7 % |
+| This computer, with the text              |            93.4 % |    80.4 % | 1.9 % |
+| This computer, only the slides' words     |            86.6 % |    74.1 % | 4.1 % |
+
+**With the real model**, the words coming in at the pace they were spoken, the first row was 96.2 % with 10 s allowed, 80.8 % with
+none and 1.5 % ahead. The marks set before were at least 95.0 %, at most 2 % ahead, and no more than half a point below Claude
+alone. All 2,949 questions were answered, half of them within 0.6 s, the slowest in 4 s; together they cost $0.27. The worst Sunday
+was 86.8 % right and 13.2 % ahead, where Claude alone had been right 89.1 %.
+
+- One point more than Claude alone is little on 16 talks. On the 17 talks of the settings it was 92.9 % against 91.8 %.
+- In the experiment, on 9 further Sundays, the slides' words alone reached 83.4 %, below the mark of 85 %. So without the text it
+  is only an emergency aid, for when Claude doesn't answer.
+- Claude is still asked by the slide it would show itself, not by the one on the screen, until a person moves. So its answers
+  are the same as if it were alone, and stay evidence of their own.
+- How often words are said in general comes from a short list ([`common-words.ts`](../../../src/speaker/common-words.ts)): counts
+  of ordinary words from the 17 talks, without names.
+
 ## What these numbers do not say
 
 - Recordings only. Nobody has watched it run a room.
@@ -67,7 +96,8 @@ Sundays the sermon began later than that, at most 890 seconds after the announce
 - Every slide had a picture. Following by the words alone (`withoutPictures: words`) was not measured for announcements.
 - Seeker's version does some things that no replay shows: it stays quiet for five seconds after a person moves, and doesn't
   go back to the slide they left until the model has agreed with them once. It waits 8 s for an answer instead of 30 s, and
-  doesn't send a failed question again but asks a new one two seconds later.
+  sends a question again only when it was turned away (429 or 529), once, after half a second. After any other failure it asks a
+  new one two seconds later.
 
 ## Sermons
 

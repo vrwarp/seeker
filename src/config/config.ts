@@ -103,10 +103,16 @@ const brain = z.discriminatedUnion('kind', [
           .default('ANTHROPIC_API_KEY'),
         /** Or a file that has the key and nothing else. */
         keyFile: z.string().optional(),
-        /** What may be spent in one service, in US dollars. After that a person moves the slides. */
+        /** What may be spent in one service, in US dollars. After that this computer follows alone, less well. */
         maxUsd: z.number().positive().default(0.25),
         /** A folder with one picture for each slide, in order. Default: what the presenter has. */
         pictures: z.string().optional(),
+        /**
+         * The text that was given to whoever makes the announcements, as a plain text file: this week's, a paragraph for
+         * each item. With it the slides are followed on this computer, and the model's answers are only part of the
+         * evidence. It is not sent to anybody.
+         */
+        text: z.string().optional(),
         /** Slides without pictures: `leave` them to a person, or follow them by their `words`, which was not measured. */
         withoutPictures: z.enum(['leave', 'words']).default('leave'),
       })
@@ -288,6 +294,7 @@ export function parseConfig(
       throw new ConfigError('brain.announcements needs brain.wholeService: true, which finds them');
     if (announcements?.keyFile) announcements.keyFile = at(announcements.keyFile);
     if (announcements?.pictures) announcements.pictures = at(announcements.pictures);
+    if (announcements?.text) announcements.text = at(announcements.text);
   }
   config.data = at(config.data);
   const loopback = ['127.0.0.1', 'localhost', '::1'].includes(config.console.host);

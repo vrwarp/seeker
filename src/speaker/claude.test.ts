@@ -34,7 +34,7 @@ afterEach(async () => {
 });
 
 /** Stands in for the API on this computer. */
-async function api(status: number, reply: unknown) {
+async function api(status: number, reply: unknown, turnedAway: number[] = []) {
   const seen: { headers: http.IncomingHttpHeaders; body: Record<string, unknown> }[] = [];
   const server = http.createServer((request, response) => {
     let body = '';
@@ -44,7 +44,7 @@ async function api(status: number, reply: unknown) {
     request.on('end', () => {
       seen.push({ headers: request.headers, body: JSON.parse(body) });
       if (reply === undefined) return; // never answers
-      response.writeHead(status, { 'content-type': 'application/json' });
+      response.writeHead(turnedAway.shift() ?? status, { 'content-type': 'application/json' });
       response.end(JSON.stringify(reply));
     });
   });
@@ -149,25 +149,37 @@ describe('asking Claude', () => {
   });
 
   it.each([
-    [401, true, 'the key is not accepted'],
-    [400, true, 'Anthropic answered 400'],
-    [429, false, 'too many questions'],
-    [529, false, 'overloaded'],
+    [401, 1, 'the key is not accepted'],
+    [400, 1, 'Anthropic answered 400'],
+    [429, 2, 'too many questions'],
+    [529, 2, 'overloaded'],
   ])(
-    'says in its own words what a %i means, asks once, and never names the key',
-    async (status, forGood, said) => {
+    'says in its own words what a %i means, asks %i time(s), and never names the key',
+    async (status, times, said) => {
       const { reader, seen } = await api(status, {
         type: 'error',
         error: { type: 'x', message: `no: ${KEY}` },
       });
       const error = await failure(reader.ask(question, new AbortController().signal));
       expect(error.message).toContain(said);
-      expect(error.forGood).toBe(forGood);
+      expect(error.forGood).toBe(times === 1);
       expect(`${error.message} ${error.stack} ${JSON.stringify(error)}`).not.toContain(KEY);
       expect(error.cause).toBeUndefined();
-      expect(seen).toHaveLength(1);
+      expect(seen).toHaveLength(times);
     },
   );
+
+  it('asks once more when it was turned away, and not a third time', async () => {
+    const once = await api(200, message('{"slide":2}'), [429]);
+    expect((await once.reader.ask(question, new AbortController().signal)).slide).toBe(2);
+    expect(once.seen).toHaveLength(2);
+    const twice = await api(200, message('{"slide":2}'), [529, 429]);
+    await expect(twice.reader.ask(question, new AbortController().signal)).rejects.toThrow('answered 429');
+    expect(twice.seen).toHaveLength(2);
+    const refused = await api(500, {});
+    await expect(refused.reader.ask(question, new AbortController().signal)).rejects.toThrow('answered 500');
+    expect(refused.seen).toHaveLength(1);
+  });
 
   it('does not wait longer than the rules say', async () => {
     const { reader } = await api(200, undefined);
