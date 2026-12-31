@@ -42,7 +42,7 @@ async function reading(change: Partial<Variant> = {}): Promise<ListenResult> {
       slips: variant.reader === 'continuous',
     }),
   );
-  return listen(server.endpoint, variant, { clock: fastClock(SPEED) });
+  return listen(server.endpoint, variant, { clock: fastClock(SPEED), standIn: true });
 }
 
 const changes = (result: ListenResult) =>
