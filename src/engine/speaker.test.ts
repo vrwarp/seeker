@@ -436,6 +436,22 @@ describe('when it does not work', () => {
     expect(r.shown().at(-1)).toBe('news 1');
   });
 
+  it('asks again two seconds after a single failure, which only the journal tells', async () => {
+    const r = await begin();
+    await r.announce();
+    r.reader.answers = [new SpeakerError('Anthropic answered 429')];
+    r.reader.always = 2;
+    await r.say('there is a picnic', 2);
+    expect(r.reader.asked).toHaveLength(2);
+    expect(r.shown().at(-1)).toBe('news 1');
+    expect(r.answers()).toMatchObject([
+      { index: null, failed: 'Anthropic answered 429', costUsd: 0 },
+      { index: 1 },
+    ]);
+    expect(r.errors()).toEqual([]);
+    expect(r.notes().filter((text) => text.includes('Anthropic'))).toEqual([]);
+  });
+
   it('stops before more is spent than was allowed', async () => {
     const r = await begin({ speaker: { budget: new Budget(0.004) } });
     await r.announce();
