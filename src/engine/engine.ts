@@ -149,7 +149,7 @@ export interface EngineOptions {
    */
   createGuide?: () => Guide;
   /** What follows the slides of somebody who speaks. It needs the guide. Without it a person moves those. */
-  speaker?: SpeakerFollower;
+  speaker?: Pick<SpeakerFollower, 'follows' | 'begin'>;
   /** Whether there is communion though no item says so. */
   communion?: boolean;
   /** What keeps the place in an item. Default: the lyric tracker. */
@@ -1299,7 +1299,12 @@ export class Engine {
     return run;
   }
 
-  #beginSpeaking(speaker: SpeakerFollower, part: ServicePart, deck: Deck, index: number): void {
+  #beginSpeaking(
+    speaker: Pick<SpeakerFollower, 'begin'>,
+    part: ServicePart,
+    deck: Deck,
+    index: number,
+  ): void {
     const tracking = initialTrackingState(Math.max(...deck.slides.map((slide) => slide.index)) + 1);
     tracking.currentIndex = index;
     this.log.emit({

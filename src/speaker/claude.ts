@@ -6,12 +6,20 @@
 import { readFile } from 'node:fs/promises';
 import { setTimeout as wait } from 'node:timers/promises';
 import Anthropic from '@anthropic-ai/sdk';
-import type { SpeakerRules } from './rules.ts';
+import type { AskingRules } from './rules.ts';
+import { KINDS, SLIDE_KINDS, type SlideKind } from './sermon-rules.ts';
+
+export interface SentSlide {
+  words: string;
+  picture: Buffer | null;
+}
 
 export interface SpeakerQuestion {
-  rules: SpeakerRules;
+  rules: AskingRules;
   /** The slides, with their pictures where there are any: JPEG, or null. The same for every question. */
-  slides: readonly { words: string; picture: Buffer | null }[];
+  slides: readonly SentSlide[];
+  /** The same in texts of their own, before the end of the deck. */
+  notes?: readonly string[];
   /** What there is to know about them besides. The same for every question. */
   about?: string;
   /** What was said, a line for every `rules.everyMs`. Only ever added to, so that all but the last is a cache read. */
@@ -37,6 +45,21 @@ export interface SlideReader {
   ask(question: SpeakerQuestion, signal: AbortSignal): Promise<SpeakerAnswer>;
 }
 
+/** Who is asked about a sermon. */
+export interface SermonReader extends SlideReader {
+  /** What each slide of the deck is there for. */
+  kinds(
+    slides: readonly SentSlide[],
+    signal: AbortSignal,
+  ): Promise<{ kinds: SlideKind[]; usage: SpeakerUsage }>;
+  /** A question that is answered with yes or no. */
+  yes(
+    rules: AskingRules,
+    question: string,
+    signal: AbortSignal,
+  ): Promise<{ yes: boolean; usage: SpeakerUsage }>;
+}
+
 /** `for-good`: it is no use to ask again. `charged`: it may have been charged though no answer came. */
 export class SpeakerError extends Error {
   override readonly name = 'SpeakerError';
@@ -60,11 +83,12 @@ const LETTERS_A_TOKEN = 3;
 const ONCE_MORE_MS = 500;
 
 /** How long the prompt is going to be, rather too high than too low. */
-export function promptTokens({ rules, slides, about = '', lines, question }: SpeakerQuestion): number {
-  const letters = [rules.system, about, question, ...lines, ...slides.map(({ words }) => words)];
+export function promptTokens(asked: SpeakerQuestion): number {
+  const { rules, slides, about = '', notes = [], lines, question } = asked;
+  const letters = [rules.system, about, question, ...notes, ...lines, ...slides.map(({ words }) => words)];
   const texts = letters.reduce((sum, text) => sum + text.length / LETTERS_A_TOKEN + 12, 0);
   const pictures = slides.filter(({ picture }) => picture).length;
-  return Math.ceil(texts + pictures * PICTURE_TOKENS);
+  return Math.ceil(texts + pictures * PICTURE_TOKENS * ((rules.pictureHeight ?? 360) / 360) ** 2);
 }
 
 /** What a question can cost at most: nothing read from the cache and all the room for the answer used. */
@@ -74,17 +98,10 @@ export function mostItCosts(question: SpeakerQuestion): number {
 
 /** The pictures first, then what was said, then the question: each question's prompt begins as the last one's did. */
 export function promptContent(question: SpeakerQuestion): Anthropic.ContentBlockParam[] {
-  const { slides, about, lines } = question;
+  const { slides, about, notes = [], lines } = question;
   const kept = { cache_control: { type: 'ephemeral' as const } };
-  const content: Anthropic.ContentBlockParam[] = [];
-  slides.forEach(({ words, picture }, at) => {
-    content.push({ type: 'text', text: `Slide ${at + 1}. Its words: ${words || '(none, a picture)'}` });
-    if (picture)
-      content.push({
-        type: 'image',
-        source: { type: 'base64', media_type: 'image/jpeg', data: picture.toString('base64') },
-      });
-  });
+  const content = pictured(slides, '(none, a picture)');
+  for (const text of notes) content.push({ type: 'text', text });
   const end = `That is the whole deck, ${slides.length} slides. ${about ? `${about} ` : ''}The transcript begins.`;
   content.push({ type: 'text', text: end, ...kept });
   lines.forEach((text, at) => {
@@ -92,6 +109,24 @@ export function promptContent(question: SpeakerQuestion): Anthropic.ContentBlock
   });
   content.push({ type: 'text', text: question.question });
   return content;
+}
+
+function pictured(slides: readonly SentSlide[], wordless: string): Anthropic.ContentBlockParam[] {
+  return slides.flatMap(({ words, picture }, at): Anthropic.ContentBlockParam[] => [
+    { type: 'text', text: `Slide ${at + 1}. Its words: ${words || wordless}` },
+    ...(picture
+      ? [
+          {
+            type: 'image' as const,
+            source: {
+              type: 'base64' as const,
+              media_type: 'image/jpeg' as const,
+              data: picture.toString('base64'),
+            },
+          },
+        ]
+      : []),
+  ]);
 }
 
 const ANSWER = {
@@ -104,7 +139,29 @@ const ANSWER = {
   },
 };
 
-export class ClaudeReader implements SlideReader {
+const KIND_ANSWER = {
+  type: 'json_schema' as const,
+  schema: {
+    type: 'object',
+    properties: { slides: { type: 'array', items: { type: 'string', enum: [...SLIDE_KINDS] } } },
+    required: ['slides'],
+    additionalProperties: false,
+  },
+};
+
+const YES_ANSWER = {
+  type: 'json_schema' as const,
+  schema: {
+    type: 'object',
+    properties: { closing: { type: 'boolean' } },
+    required: ['closing'],
+    additionalProperties: false,
+  },
+};
+
+type Form = typeof ANSWER | typeof KIND_ANSWER | typeof YES_ANSWER;
+
+export class ClaudeReader implements SermonReader {
   readonly #client: Anthropic;
 
   /** `baseURL`: for tests. */
@@ -122,15 +179,45 @@ export class ClaudeReader implements SlideReader {
 
   async ask(question: SpeakerQuestion, signal: AbortSignal): Promise<SpeakerAnswer> {
     const { rules, slides } = question;
+    const { message, usage } = await this.#send(rules, promptContent(question), ANSWER, signal);
+    return { slide: slideIn(message, slides.length), usage };
+  }
+
+  async kinds(slides: readonly SentSlide[], signal: AbortSignal) {
+    const content: Anthropic.ContentBlockParam[] = [...pictured(slides, '(none)')];
+    content.push({ type: 'text', text: KINDS.question });
+    const { message, usage } = await this.#send(KINDS, content, KIND_ANSWER, signal);
+    const kinds = (answerIn(message) as { slides?: SlideKind[] } | null)?.slides;
+    if (kinds?.length !== slides.length)
+      throw new SpeakerError('the kinds of the slides were not answered', { charged: true });
+    return { kinds, usage };
+  }
+
+  async yes(rules: AskingRules, question: string, signal: AbortSignal) {
+    const { message, usage } = await this.#send(
+      rules,
+      [{ type: 'text', text: question }],
+      YES_ANSWER,
+      signal,
+    );
+    return { yes: (answerIn(message) as { closing?: unknown } | null)?.closing === true, usage };
+  }
+
+  async #send(
+    rules: AskingRules,
+    content: Anthropic.ContentBlockParam[],
+    format: Form,
+    signal: AbortSignal,
+  ): Promise<{ message: Anthropic.Message; usage: SpeakerUsage }> {
     let message: Anthropic.Message;
     const send = (timeout: number) =>
       this.#client.messages.create(
         {
           model: rules.model,
           max_tokens: rules.maxTokens,
-          system: rules.system,
-          messages: [{ role: 'user', content: promptContent(question) }],
-          output_config: { effort: rules.effort, format: ANSWER },
+          ...(rules.system ? { system: rules.system } : {}),
+          messages: [{ role: 'user', content }],
+          output_config: { effort: rules.effort, format },
         },
         { signal, timeout },
       );
@@ -156,7 +243,7 @@ export class ClaudeReader implements SlideReader {
       read * PRICE.read +
       usage.output_tokens * PRICE.output;
     return {
-      slide: slideIn(message, slides.length),
+      message,
       usage: {
         promptTokens: usage.input_tokens + written + read,
         cachedTokens: read,
@@ -175,20 +262,21 @@ export class ClaudeReader implements SlideReader {
   }
 }
 
-function slideIn(message: Anthropic.Message, slides: number): number | null {
+function answerIn(message: Anthropic.Message): unknown {
   if (message.stop_reason !== 'end_turn') return null;
-  const text = message.content.find((block) => block.type === 'text')?.text ?? '';
   try {
-    const { slide } = JSON.parse(text) as { slide?: unknown };
-    return typeof slide === 'number' && Number.isInteger(slide) && slide >= 1 && slide <= slides
-      ? slide
-      : null;
+    return JSON.parse(message.content.find((block) => block.type === 'text')?.text ?? '');
   } catch {
     return null;
   }
 }
 
-function worded(error: unknown, { answerWithinMs }: Pick<SpeakerRules, 'answerWithinMs'>): SpeakerError {
+function slideIn(message: Anthropic.Message, slides: number): number | null {
+  const slide = (answerIn(message) as { slide?: unknown } | null)?.slide;
+  return typeof slide === 'number' && Number.isInteger(slide) && slide >= 1 && slide <= slides ? slide : null;
+}
+
+function worded(error: unknown, { answerWithinMs }: Pick<AskingRules, 'answerWithinMs'>): SpeakerError {
   if (error instanceof Anthropic.APIUserAbortError)
     return new SpeakerError('the question was withdrawn', { charged: true });
   if (error instanceof Anthropic.APIConnectionTimeoutError)

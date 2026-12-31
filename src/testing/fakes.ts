@@ -1,6 +1,14 @@
 /** Small stand-ins shared by tests: audio fed by hand, and a way to let pending work finish. */
 
-import { AUDIO_FRAME_BYTES, type AudioFrame, type AudioSource } from '../core/types.ts';
+import {
+  AUDIO_FRAME_BYTES,
+  type AudioFrame,
+  type AudioSource,
+  type BrainUsage,
+  type Guide,
+  type GuideEvent,
+  type ServicePart,
+} from '../core/types.ts';
 
 /** Audio a test feeds itself, one 100 ms frame per `push`. */
 export class TestAudio implements AudioSource {
@@ -60,5 +68,30 @@ export async function until(condition: () => boolean | Promise<boolean>, timeout
   while (!(await condition())) {
     if (Date.now() > deadline) throw new Error('condition not met in time');
     await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+/** A listener for whole services that says what it is told to say. */
+export class TestGuide implements Guide {
+  readonly id = 'test';
+  say: (event: GuideEvent) => void = () => undefined;
+  async start(): Promise<void> {}
+  pushAudio(): void {}
+  moved(): void {}
+  readonly told: string[] = [];
+  opened(part: ServicePart): void {
+    this.told.push(part);
+  }
+  leaveSermon(on: boolean): void {
+    this.told.push(on ? 'leave the sermon' : 'listen for the sermon');
+  }
+  screenIs(): void {}
+  async stop(): Promise<BrainUsage> {
+    const none = { audioSeconds: 0, audioVideoSeconds: 0, thinkingInputTokens: 0, thinkingOutputTokens: 0 };
+    return { ...none, estimatedCostUsd: 0 };
+  }
+  on(listener: (event: GuideEvent) => void): () => void {
+    this.say = listener;
+    return () => undefined;
   }
 }

@@ -3,7 +3,7 @@
 import { execFile } from 'node:child_process';
 import { access, constants, mkdir } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { buildEars, buildPlan, buildPresenter, buildSpeaker, deckItems } from '../app/build.ts';
+import { buildEars, buildPlan, buildPresenter, buildSermon, buildSpeaker, deckItems } from '../app/build.ts';
 import { getModel } from '../brain/live/http.ts';
 import { probeLiveSocket } from '../brain/live/reach.ts';
 import type { Io } from '../cli.ts';
@@ -182,6 +182,11 @@ export async function doctorCommand(argv: readonly string[], io: Io): Promise<nu
           else if (slides.level === 'FAIL') fail('announcement slides', slides.detail);
           else io.out(`  note  announcement slides: ${slides.detail}`);
         }
+        if (config.brain.sermon) {
+          const slides = await sermonSlides(presenter, draft, buildSermon(config.brain.sermon, presenter));
+          if (slides.level === 'ok') pass('sermon slides', slides.detail);
+          else fail('sermon slides', slides.detail);
+        }
       }
       await presenter.close();
     } catch (error) {
@@ -211,6 +216,27 @@ export async function wholeService(
   if (order.songs.length === 0)
     return { level: 'FAIL', detail: 'the running order has no songs Seeker can follow', notes: order.notes };
   return { level: 'ok', detail: describeOrder(order), notes: order.notes };
+}
+
+/** Whether the slides of the sermon can be followed: a key, and pictures. Nothing is sent. */
+export async function sermonSlides(
+  presenter: Presenter,
+  draft: PlanDraft,
+  speaker: Pick<SpeakerFollower, 'check'>,
+): Promise<{ level: 'ok' | 'FAIL'; detail: string }> {
+  const items = deckItems(draft);
+  const order = runningOrder((await presenter.runningOrder?.()) ?? [], (deck) =>
+    itemForDeck(draft.plan, deck, items, true),
+  );
+  const deck = order.parts.get('sermon');
+  if (!deck) return { level: 'FAIL', detail: 'the running order has no sermon to follow' };
+  try {
+    const has = await speaker.check(deck);
+    const detail = `"${deck.title}": ${has}. An experiment that is often wrong. The slides and the sermon are sent to Anthropic; the key was not tried`;
+    return { level: 'ok', detail };
+  } catch (error) {
+    return { level: 'FAIL', detail: (error as Error).message };
+  }
 }
 
 /** Whether the slides of the announcements can be followed: a key, and pictures. Nothing is sent. */

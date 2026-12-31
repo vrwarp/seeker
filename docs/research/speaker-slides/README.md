@@ -101,6 +101,39 @@ was 86.8 % right and 13.2 % ahead, where Claude alone had been right 89.1 %.
 
 ## Sermons
 
-The same method was on the right slide about 74 % of the time in sermons, where 80 % was asked for. That is not good enough yet,
-so there is no setting for it. The prompt and the rules for each part of the service are in
-[`src/speaker/rules.ts`](../../../src/speaker/rules.ts); a sermon would be one more entry there and one more setting.
+Harder: a sermon goes through its slides slowly, tells stories that fit several of them, and shows its title again at the end.
+What was built is [`brain.sermon`](../../../README.md#the-sermons-slides-an-experiment), **an experiment that failed its fair
+test and is off**.
+
+| 8 sermons of 2021 that were not used before          | Was to be | On the operator's slide | Ahead of the operator |
+| ---------------------------------------------------- | --------: | ----------------------: | --------------------: |
+| Strict: the same slide at the same time              | 80 % / 8 % |              **77.7 %** |            **15.2 %** |
+| With 10 s of lateness allowed                        |           |                  82.5 % |                       |
+| Any slide of the passage that is being explained     |           |                  88.4 % |                 5.4 % |
+
+Single sermons were between 68 % and 93 % right. On the 37 sermons it was made with, it was right 80 to 83 % of the time and
+6.6 to 8.6 % ahead. Nearly all of the "ahead" in the test has one cause: a Bible passage takes several slides, the operator
+went back to its first slide once it had been read, and the follower stayed on the last. The last row was worked out after the
+test, so it explains the failure and does not undo it.
+
+How it works, every four seconds:
+
+- **Words first.** Three words in a row that only one slide has, three different times within 12 seconds, mean that slide is
+  being read. It comes up without asking anybody.
+- **Then the model** gets the deck, the transcript so far and the question. If it names another slide than the one that is up, it
+  is asked twice more at once, and only three answers alike count.
+- **Then rules.** A slide ahead needs some of its words in the last 20 seconds. It takes two such answers to go on by one or two
+  slides, four to go further, and four or eight to go back.
+- **The closing title** has two questions of its own, each answered with yes or no. Both have to say yes, three times in a row.
+
+Before the sermon the model says once what each slide is there for: something to read, a point, a picture or a title.
+
+The eight sermons cost $0.69 together. No prompt was longer than 17,000 tokens; at 60,000 it stops.
+
+**Seeker's own code against the experiment.** Given the answers recorded in the test, Seeker makes the same slide changes at the
+same times on all eight sermons. The recording has only what the three answers came to, and not the answers about the closing title:
+those were taken to be yes where the experiment had shown it. Two example phrases in one of the closing questions were
+replaced with made-up ones, and that wording was not measured.
+
+What is asked is in [`src/speaker/sermon-rules.ts`](../../../src/speaker/sermon-rules.ts), and the rules are in
+[`src/speaker/sermon-place.ts`](../../../src/speaker/sermon-place.ts).

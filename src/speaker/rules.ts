@@ -18,19 +18,25 @@ export interface Move {
   before: number | null;
 }
 
-export interface SpeakerRules {
+/** How a question is put. */
+export interface AskingRules {
   model: string;
   effort: 'low' | 'medium' | 'high';
   /** Room for the answer and for the thinking before it. */
   maxTokens: number;
   /** What the model is told first. */
   system: string;
+  /** An answer that takes longer is no use any more. */
+  answerWithinMs: number;
+  /** Of the pictures that are sent. Default: 360. */
+  pictureHeight?: number;
+}
+
+export interface SpeakerRules extends AskingRules {
   /** How often a line is added to the transcript, and the most often that a question is asked. */
   everyMs: number;
   /** How much of what was said last is repeated with the question. */
   repeatMs: number;
-  /** An answer that takes longer is no use any more. */
-  answerWithinMs: number;
   /** How many answers alike, one after another, it takes. */
   alike: (move: Move) => number;
   /** How it is noticed that this talk is over and the sermon has begun: the first slides of the sermon are shown too. */
@@ -63,7 +69,7 @@ Change as soon as the speaker has clearly begun another item, even if its name h
   },
 };
 
-/** The parts whose slides can be followed. A sermon's cannot yet: what was tried was not good enough. */
+/** The parts whose slides are followed by these rules alone. The sermon's are in `sermon-rules.ts`. */
 export const SPEAKER_RULES: Partial<Record<ServicePart, SpeakerRules>> = {
   announcements: ANNOUNCEMENTS,
 };

@@ -1,46 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { ScriptedBrain } from '../brain/scripted.ts';
 import { ManualClock } from '../core/clock.ts';
-import {
-  DeskInChargeError,
-  type BrainUsage,
-  type Guide,
-  type GuideEvent,
-  type SeekerEvent,
-  type ServicePart,
-} from '../core/types.ts';
+import { DeskInChargeError, type SeekerEvent, type ServicePart } from '../core/types.ts';
 import { itemFromDeck } from '../plan/deck.ts';
 import { MemoryPresenter } from '../presenter/memory.ts';
 import { SpeakerError } from '../speaker/claude.ts';
 import { Budget, SpeakerSlides, type SpeakerSlidesOptions } from '../speaker/follower.ts';
 import { FakeReader } from '../speaker/testing.ts';
-import { settle, TestAudio } from '../testing/fakes.ts';
+import { settle, TestAudio, TestGuide } from '../testing/fakes.ts';
 import { Engine, eventsOf } from './engine.ts';
-
-/** Says what it is told to say. */
-class TestGuide implements Guide {
-  readonly id = 'test';
-  say: (event: GuideEvent) => void = () => undefined;
-  async start(): Promise<void> {}
-  pushAudio(): void {}
-  moved(): void {}
-  readonly told: string[] = [];
-  opened(part: ServicePart): void {
-    this.told.push(part);
-  }
-  leaveSermon(on: boolean): void {
-    this.told.push(on ? 'leave the sermon' : 'listen for the sermon');
-  }
-  screenIs(): void {}
-  async stop(): Promise<BrainUsage> {
-    const none = { audioSeconds: 0, audioVideoSeconds: 0, thinkingInputTokens: 0, thinkingOutputTokens: 0 };
-    return { ...none, estimatedCostUsd: 0 };
-  }
-  on(listener: (event: GuideEvent) => void): () => void {
-    this.say = listener;
-    return () => undefined;
-  }
-}
 
 const song = (id: string) => ({
   id,

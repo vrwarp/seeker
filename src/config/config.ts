@@ -40,6 +40,17 @@ const audio = z.discriminatedUnion('kind', [
   }),
 ]);
 
+/** Where the key for Anthropic is. */
+const anthropicKey = {
+  /** The environment variable that has the Anthropic key: its name, not the key. */
+  keyEnv: z
+    .string()
+    .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'the name of an environment variable, not the key itself')
+    .default('ANTHROPIC_API_KEY'),
+  /** Or a file that has the key and nothing else. */
+  keyFile: z.string().optional(),
+};
+
 const brain = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('duplex1'),
@@ -96,13 +107,7 @@ const brain = z.discriminatedUnion('kind', [
      */
     announcements: z
       .strictObject({
-        /** The environment variable that has the Anthropic key: its name, not the key. */
-        keyEnv: z
-          .string()
-          .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'the name of an environment variable, not the key itself')
-          .default('ANTHROPIC_API_KEY'),
-        /** Or a file that has the key and nothing else. */
-        keyFile: z.string().optional(),
+        ...anthropicKey,
         /** What may be spent in one service, in US dollars. After that this computer follows alone, less well. */
         maxUsd: z.number().positive().default(0.25),
         /** A folder with one picture for each slide, in order. Default: what the presenter has. */
@@ -115,6 +120,21 @@ const brain = z.discriminatedUnion('kind', [
         text: z.string().optional(),
         /** Slides without pictures: `leave` them to a person, or follow them by their `words`, which was not measured. */
         withoutPictures: z.enum(['leave', 'words']).default('leave'),
+      })
+      .optional(),
+    /**
+     * An experiment, with `wholeService`: follow the sermon's slides too. **This sends the slides of the sermon's deck
+     * (pictures and words) and the transcript of the sermon to Anthropic**, never notes. It was on the right slide less
+     * often than was asked for; see docs/research/speaker-slides/README.md. Not there: the preacher or a person moves
+     * those slides, and nothing is sent.
+     */
+    sermon: z
+      .strictObject({
+        ...anthropicKey,
+        /** What may be spent in one service, in US dollars. After that a person moves the slides. */
+        maxUsd: z.number().positive().default(0.25),
+        /** A folder with one picture for each slide, in order. Default: what the presenter has. */
+        pictures: z.string().optional(),
       })
       .optional(),
     /** There is communion on the first Sunday of a month, though the running order does not say so. */
@@ -230,6 +250,7 @@ export type SeekerConfig = z.infer<typeof schema>;
 export type AudioConfig = SeekerConfig['audio'];
 export type BrainConfig = SeekerConfig['brain'];
 export type AnnouncementsConfig = NonNullable<Extract<BrainConfig, { kind: 'ears' }>['announcements']>;
+export type SermonConfig = NonNullable<Extract<BrainConfig, { kind: 'ears' }>['sermon']>;
 export type PresenterConfig = SeekerConfig['presenter'];
 
 /** A configuration problem, worded for the person who has to fix the file. */
@@ -289,9 +310,13 @@ export function parseConfig(
     if (config.brain.python?.includes('/')) config.brain.python = at(config.brain.python);
     if (config.brain.model && !config.brain.model.startsWith('~'))
       config.brain.model = at(config.brain.model);
-    const { announcements } = config.brain;
+    const { announcements, sermon } = config.brain;
     if (announcements && !config.brain.wholeService)
       throw new ConfigError('brain.announcements needs brain.wholeService: true, which finds them');
+    if (sermon && !config.brain.wholeService)
+      throw new ConfigError('brain.sermon needs brain.wholeService: true, which finds it');
+    if (sermon?.keyFile) sermon.keyFile = at(sermon.keyFile);
+    if (sermon?.pictures) sermon.pictures = at(sermon.pictures);
     if (announcements?.keyFile) announcements.keyFile = at(announcements.keyFile);
     if (announcements?.pictures) announcements.pictures = at(announcements.pictures);
     if (announcements?.text) announcements.text = at(announcements.text);

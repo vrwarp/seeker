@@ -1,14 +1,23 @@
 /** A model for tests: answers what it is told to, or fails, and remembers what it was asked. Nothing is sent. */
 
-import type { SlideReader, SpeakerAnswer, SpeakerQuestion } from './claude.ts';
+import type { SentSlide, SermonReader, SpeakerAnswer, SpeakerQuestion } from './claude.ts';
+import type { AskingRules } from './rules.ts';
+import type { SlideKind } from './sermon-rules.ts';
 
-export class FakeReader implements SlideReader {
+export class FakeReader implements SermonReader {
   readonly asked: SpeakerQuestion[] = [];
   readonly signals: AbortSignal[] = [];
   /** The next answers, one each; after them `always`. A position counted from 1, null for none, or what went wrong. */
   answers: (number | null | Error)[] = [];
   always: number | null | Error = null;
   costUsd = 0.001;
+  /** What each slide is there for; one that is not named is a headline. */
+  kind: SlideKind[] = [];
+  /** What went wrong the next times it is asked for that. */
+  kindErrors: Error[] = [];
+  /** The answers to the two questions about the closing, by their wording. */
+  closing: (rules: AskingRules) => boolean = () => false;
+  readonly closingAsked: string[] = [];
   /** While set, questions wait here until `release`. */
   hold = false;
   #held: (() => void)[] = [];
@@ -20,6 +29,21 @@ export class FakeReader implements SlideReader {
     if (this.hold) await new Promise<void>((resolve) => this.#held.push(resolve));
     if (answer instanceof Error) throw answer;
     return { slide: answer, usage: { promptTokens: 5000, cachedTokens: 4800, costUsd: this.costUsd } };
+  }
+
+  async kinds(slides: readonly SentSlide[]) {
+    const error = this.kindErrors.shift();
+    if (error) throw error;
+    return { kinds: slides.map((_, at) => this.kind[at] ?? 'headline'), usage: this.#usage() };
+  }
+
+  async yes(rules: AskingRules, question: string) {
+    this.closingAsked.push(question);
+    return { yes: this.closing(rules), usage: this.#usage() };
+  }
+
+  #usage() {
+    return { promptTokens: 1000, cachedTokens: 0, costUsd: this.costUsd };
   }
 
   /** Answers the questions that wait, whether or not anybody still wants to know. */

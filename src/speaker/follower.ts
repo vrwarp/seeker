@@ -15,6 +15,7 @@ import type { Deck, ServicePart, SpeakerContext, SpeakerFollower, SpeakerRun } f
 import {
   mostItCosts,
   promptTokens,
+  type SentSlide,
   type SlideReader,
   type SpeakerAnswer,
   SpeakerError,
@@ -23,6 +24,7 @@ import {
 import { LOOSE, LoosePlace } from './loose.ts';
 import type { PictureSource } from './pictures.ts';
 import { SPEAKER_RULES, type SpeakerRules, Votes } from './rules.ts';
+import { inOneLine, sentSlides } from './slides.ts';
 
 /** Never send more, whatever it costs. */
 export const MOST_TOKENS = 60_000;
@@ -86,13 +88,13 @@ export interface SpeakerSlidesOptions {
 
 type Slides = SpeakerQuestion['slides'];
 
-/** What the questions about a deck have in common. */
 interface Loose {
   place: LoosePlace;
   /** It has the text, so that it is better than the model alone. */
   leads: boolean;
 }
 
+/** What the questions about a deck have in common. */
 interface Asked {
   reader: SlideReader;
   slides: Slides;
@@ -164,42 +166,9 @@ export class SpeakerSlides implements SpeakerFollower {
   }
 
   /** The slides that are shown, as they are sent. Rejects when they are not enough to go by. */
-  async slides(deck: Deck, signal?: AbortSignal): Promise<Slides> {
-    const { pictures, shrink, withoutPictures } = this.#options;
-    const instead = 'follow by the words alone with `withoutPictures: words`, which was not tested';
-    let raw: (Buffer | null)[] = [];
-    try {
-      raw = await pictures.of(deck);
-      if (raw.length !== deck.slides.length) throw new Error('the deck has just been changed');
-    } catch (error) {
-      if (!withoutPictures)
-        throw new SpeakerError(`no pictures of "${deck.title}": ${(error as Error).message}. Or ${instead}`);
-      raw = [];
-    }
-    const slides: { words: string; picture: Buffer | null }[] = [];
-    const missing: number[] = [];
-    let why = '';
-    for (const [at, slide] of deck.slides.entries()) {
-      if (!slide.enabled) continue;
-      const large = raw[at];
-      const picture = large
-        ? await shrink(large, signal).catch((error: Error) => {
-            why = `: ${error.message}`;
-            return null;
-          })
-        : null;
-      if (signal?.aborted) throw new SpeakerError('stopped');
-      if (!picture) missing.push(slide.index + 1);
-      slides.push({ words: inOneLine(slide.text), picture });
-    }
-    if (missing.length > 0 && !withoutPictures)
-      throw new SpeakerError(
-        `"${deck.title}" has no picture for ${missing.length} of ${slides.length} slides (${missing.slice(0, 8).join(', ')}` +
-          `${missing.length > 8 ? ', …' : ''})${why}. Export its slides into a folder and name it with \`pictures\`, or ${instead}`,
-      );
-    if (!slides.some(({ words, picture }) => words || picture))
-      throw new SpeakerError(`"${deck.title}" has neither pictures nor words`);
-    return slides;
+  slides(deck: Deck, signal?: AbortSignal): Promise<SentSlide[]> {
+    const words = 'follow by the words alone with `withoutPictures: words`, which was not tested';
+    return sentSlides(deck, { ...this.#options, instead: words }, signal);
   }
 
   /** The first slides of the sermon. Only with their pictures: by the words alone its beginning was never looked for. */
@@ -524,10 +493,3 @@ class Run implements SpeakerRun {
 
 const noSermon = (error: Error): string =>
   `Only the listener on this computer notices when the sermon begins: ${error.message}`;
-
-const inOneLine = (text: string): string =>
-  text
-    .split('\n')
-    .map((line) => line.replace(/\s+/g, ' ').trim())
-    .filter((line) => line !== '')
-    .join(' / ');

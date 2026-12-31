@@ -14,6 +14,7 @@ import {
   type SpeakerQuestion,
 } from './claude.ts';
 import { SPEAKER_RULES } from './rules.ts';
+import { CLOSING, KINDS, SERMON } from './sermon-rules.ts';
 
 const KEY = 'made-up-key-for-this-test';
 const rules = SPEAKER_RULES.announcements!;
@@ -218,5 +219,54 @@ describe('the key', () => {
     expect((await failure(readKey({ env: 'X', file: '/no/such/file' }))).message).toContain('/no/such/file');
     const two = await failure(readKey({ env: 'SOME_KEY' }, { SOME_KEY: 'two\nlines' }));
     expect(two.message).toBe('what is in the environment variable SOME_KEY is no key');
+  });
+});
+
+describe('asking about a sermon', () => {
+  const never = new AbortController().signal;
+
+  it('says what the deck needs explained before the transcript begins', () => {
+    const texts = promptContent({ ...question, notes: ['One thing', 'Another'] }).map((block) =>
+      block.type === 'text' ? block.text : block.type,
+    );
+    expect(texts.slice(5, 8)).toEqual([
+      'One thing',
+      'Another',
+      'That is the whole deck, 3 slides. The transcript begins.',
+    ]);
+    const small = { ...question, rules: { ...rules, pictureHeight: 240 } };
+    expect(promptTokens(question) - promptTokens(small)).toBe(500); // two pictures of 450 and of 200
+    expect(promptTokens({ ...small, notes: ['x'.repeat(3000)] })).toBeGreaterThan(promptTokens(small) + 900);
+  });
+
+  it('asks once what each slide is there for', async () => {
+    const { reader, seen } = await api(200, message('{"slides":["title","picture","headline"]}'));
+    const { kinds, usage } = await reader.kinds(question.slides, never);
+    expect(kinds).toEqual(['title', 'picture', 'headline']);
+    expect(usage.costUsd).toBeGreaterThan(0);
+    const { body } = seen[0]! as unknown as {
+      body: { system?: string; messages: { content: { text?: string }[] }[] };
+    };
+    expect(body.system).toBeUndefined();
+    expect(body.messages[0]!.content[2]!.text).toBe('Slide 2. Its words: (none)');
+    expect(body.messages[0]!.content.at(-1)!.text).toBe(KINDS.question);
+  });
+
+  it('takes no kinds that do not fit the deck', async () => {
+    const { reader } = await api(200, message('{"slides":["title"]}'));
+    expect(await failure(reader.kinds(question.slides, never))).toMatchObject({ charged: true });
+  });
+
+  it('takes only a plain yes for a yes', async () => {
+    const answers: [unknown, boolean][] = [
+      [message('{"closing":true}'), true],
+      [message('{"closing":false}'), false],
+      [message('{"closing":tr', { stop_reason: 'max_tokens' }), false],
+    ];
+    for (const [reply, yes] of answers) {
+      const { reader, seen } = await api(200, reply);
+      expect((await reader.yes(CLOSING[0]!, 'Has it begun?', never)).yes).toBe(yes);
+      expect(seen[0]!.body).toMatchObject({ system: CLOSING[0]!.system, model: SERMON.model });
+    }
   });
 });
