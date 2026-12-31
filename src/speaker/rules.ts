@@ -32,6 +32,14 @@ export interface AskingRules {
   pictureHeight?: number;
 }
 
+/** How it is asked whether somebody is praying at this moment. */
+export interface PrayingRules extends AskingRules {
+  /** How much of what was said last is sent. */
+  lastMs: number;
+  /** So long after a yes it is asked again. */
+  againMs: number;
+}
+
 export interface SpeakerRules extends AskingRules {
   /** How often a line is added to the transcript, and the most often that a question is asked. */
   everyMs: number;
@@ -46,8 +54,21 @@ export interface SpeakerRules extends AskingRules {
     about: (first: number, last: number) => string;
     /** How many answers alike it takes. */
     alike: number;
+    /** Asked before it is opened: while somebody prays, it waits. */
+    praying: PrayingRules;
   };
 }
+
+const PRAYING: PrayingRules = {
+  model: 'claude-haiku-5-5',
+  effort: 'low',
+  maxTokens: 600,
+  system:
+    'You hear a church service through a small speech recogniser that mishears words. You get the last 40 seconds of what was said. Is the speaker praying at this very moment, that is speaking to God for the people? Talking about prayer, reading the Bible aloud, or announcing a prayer is not praying. When the prayer has ended with an amen, it is over.',
+  lastMs: 40_000,
+  againMs: 4000,
+  answerWithinMs: 8000,
+};
 
 const ANNOUNCEMENTS: SpeakerRules = {
   model: 'claude-haiku-5-5',
@@ -66,6 +87,7 @@ Change as soon as the speaker has clearly begun another item, even if its name h
     about: (first, last) =>
       `${first === last ? `Slide ${first} is not an announcement: it is the first slide` : `Slides ${first} and ${last} are not announcements: they are the first slides`} of the sermon that follows. After the announcements somebody usually prays for the sermon; during that prayer the last announcement slide stays. Slide ${first} comes up as soon as that prayer is over ("in the name of Jesus, amen") and the speaker begins to talk again: with the first sentence of the opening story or question, even though nothing said yet fits the slide. If there is no prayer, it comes up when a guest speaker begins to greet the people, or when the teaching begins. Not during the announcements: a word about today's sermon or speaker there is not the beginning. The recogniser may garble or lose the amen: when the speaker no longer talks to God but to the people, the prayer is over.`,
     alike: 2,
+    praying: PRAYING,
   },
 };
 

@@ -344,7 +344,7 @@ class SermonRun implements SpeakerRun {
         const most = mostItCosts({ rules, slides: [], lines: [], question });
         if (!this.#options.budget.allows(most)) return false;
         try {
-          const answer = await reader.yes(rules, question, this.#abort.signal);
+          const answer = await reader.yes(rules, question, this.#abort.signal, 'closing');
           this.#besides(answer.usage.costUsd);
           return answer.yes;
         } catch (error) {

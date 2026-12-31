@@ -237,6 +237,10 @@ brain:
 - **It also notices when the sermon begins**, and opens its deck: two answers in a row that name one of the sermon's
   first slides. The listener on this computer watches for it too, and whichever is first counts. If ordo has no picture of
   those two slides, or Anthropic doesn't answer, the listener does it alone. Opening the sermon yourself always works.
+  Before Claude's two answers open the sermon, it is asked whether somebody is praying, with the last 40 seconds of the
+  transcript. While they are, the sermon waits, and it is asked again every four seconds. Without an answer it doesn't wait.
+  In tests this helped on the one Sunday it was made for, which still opened up to 25 seconds early (the mark was 20), and did no
+  harm on the others.
 - **It ends** when the sermon begins or Seeker opens the next song. An answer that comes after that is not used.
 - **If Claude doesn't answer** (no key, no network, the money spent), Seeker follows on this computer alone, and the console
   says so. On the same recordings that was right 93 % of the time with the text and 87 % by the slides' words alone (83 % on nine

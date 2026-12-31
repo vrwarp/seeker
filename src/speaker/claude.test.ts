@@ -282,9 +282,20 @@ describe('asking about a sermon', () => {
     ];
     for (const [reply, yes] of answers) {
       const { reader, seen } = await api(200, reply);
-      expect((await reader.yes(CLOSING[0]!, 'Has it begun?', never)).yes).toBe(yes);
+      expect((await reader.yes(CLOSING[0]!, 'Has it begun?', never, 'closing')).yes).toBe(yes);
       expect(seen[0]!.body).toMatchObject({ system: CLOSING[0]!.system, model: SERMON.model });
     }
+  });
+
+  it('asks for each yes by its own name', async () => {
+    const { praying } = SPEAKER_RULES.announcements!.sermon!;
+    const { reader, seen } = await api(200, message('{"praying":true}'));
+    expect((await reader.yes(praying, '"we thank you"', never, 'praying')).yes).toBe(true);
+    expect((await reader.yes(praying, '"we thank you"', never, 'closing')).yes).toBe(false);
+    expect(seen.map(({ body }) => body)).toMatchObject([
+      { output_config: { format: { schema: { required: ['praying'] } } } },
+      { output_config: { format: { schema: { required: ['closing'] } } } },
+    ]);
   });
 });
 

@@ -23,7 +23,7 @@ import {
 } from './claude.ts';
 import { LOOSE, LoosePlace } from './loose.ts';
 import type { PictureSource } from './pictures.ts';
-import { SPEAKER_RULES, type SpeakerRules, Votes } from './rules.ts';
+import { type PrayingRules, SPEAKER_RULES, type SpeakerRules, Votes } from './rules.ts';
 import { inOneLine, type Note, readAhead, sentSlides, toRead, wordlessOf, wordsOf } from './slides.ts';
 import type { PictureWords } from './words.ts';
 
@@ -268,6 +268,12 @@ class Run implements SpeakerRun {
   #failures = 0;
   #notBefore = 0;
   #wish: { move: string; at: number } | null = null;
+  /** The sermon is to be opened, and waits for the end of a prayer. */
+  #opening = false;
+  /** This run gave up by itself. A sermon that waits is opened then. */
+  #gaveUp = false;
+  /** Spent on other questions since the last report. */
+  #besidesUsd = 0;
 
   constructor(
     rules: SpeakerRules,
@@ -395,7 +401,16 @@ class Run implements SpeakerRun {
     this.#lines.push(
       `[${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}] ${said || '(silence)'}`,
     );
-    while (this.#lately[0] && this.#lately[0].at <= now - this.#rules.repeatMs) this.#lately.shift();
+    const keptMs = Math.max(this.#rules.repeatMs, this.#rules.sermon?.praying.lastMs ?? 0);
+    while (this.#lately[0] && this.#lately[0].at <= now - keptMs) this.#lately.shift();
+  }
+
+  #said(lastMs: number): string {
+    const since = this.#context.clock.now() - lastMs;
+    return this.#lately
+      .filter(({ at }) => at > since)
+      .map(({ text }) => text)
+      .join(' ');
   }
 
   async #ask({ reader, slides, about }: Asked, named: { at: number; since: number }): Promise<void> {
@@ -410,7 +425,7 @@ class Run implements SpeakerRun {
       lines: [...this.#lines],
       question:
         `On the screen: slide ${at}, for ${Math.floor(up / 60)} min ${up % 60} s. The last ${this.#rules.repeatMs / 1000} seconds: ` +
-        `"${this.#lately.map(({ text }) => text).join(' ')}". Which slide should be up now?`,
+        `"${this.#said(this.#rules.repeatMs)}". Which slide should be up now?`,
     };
     if (promptTokens(question) > MOST_TOKENS) {
       this.#giveUp('there is too much to send by now');
@@ -476,9 +491,52 @@ class Run implements SpeakerRun {
     if (this.#wish?.move === move && now - this.#wish.at < WISH_AGAIN_MS) return;
     this.#wish = { move, at: now };
     const turn = this.#turn;
-    const stale = () => this.#abort.signal.aborted || turn !== this.#turn;
-    if (this.#ofSermon(to)) await this.#context.sermon?.begins(stale);
-    else await this.#context.show(this.#shown[to - 1]!, stale);
+    // Not waited for: the announcements are followed on while a prayer lasts.
+    if (this.#ofSermon(to)) void this.#openSermon(turn);
+    else
+      await this.#context.show(this.#shown[to - 1]!, () => this.#abort.signal.aborted || turn !== this.#turn);
+  }
+
+  /** Open the sermon, but not into a prayer. Whatever else notices that it begins does not wait for this. */
+  async #openSermon(turn: number): Promise<void> {
+    if (this.#opening) return;
+    this.#opening = true;
+    const { clock, note, sermon } = this.#context;
+    const { praying } = this.#rules.sermon!;
+    const { signal } = this.#abort;
+    const stale = () => (signal.aborted && !this.#gaveUp) || turn !== this.#turn;
+    let waited = false;
+    while (!stale() && (await this.#prays(praying))) {
+      if (!waited && !stale())
+        note('The announcements are over, but somebody prays: the sermon waits for that');
+      waited = true;
+      await clock.sleep(praying.againMs, signal).catch(() => undefined);
+    }
+    this.#opening = false;
+    if (!stale()) await sermon?.begins(stale);
+  }
+
+  /** Whether somebody is praying now. No when that is not known: nothing may be held up by a missing answer. */
+  async #prays(rules: PrayingRules): Promise<boolean> {
+    const { signal } = this.#abort;
+    const said = this.#said(rules.lastMs);
+    if (!this.#asked || this.#alone || signal.aborted || said === '') return false;
+    const question = `"${said}"`;
+    const most = mostItCosts({ rules, slides: [], lines: [], question });
+    if (!this.#budget.allows(most)) return false;
+    try {
+      const { yes, usage } = await this.#asked.reader.yes(rules, question, signal, 'praying');
+      this.#besides(usage.costUsd);
+      return yes;
+    } catch (error) {
+      if (!(error instanceof SpeakerError) || error.charged) this.#besides(most);
+      return false;
+    }
+  }
+
+  #besides(usd: number): void {
+    this.#budget.add(usd);
+    this.#besidesUsd += usd;
   }
 
   #report({ slide, usage }: SpeakerAnswer, at: number, tookMs: number, late: boolean): void {
@@ -489,8 +547,10 @@ class Run implements SpeakerRun {
       ...(late ? { late: true as const } : {}),
       tookMs: Math.round(tookMs),
       ...usage,
+      costUsd: usage.costUsd + this.#besidesUsd,
       spentUsd: this.#budget.spentUsd,
     });
+    this.#besidesUsd = 0;
   }
 
   #failed(error: SpeakerError, askedAt: number): void {
@@ -521,6 +581,7 @@ class Run implements SpeakerRun {
       this.#context.fault(`The slides are followed on this computer alone: ${why}`);
       return;
     }
+    this.#gaveUp = true;
     this.stop();
     this.#context.fault(`Seeker leaves these slides alone, and a person moves them: ${why}`);
   }
