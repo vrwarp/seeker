@@ -35,6 +35,7 @@ class TestGuide implements Guide {
   opened(part: ServicePart, sinceMs?: number): void {
     this.told.push(`opened ${part}${sinceMs === undefined ? '' : ` since ${sinceMs}`}`);
   }
+  leaveSermon(): void {}
   screenIs(itemId: string | null, index: number): void {
     this.told.push(`screen ${itemId} ${index}`);
   }

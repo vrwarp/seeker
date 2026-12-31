@@ -82,6 +82,7 @@ export type EarsOrder =
     }
   | { type: 'add'; song: EarsServiceSong }
   | { type: 'part'; part: ServicePart; at?: number }
+  | { type: 'leave'; on: boolean }
   | { type: 'moved' | 'screen'; song: number | null; slide: number }
   | ({ type: 'start'; song: number; title: string; shown: number | null; next: string[] } & EarsSong)
   | { type: 'moved' | 'screen'; slide: number }

@@ -199,6 +199,7 @@ export function buildSpeaker(config: AnnouncementsConfig, presenter: Presenter):
     reader: async () =>
       new ClaudeReader(await readKey({ env: keyEnv, ...(keyFile ? { file: keyFile } : {}) })),
     pictures: pictures ? new FolderPictures(pictures) : new PresenterPictures(presenter),
+    sermonPictures: new PresenterPictures(presenter),
     shrink,
     budget: new Budget(maxUsd),
     withoutPictures: withoutPictures === 'words',

@@ -106,6 +106,21 @@ describe('listening to a whole service', () => {
     await r.guide.stop();
   });
 
+  it('says who listens for the sermon, once, and again to a process that begins anew', async () => {
+    const r = listen('--die');
+    const order = vi.spyOn(processes.at(-1)!, 'order');
+    await r.guide.start({ ...context, announcements: true });
+    r.guide.opened('announcements');
+    r.guide.leaveSermon(true);
+    r.guide.leaveSermon(true);
+    r.second();
+    await vi.waitFor(() => expect(r.of('status').at(-1)?.status).toBe('reconnecting'));
+    await vi.waitFor(() => expect(r.of('status').at(-1)?.status).toBe('listening'), { timeout: 5000 });
+    expect(order.mock.calls.filter(([{ type }]) => type === 'leave')).toHaveLength(2);
+    expect(order.mock.calls.at(-1)).toEqual([{ type: 'leave', on: true }]);
+    await r.guide.stop();
+  });
+
   it('starts the process again when it dies, where the service was', async () => {
     const r = listen('--die');
     await r.guide.start(context);

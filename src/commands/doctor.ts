@@ -226,7 +226,7 @@ export async function announcementSlides(
   const deck = order.parts.get('announcements');
   if (!deck) return { level: 'note', detail: 'the running order has no announcements to follow' };
   try {
-    const has = await speaker.check(deck);
+    const has = await speaker.check(deck, order.parts.get('sermon'));
     const detail = `"${deck.title}": ${has}. They and what is said then are sent to Anthropic; the key was not tried`;
     return { level: 'ok', detail };
   } catch (error) {

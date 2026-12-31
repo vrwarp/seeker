@@ -1304,8 +1304,18 @@ export class Engine {
       type: 'note',
       text: `Following the slides of "${deck.title}" by what is said. A person who moves one goes first`,
     });
+    const sermon = part === 'announcements' ? this.#order?.parts.get('sermon') : undefined;
     const run = speaker.begin(part, {
       deck,
+      ...(sermon && !sameDeck(sermon.ref, deck.ref)
+        ? {
+            sermon: {
+              deck: sermon,
+              begins: (stale) => this.#sermonBegins(run, stale),
+              listening: (on) => this.#guide?.leaveSermon(on),
+            },
+          }
+        : {}),
       clock: this.#clock,
       yielding: () => isYielding(tracking, this.#speakerPolicy(), this.#clock.now()),
       show: (wanted, stale) => this.#showForSpeaker(run, wanted, stale),
@@ -1390,6 +1400,27 @@ export class Engine {
     });
     this.#queue = shown.catch(() => undefined);
     return shown.catch((error: Error) => {
+      this.log.emit({ type: 'error', where: 'speaker slides', message: error.message });
+    });
+  }
+
+  /** The follower of the announcements heard the sermon begin: the guide is told, and its deck opened. */
+  async #sermonBegins(run: SpeakerRun, stale: () => boolean): Promise<void> {
+    const heard = this.#queue.then(async () => {
+      const speaking = this.#speaking;
+      const over = () => stale() || speaking !== this.#speaking || this.#state !== 'following';
+      if (!speaking || speaking.run !== run || over()) return;
+      const observed = await this.#options.presenter.currentIndex(speaking.deck.ref);
+      // A person who has just moved goes first.
+      if (over() || !this.#sawSpeaker(speaking, observed)) return;
+      if (isYielding(speaking.tracking, this.#speakerPolicy(), this.#clock.now())) return;
+      this.log.emit({ type: 'note', text: `The announcements are over, by what is said. ${PARTS.sermon}` });
+      this.#guide?.opened('sermon');
+      this.#partIs('sermon');
+      this.#inTurn(0, (moved) => this.#openPart('sermon', moved));
+    });
+    this.#queue = heard.catch(() => undefined);
+    await heard.catch((error: Error) => {
       this.log.emit({ type: 'error', where: 'speaker slides', message: error.message });
     });
   }

@@ -24,7 +24,13 @@ class TestGuide implements Guide {
   async start(): Promise<void> {}
   pushAudio(): void {}
   moved(): void {}
-  opened(): void {}
+  readonly told: string[] = [];
+  opened(part: ServicePart): void {
+    this.told.push(part);
+  }
+  leaveSermon(on: boolean): void {
+    this.told.push(on ? 'leave the sermon' : 'listen for the sermon');
+  }
   screenIs(): void {}
   async stop(): Promise<BrainUsage> {
     const none = { audioSeconds: 0, audioVideoSeconds: 0, thinkingInputTokens: 0, thinkingOutputTokens: 0 };
@@ -176,7 +182,8 @@ describe('following the announcements', () => {
     r.reader.always = 3; // the fourth of the deck: the third is hidden
     await r.say('the choir meets on Tuesday', 2);
     expect(r.shown().at(-1)).toBe('news 3');
-    expect(r.reader.asked[0]!.slides.map(({ words }) => words)).toEqual(NEWS.filter((_, at) => at !== 2));
+    const sent = [...NEWS.filter((_, at) => at !== 2), 'Luke 15', 'The first point'];
+    expect(r.reader.asked[0]!.slides.map(({ words }) => words)).toEqual(sent);
     expect(r.errors()).toEqual([]);
   });
 
@@ -251,6 +258,107 @@ describe('following the announcements', () => {
     await r.say('the first point is this', 5);
     expect(r.shown().at(-1)).toBe('talk 0');
     expect(r.reader.asked).toHaveLength(asked);
+  });
+});
+
+describe('where the announcements end and the sermon begins', () => {
+  it('opens the sermon after two answers alike that name one of its slides, and tells the listener', async () => {
+    const r = await begin();
+    await r.announce();
+    r.reader.answers = [1, 6, 1, 6];
+    r.reader.always = 6;
+    await r.say('today we hear about a son', 4);
+    expect(r.shown()).toEqual(['alpha 1', 'news 0']);
+    expect(r.guide.told).toEqual(['leave the sermon']);
+    await r.say('there was a man who had two sons');
+    expect(r.shown()).toEqual(['alpha 1', 'news 0', 'talk 0']);
+    expect(r.guide.told).toEqual(['leave the sermon', 'sermon', 'listen for the sermon']);
+    expect(eventsOf(r.events, 'service.part').map(({ part }) => part)).toEqual(['announcements', 'sermon']);
+    expect(r.answers().at(-1)).toMatchObject({ index: null, sermon: true });
+    const asked = r.reader.asked.length;
+    await r.say('the younger one', 4);
+    expect(r.reader.asked).toHaveLength(asked);
+    expect(r.errors()).toEqual([]);
+  });
+
+  it('tells the model which slides are the sermon\u2019s, and never shows the second', async () => {
+    const r = await begin();
+    await r.announce();
+    r.reader.answers = [5];
+    r.reader.always = 7;
+    await r.say('find out more', 3);
+    expect(r.reader.asked[0]!.about).toMatch(/^Slides 6 and 7 are not announcements/);
+    expect(r.shown().at(-1)).toBe('talk 0');
+  });
+
+  it('does not open it over a person who has just moved', async () => {
+    const r = await begin();
+    await r.announce();
+    r.reader.always = 6;
+    await r.say('there was a man');
+    r.reader.hold = true;
+    await r.say('who had two sons');
+    r.presenter.operatorGoTo(4); // not seen yet
+    r.reader.release();
+    await settle();
+    expect(r.shown()).toEqual(['alpha 1', 'news 0']);
+    expect(r.presenter.screen).toMatchObject({ index: 4 });
+    await r.say('and the younger one', 6);
+    expect(r.shown().at(-1)).toBe('talk 0');
+  });
+
+  it('is over when a person opens the sermon', async () => {
+    const r = await begin();
+    await r.sing('alpha', 1);
+    r.presenter.operatorOpen('news', 0);
+    await r.pass(3);
+    r.reader.always = 1;
+    await r.say('good morning');
+    r.presenter.operatorOpen('talk', 0);
+    await r.pass(3);
+    expect(r.guide.told.toSorted().slice(-2)).toEqual(['listen for the sermon', 'sermon']);
+    expect(r.shown()).toEqual(['alpha 1']);
+  });
+
+  it('leaves it to the listener again while there are no answers', async () => {
+    const r = await begin();
+    await r.announce();
+    expect(r.guide.told).toEqual([]); // nothing answered yet
+    r.reader.answers = [1, new SpeakerError('no'), 1];
+    r.reader.always = new SpeakerError('no');
+    await r.say('good morning', 3);
+    expect(r.guide.told).toEqual(['leave the sermon']);
+    await r.say('good morning', 3);
+    expect(r.guide.told).toEqual(['leave the sermon', 'listen for the sermon']);
+    r.reader.always = 1;
+    await r.say('good morning', 6);
+    expect(r.guide.told.at(-1)).toBe('leave the sermon');
+    await r.part('sermon'); // what the listener says counts all the same
+    expect(r.shown().at(-1)).toBe('talk 0');
+  });
+
+  it('leaves it to the listener when the sermon has no pictures, and follows the announcements', async () => {
+    const sermonPictures = { of: async () => [null, null] };
+    const r = await begin({ speaker: { sermonPictures } });
+    await r.announce();
+    r.reader.always = 2;
+    await r.say('there is a picnic', 3);
+    expect(r.shown().at(-1)).toBe('news 1');
+    expect(r.reader.asked[0]!.slides).toHaveLength(5);
+    expect(r.reader.asked[0]!.about).toBeUndefined();
+    expect(r.guide.told).toEqual([]);
+    expect(r.notes().filter((text) => text.includes('no picture of the first slides'))).toHaveLength(1);
+    expect(r.errors()).toEqual([]);
+  });
+
+  it('shows nothing of it while Seeker only watches', async () => {
+    const r = await begin({ armed: false });
+    r.presenter.operatorOpen('news', 0);
+    await r.pass(3);
+    r.reader.always = 6;
+    await r.say('there was a man', 4);
+    expect(r.shown()).toEqual([]);
+    expect(r.guide.told).toContain('sermon');
   });
 });
 
@@ -419,6 +527,7 @@ describe('when it does not work', () => {
     r.reader.always = 2;
     await r.say('there is a picnic');
     expect(r.shown().at(-1)).toBe('news 1');
+    expect(r.reader.asked[0]!.slides).toHaveLength(5); // the sermon's are not sent without pictures
     expect(r.reader.asked[0]!.slides.every(({ picture }) => picture === null)).toBe(true);
   });
 

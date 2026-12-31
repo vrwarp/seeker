@@ -34,3 +34,11 @@ describe('how many answers alike move a slide of the announcements', () => {
 it('knows no rules for a sermon: what was tried was not good enough', () => {
   expect(Object.keys(SPEAKER_RULES)).toEqual(['announcements']);
 });
+
+it('names one slide of a sermon that has only one', () => {
+  const { about } = SPEAKER_RULES.announcements!.sermon!;
+  expect(about(6, 7)).toMatch(
+    /^Slides 6 and 7 are not announcements: they are the first slides of the sermon/,
+  );
+  expect(about(6, 6)).toMatch(/^Slide 6 is not an announcement: it is the first slide of the sermon/);
+});

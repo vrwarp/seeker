@@ -10,7 +10,8 @@ import type { Deck, Presenter } from '../core/types.ts';
 
 /** For each slide of the deck, in its order, a picture in any format ffmpeg reads; null where there is none. */
 export interface PictureSource {
-  of(deck: Deck): Promise<(Buffer | null)[]>;
+  /** `only`: the places in the deck that are wanted. */
+  of(deck: Deck, only?: readonly number[]): Promise<(Buffer | null)[]>;
 }
 
 export class PresenterPictures implements PictureSource {
@@ -20,10 +21,10 @@ export class PresenterPictures implements PictureSource {
     this.#presenter = presenter;
   }
 
-  async of(deck: Deck): Promise<(Buffer | null)[]> {
+  async of(deck: Deck, only?: readonly number[]): Promise<(Buffer | null)[]> {
     if (!this.#presenter.slidePictures)
       throw new Error(`${this.#presenter.driver} does not give Seeker the pictures of its slides`);
-    return this.#presenter.slidePictures(deck.ref);
+    return this.#presenter.slidePictures(deck.ref, only);
   }
 }
 
