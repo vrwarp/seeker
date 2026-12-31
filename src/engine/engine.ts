@@ -1071,7 +1071,7 @@ export class Engine {
       });
       return;
     }
-    const { beforeSermon, announcements } = order;
+    const { beforeSermon, announcements, special, late } = order;
     this.log.emit({ type: 'note', text: `Following the whole service. ${describeOrder(order)}` });
     for (const text of order.notes) this.log.emit({ type: 'note', text });
     const guide = createGuide();
@@ -1080,6 +1080,8 @@ export class Engine {
       songs: order.songs.map(({ item }) => item),
       beforeSermon,
       announcements,
+      special,
+      late,
       communion: order.parts.has('communion') || (this.#options.communion ?? false),
     });
     this.#guide = guide;

@@ -17,6 +17,10 @@ export interface RunningOrder {
   parts: Map<ServicePart, Deck>;
   /** Whether announcements are made between the last song before the sermon and the sermon. */
   announcements: boolean;
+  /** Whether something special comes between that song and the announcements. */
+  special: boolean;
+  /** Whether something special, or communion, comes between the last song of all and the blessing. */
+  late: boolean;
   /** What was guessed, and what could not be told: for people to read before the service. */
   notes: string[];
 }
@@ -66,7 +70,8 @@ export function runningOrder(decks: readonly Deck[], itemFor: (deck: Deck) => It
   }
 
   const parts = new Map<ServicePart, Deck>();
-  for (const { part, deck } of entries) if (part && !parts.has(part)) parts.set(part, deck);
+  for (const { part, deck } of entries)
+    if (part && part !== 'special' && !parts.has(part)) parts.set(part, deck);
   const sermon = entries.findIndex((entry) => entry.part === 'sermon');
   const beforeSermon = sermon < 0 ? songs : songsIn(entries.slice(0, sermon));
   // Announcements at another place are opened by hand, as before.
@@ -77,11 +82,30 @@ export function runningOrder(decks: readonly Deck[], itemFor: (deck: Deck) => It
     beforeSermon > 0 &&
     songsIn(entries.slice(0, announced)) === beforeSermon;
   if (!announcements) parts.delete('announcements');
+
+  const after = (at: number, count: number) => songsIn(entries.slice(0, at)) === count;
+  const inFirst = entries.filter((_, at) => announcements && at < announced && after(at, beforeSermon));
+  const ending = entries.findIndex(({ part }, at) => at > sermon && (part === 'blessing' || part === 'end'));
+  const inLast = entries.filter(
+    (_, at) => sermon >= 0 && at > sermon && (ending < 0 || at < ending) && songs > 0 && after(at, songs),
+  );
+  const unmarked = (some: typeof entries, before: string) => {
+    for (const { song, part, deck } of some)
+      if (!song && !part)
+        notes.push(
+          `"${deck.title}" stands between the last song and ${before}. If people do something there that takes a while, ` +
+            'say so with `part: special` in the plan',
+        );
+  };
+  unmarked(inFirst, 'the announcements');
+  unmarked(inLast, 'the blessing');
   return {
     songs: withOwnIds(entries.flatMap(({ song, deck }) => (song ? [{ item: song, deck }] : []))),
     beforeSermon,
     parts,
     announcements,
+    special: inFirst.some(({ part }) => part === 'special'),
+    late: inLast.some(({ part }) => part === 'special' || part === 'communion'),
     notes,
   };
 }

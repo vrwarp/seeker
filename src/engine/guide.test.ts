@@ -147,6 +147,7 @@ describe('a whole service', () => {
   it('tells the guide what the service consists of', async () => {
     const r = await begin({ communion: true });
     expect(r.guide.context).toMatchObject({ beforeSermon: 2, communion: true, announcements: false });
+    expect(r.guide.context).toMatchObject({ special: false, late: false });
     expect(r.guide.context?.songs.map((item) => item.id)).toEqual(['alpha', 'beta', 'gamma']);
     expect(r.engine.status().brain).toBe('listening');
     expect(r.notes()).toContainEqual(expect.stringContaining('Before the sermon: "alpha", "beta"'));

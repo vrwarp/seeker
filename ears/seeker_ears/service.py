@@ -361,12 +361,15 @@ class _Listening:
 class Service:
     """Give it words with `word` as they come and a second of sound with `hear`, once a second. Times in ms."""
 
-    def __init__(self, songs: list[tuple[int, Song]], before: int, communion=False, announcements=False, watcher=None):
+    def __init__(
+        self, songs: list[tuple[int, Song]], before: int, communion=False, announcements=False, watcher=None, **planned
+    ):
         """`songs`: in the order planned, each with a number of the caller's. `before`: how many precede the sermon.
-        `watcher`: who takes a second look at the slide that is up, if anybody."""
+        `planned`: what else the plan says, for `Parts`. `watcher`: who takes a second look at the slide that is up, if
+        anybody."""
         self.songs = [_Part(number, song, at) for at, (number, song) in enumerate(songs)]
         self.before = before
-        self.parts = Parts(before, len(songs), communion, announcements)
+        self.parts = Parts(before, len(songs), communion, announcements, **planned)
         self.loudness = _Loudness()
         self.now = 0.0
         """Seconds, on the sound's clock."""
@@ -630,8 +633,11 @@ class Service:
         # Two and a half minutes of talk are the sermon, whatever songs the plan still has.
         waiting = parts.announcing and now - parts.since < parts.longest
         if parts.phase in ("worship", "between") and self._at > 0 and SERMON not in parts.told and not waiting:
-            if parts.rate(now, 150) >= TALK_RATE:
-                parts.hand_over(now)
+            if parts.rate(now, 150) >= TALK_RATE and not parts.in_special:
+                if parts.special and ANNOUNCEMENTS not in parts.told:
+                    parts.songs_over(now)
+                else:
+                    parts.hand_over(now)
         self._guess_blessing()
         if SERMON in parts.told and self._at < self.before:
             self._go(self.before)
@@ -696,7 +702,7 @@ class Service:
             table = parts.at_the_table(now) or (
                 COMMUNION in parts.told and self._at == self.before + 1 and now - parts.song_ended < 270
             )
-            talk = parts.rate(now, 60) >= TALK_RATE and not table
+            talk = parts.rate(now, 60) >= TALK_RATE and not table and not parts.late
             words = all(part.skipped for part in rest) and parts.blessing_words()
             if BLESSING not in parts.told and (talk or words):
                 parts.phase, parts.since = "closing", now

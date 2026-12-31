@@ -56,7 +56,7 @@
  *       - kind: other
  *         title: QR code
  *         slides: presenter
- *         part: offering            # offering, announcements, sermon, communion, blessing or end
+ *         part: offering            # offering, announcements, sermon, communion, blessing, end or special
  *
  * The rules:
  *
@@ -133,7 +133,7 @@ const ItemEntry = z.strictObject({
   lyrics: z.string().optional(),
   slides: z.literal('presenter').optional(),
   deck: Name.optional(),
-  part: z.enum(['offering', 'announcements', 'sermon', 'communion', 'blessing', 'end']).optional(),
+  part: z.enum(['offering', 'announcements', 'sermon', 'communion', 'blessing', 'end', 'special']).optional(),
   notes: z.string().trim().min(1).optional(),
   arrangement: z
     .union([z.string(), z.array(Name)], {
