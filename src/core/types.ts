@@ -497,6 +497,15 @@ export interface SpeakerFollower {
   follows(part: ServicePart): boolean;
   /** Whether it could follow this deck. Says what it has, or rejects with what is missing. Asks no model. `sermon`: what comes after it. */
   check(deck: Deck, sermon?: Deck): Promise<string>;
+  /**
+   * These are the decks of today, before any is up: have ready what takes long. Whatever fails is said with `note`, and
+   * tried again when the deck is up.
+   */
+  prepare(
+    decks: ReadonlyMap<ServicePart, Deck>,
+    note: (text: string) => void,
+    signal: AbortSignal,
+  ): Promise<void>;
   /** Never throws because of what is missing: that is said through the context. */
   begin(part: ServicePart, context: SpeakerContext): SpeakerRun;
 }

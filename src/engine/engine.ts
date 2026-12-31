@@ -149,7 +149,7 @@ export interface EngineOptions {
    */
   createGuide?: () => Guide;
   /** What follows the slides of somebody who speaks. It needs the guide. Without it a person moves those. */
-  speaker?: Pick<SpeakerFollower, 'follows' | 'begin'>;
+  speaker?: Pick<SpeakerFollower, 'follows' | 'begin' | 'prepare'>;
   /** Whether there is communion though no item says so. */
   communion?: boolean;
   /** What keeps the place in an item. Default: the lyric tracker. */
@@ -1086,6 +1086,12 @@ export class Engine {
     });
     this.#guide = guide;
     this.#order = order;
+    // Not waited for: the songs come first.
+    void this.#options.speaker
+      ?.prepare(order.parts, (text) => this.log.emit({ type: 'note', text }), this.#abort.signal)
+      .catch((error: Error) =>
+        this.log.emit({ type: 'error', where: 'speaker slides', message: error.message }),
+      );
   }
 
   #partOf(deck: Deck): ServicePart | undefined {

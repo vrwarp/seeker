@@ -29,6 +29,12 @@ differently from one time to the next.
 
 Mistakes seen: the next slide during a general welcome, a slide that is only mentioned ahead, slides during the prayer at the end.
 
+## Slides that are only a picture
+
+In all these experiments the words of the slides came from a text reader beside Seeker. In ordo a page of a PDF is one picture
+without any words. Seeker therefore has the model read the words off the pictures, once for each deck. On three real decks with 47
+slides, 99 % of the words were the same as the text reader's, and a deck cost 0.10 to 0.24 cents.
+
 ## Where the announcements end and the sermon begins
 
 A prayer usually lies between them, but not every prayer or amen ends the announcements. So the model also gets the first two

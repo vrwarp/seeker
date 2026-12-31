@@ -176,14 +176,18 @@ export async function doctorCommand(argv: readonly string[], io: Io): Promise<nu
         else fail('whole service', whole.detail);
         for (const note of whole.notes) io.out(`  note  whole service: ${note}`);
         if (config.brain.announcements) {
-          const speaker = buildSpeaker(config.brain.announcements, presenter);
+          const speaker = buildSpeaker(config.brain.announcements, presenter, config.data);
           const slides = await announcementSlides(presenter, draft, speaker);
           if (slides.level === 'ok') pass('announcement slides', slides.detail);
           else if (slides.level === 'FAIL') fail('announcement slides', slides.detail);
           else io.out(`  note  announcement slides: ${slides.detail}`);
         }
         if (config.brain.sermon) {
-          const slides = await sermonSlides(presenter, draft, buildSermon(config.brain.sermon, presenter));
+          const slides = await sermonSlides(
+            presenter,
+            draft,
+            buildSermon(config.brain.sermon, presenter, config.data),
+          );
           if (slides.level === 'ok') pass('sermon slides', slides.detail);
           else fail('sermon slides', slides.detail);
         }

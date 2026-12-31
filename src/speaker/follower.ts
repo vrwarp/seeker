@@ -24,7 +24,8 @@ import {
 import { LOOSE, LoosePlace } from './loose.ts';
 import type { PictureSource } from './pictures.ts';
 import { SPEAKER_RULES, type SpeakerRules, Votes } from './rules.ts';
-import { inOneLine, sentSlides } from './slides.ts';
+import { inOneLine, type Note, readAhead, sentSlides, toRead, wordlessOf, wordsOf } from './slides.ts';
+import type { PictureWords } from './words.ts';
 
 /** Never send more, whatever it costs. */
 export const MOST_TOKENS = 60_000;
@@ -35,6 +36,8 @@ export const MOST_TOKENS = 60_000;
 const LONGEST_WAIT_MS = 30_000;
 /** A wish that was not granted is not made again before this. */
 const WISH_AGAIN_MS = 10_000;
+/** So long the follower on this computer waits for words that are still being read off the pictures. */
+const LOOSE_WAITS_MS = 5000;
 /** Still on the slide a person went to after this, it agrees with them. */
 const AGREED_MS = 30_000;
 
@@ -75,6 +78,8 @@ export interface SpeakerSlidesOptions {
   sermonPictures?: PictureSource;
   shrink: (picture: Buffer, signal?: AbortSignal) => Promise<Buffer>;
   budget: Budget;
+  /** Reads the words of slides that are only a picture. Without it they have none. */
+  words?: PictureWords;
   /** Follow by the words of the slides where there are no pictures. Not measured. */
   withoutPictures?: boolean;
   /**
@@ -118,18 +123,28 @@ export class SpeakerSlides implements SpeakerFollower {
 
   async check(deck: Deck, sermon?: Deck): Promise<string> {
     await this.#options.reader();
-    const slides = await this.slides(deck);
+    // Nothing is asked here, so what is only on the pictures is not known.
+    const slides = await this.#slides(deck, undefined, undefined, false);
     const pictured = slides.filter(({ picture }) => picture).length;
     const text = await this.#options.onThisComputer?.text();
     const and = text ? `, and a text of ${text.length} paragraphs that stays on this computer` : '';
-    const has = `${slides.length} slides, ${pictured} with a picture${and}`;
+    const has = `${slides.length} slides, ${pictured} with a picture${toRead(deck)}${and}`;
     const rules = this.#rules('announcements')?.sermon;
     if (!sermon || !rules) return has;
     try {
-      const first = await this.#firstOf(sermon, rules.slides);
+      const first = await this.#firstOf(sermon, rules.slides, undefined, undefined, false);
       return `${has}, and the first ${first.length} of "${sermon.title}", to notice when it begins`;
     } catch (error) {
       return `${has}. ${noSermon(error as Error)}`;
+    }
+  }
+
+  async prepare(decks: ReadonlyMap<ServicePart, Deck>, note: Note, signal: AbortSignal): Promise<void> {
+    for (const [part, deck] of decks) {
+      const count = part === 'sermon' ? this.#rules('announcements')?.sermon?.slides : undefined;
+      if (this.follows(part)) await readAhead(deck, this.#options, note, signal);
+      else if (count && this.follows('announcements') && decks.has('announcements'))
+        await this.#firstOf(deck, count, note, signal).catch(() => undefined); // said when it is needed
     }
   }
 
@@ -138,10 +153,11 @@ export class SpeakerSlides implements SpeakerFollower {
     if (!rules) throw new Error(`The slides of this part cannot be followed: ${part}`);
     const prepare = async (signal: AbortSignal): Promise<Asked> => {
       const reader = await this.#options.reader();
-      const slides = await this.slides(context.deck, signal);
+      const slides = await this.#slides(context.deck, context.note, signal);
       if (!context.sermon || !rules.sermon) return { reader, slides };
       try {
-        const first = await this.#firstOf(context.sermon.deck, rules.sermon.slides, signal);
+        const { note } = context;
+        const first = await this.#firstOf(context.sermon.deck, rules.sermon.slides, note, signal);
         const about = rules.sermon.about(slides.length + 1, slides.length + first.length);
         return { reader, slides: [...slides, ...first], about };
       } catch (error) {
@@ -149,16 +165,26 @@ export class SpeakerSlides implements SpeakerFollower {
         return { reader, slides };
       }
     };
-    return new Run(rules, this.#options.budget, context, () => this.#loose(context), prepare);
+    return new Run(rules, this.#options.budget, context, (signal) => this.#loose(context, signal), prepare);
   }
 
-  async #loose({ deck, note }: SpeakerContext): Promise<Loose | null> {
+  async #loose({ deck, note, clock }: SpeakerContext, signal: AbortSignal): Promise<Loose | null> {
     if (!this.#options.onThisComputer) return null;
     const text = await this.#options.onThisComputer.text().catch((error: Error) => {
       note(`The slides are followed without it: ${error.message}`);
       return null;
     });
-    const slides = deck.slides.filter((slide) => slide.enabled).map((slide) => slide.text);
+    // Mostly they were read before the service. Without pictures, or without an answer, it is the slides' own words.
+    const { pictures } = this.#options;
+    const raw = wordlessOf(deck).length > 0 ? await pictures.of(deck).catch(() => []) : [];
+    const words = await Promise.race([
+      wordsOf(deck, raw, this.#options, undefined, signal),
+      clock.sleep(LOOSE_WAITS_MS, signal).then(
+        () => deck.slides.map((slide) => slide.text),
+        () => [],
+      ),
+    ]);
+    const slides = words.filter((_, at) => deck.slides[at]!.enabled);
     const place = new LoosePlace(slides, text ?? []);
     if (place.useful) return { place, leads: text !== null };
     note(`Too few slides of "${deck.title}" have words to follow them on this computer`);
@@ -166,21 +192,30 @@ export class SpeakerSlides implements SpeakerFollower {
   }
 
   /** The slides that are shown, as they are sent. Rejects when they are not enough to go by. */
-  slides(deck: Deck, signal?: AbortSignal): Promise<SentSlide[]> {
-    const words = 'follow by the words alone with `withoutPictures: words`, which was not tested';
-    return sentSlides(deck, { ...this.#options, instead: words }, signal);
+  #slides(deck: Deck, note?: Note, signal?: AbortSignal, read = true): Promise<SentSlide[]> {
+    const instead = 'follow by the words alone with `withoutPictures: words`, which was not tested';
+    const { words, ...rest } = this.#options;
+    return sentSlides(deck, { ...rest, ...(read && words ? { words } : {}), instead }, note, signal);
   }
 
   /** The first slides of the sermon. Only with their pictures: by the words alone its beginning was never looked for. */
-  async #firstOf(deck: Deck, count: number, signal?: AbortSignal): Promise<Slides> {
-    const { pictures, sermonPictures, shrink } = this.#options;
+  async #firstOf(deck: Deck, count: number, note?: Note, signal?: AbortSignal, read = true): Promise<Slides> {
+    const { pictures, sermonPictures, shrink, words: reader, budget } = this.#options;
     const places = [...deck.slides.keys()].filter((at) => deck.slides[at]!.enabled).slice(0, count);
     const raw = await (sermonPictures ?? pictures).of(deck, places);
     if (places.length === 0 || raw.length !== deck.slides.length || places.some((at) => !raw[at]))
       throw new Error(`there is no picture of the first slides of "${deck.title}"`);
+    const only = raw.map((picture, at) => (places.includes(at) ? picture : null));
+    const words = await wordsOf(
+      deck,
+      only,
+      { ...(read && reader ? { words: reader } : {}), budget },
+      note,
+      signal,
+    );
     return Promise.all(
       places.map(async (at) => ({
-        words: inOneLine(deck.slides[at]!.text),
+        words: inOneLine(words[at]!),
         picture: await shrink(raw[at]!, signal),
       })),
     );
@@ -238,7 +273,7 @@ class Run implements SpeakerRun {
     rules: SpeakerRules,
     budget: Budget,
     context: SpeakerContext,
-    loose: () => Promise<Loose | null>,
+    loose: (signal: AbortSignal) => Promise<Loose | null>,
     prepare: (signal: AbortSignal) => Promise<Asked>,
   ) {
     this.#rules = rules;
@@ -256,12 +291,12 @@ class Run implements SpeakerRun {
   }
 
   async #prepare(
-    loose: () => Promise<Loose | null>,
+    loose: (signal: AbortSignal) => Promise<Loose | null>,
     prepare: (signal: AbortSignal) => Promise<Asked>,
   ): Promise<void> {
     const { signal } = this.#abort;
     try {
-      this.#loose = await loose();
+      this.#loose = await loose(signal);
       if (this.#loose) {
         if (this.#at !== null) this.#loose.place.is(this.#at);
         void this.#follow(this.#loose);

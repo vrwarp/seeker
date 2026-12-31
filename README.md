@@ -218,6 +218,10 @@ brain:
   picture. It draws other slides itself, and there is no picture of those to fetch. If any slide has none, Seeker says
   so and doesn't ask Claude. Then export the slides as images into a folder, or choose `withoutPictures: words`.
   Pictures are made small with ffmpeg, which has to be installed.
+- **Slides that are only a picture**, as PDF pages are in ordo, have no words Seeker could go by. Claude reads them off the
+  pictures once, at the start of the service, for about 0.3 cents a deck. What it read is kept in the data folder
+  (`slide-words`), so the same slides aren't sent for that again. If it fails, the slides are followed without words, which is
+  less good, and the console says so.
 - **The speaker's text.** If you have what the speaker was given to read, save the part with the announcements as plain
   text, a paragraph for each item with empty lines between them, and name it with `text`. Seeker then follows the slides on
   this computer by loosely comparing words, so paraphrasing is fine, and counts Claude's answers as further evidence. On 16
@@ -261,7 +265,7 @@ brain:
 ```
 
 It begins when the sermon's deck is up and ends when the sermon is over. The preacher's last slide then stays up until the next
-song. A person at the desk goes first, as with the announcements. Every slide needs a picture. If one is missing, or Claude
+song. A person at the desk goes first, as with the announcements. Slides that are only a picture have their words read off them, as above. Every slide needs a picture. If one is missing, or Claude
 doesn't answer, the slide stays as it is, the console says why, and a person moves the slides.
 
 ## Inputs: slides, lyrics, notes

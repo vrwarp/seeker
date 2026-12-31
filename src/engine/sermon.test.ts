@@ -1,7 +1,10 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ScriptedBrain } from '../brain/scripted.ts';
 import { ManualClock } from '../core/clock.ts';
-import type { SeekerEvent, ServicePart } from '../core/types.ts';
+import type { Deck, SeekerEvent, ServicePart } from '../core/types.ts';
 import { itemFromDeck } from '../plan/deck.ts';
 import { MemoryPresenter } from '../presenter/memory.ts';
 import { FollowersByPart } from '../speaker/by-part.ts';
@@ -10,6 +13,7 @@ import { Budget, SpeakerSlides } from '../speaker/follower.ts';
 import { SermonSlides, type SermonSlidesOptions } from '../speaker/sermon.ts';
 import { CLOSING } from '../speaker/sermon-rules.ts';
 import { FakeReader } from '../speaker/testing.ts';
+import { PictureWords } from '../speaker/words.ts';
 import { settle, TestAudio, TestGuide } from '../testing/fakes.ts';
 import { Engine, eventsOf } from './engine.ts';
 
@@ -27,8 +31,13 @@ const TALK = [
 const PATIENCE = 'patience grows beneath the ground';
 
 const engines: Engine[] = [];
+let folder: string;
+beforeEach(async () => {
+  folder = await mkdtemp(join(tmpdir(), 'seeker-sermon-'));
+});
 afterEach(async () => {
   for (const engine of engines.splice(0)) await engine.stop();
+  await rm(folder, { recursive: true, maxRetries: 5 }); // something may still be written
 });
 
 interface Setup {
@@ -36,16 +45,24 @@ interface Setup {
   /** `false`: as it is without the setting. */
   sermon?: false | Partial<SermonSlidesOptions>;
   announcements?: boolean;
+  /** Every slide of the talk is only a picture. */
+  wordless?: boolean;
+  /** Reads the words off the pictures; null when it fails. */
+  read?: ((picture: string) => string) | null;
 }
 
-async function begin({ armed = true, sermon = {}, announcements = false }: Setup = {}) {
+async function begin({ armed = true, sermon = {}, announcements = false, wordless, read }: Setup = {}) {
   const presenter = new MemoryPresenter([
     song('alpha'),
     { id: 'news', title: 'Announcements', slides: [{ text: 'Welcome' }, { text: 'Picnic' }] },
     {
       id: 'talk',
       title: 'Sermon',
-      slides: TALK.map((text, at) => ({ text, enabled: at !== 2, notes: 'For the preacher only' })),
+      slides: TALK.map((text, at) => ({
+        text: wordless ? '' : text,
+        enabled: at !== 2,
+        notes: 'For the preacher only',
+      })),
     },
     song('gamma'),
   ]);
@@ -57,15 +74,30 @@ async function begin({ armed = true, sermon = {}, announcements = false }: Setup
   const shared = {
     reader: async () => reader,
     pictures: {
-      of: async (deck: { slides: { text: string }[] }) => deck.slides.map((s) => Buffer.from(s.text)),
+      of: async (deck: Deck) =>
+        deck.slides.map((s, at) => Buffer.from(deck.title === 'Sermon' ? TALK[at]! : s.text)),
     },
     shrink: async (picture: Buffer) => picture,
   };
+  const readFrom: string[][] = [];
+  const words = new PictureWords({
+    reader: async () => ({
+      words: async (pictures) => {
+        const found = pictures.map((picture) => picture.toString());
+        readFrom.push(found);
+        if (!read) throw new SpeakerError('Anthropic answered 529');
+        return { words: found.map(read), usage: { promptTokens: 1, cachedTokens: 0, costUsd: 0.003 } };
+      },
+    }),
+    shrink: async (picture) => picture,
+    folder,
+  });
+  const reads = read === undefined ? {} : { words };
   const followers = [
     ...(announcements
-      ? [new SpeakerSlides({ ...shared, parts: ['announcements'], budget: new Budget(1) })]
+      ? [new SpeakerSlides({ ...shared, ...reads, parts: ['announcements'], budget: new Budget(1) })]
       : []),
-    ...(sermon ? [new SermonSlides({ ...shared, budget, ...sermon })] : []),
+    ...(sermon ? [new SermonSlides({ ...shared, ...reads, budget, ...sermon })] : []),
   ];
   const engine = new Engine({
     plan: { id: 'plan', title: 'Sunday', items: [] },
@@ -110,7 +142,17 @@ async function begin({ armed = true, sermon = {}, announcements = false }: Setup
   const shown = () => presenter.commands.map(({ deckId, index }) => `${deckId} ${index}`);
   const errors = () => eventsOf(events, 'error').map(({ message }) => message);
   const answers = () => eventsOf(events, 'speaker.answer');
+  const notes = () => eventsOf(events, 'note').map(({ text }) => text);
+  /** Until the words were read, which takes the disk and not the clock. */
+  const until = (done: () => boolean) =>
+    expect
+      .poll(async () => {
+        await settle();
+        return done();
+      })
+      .toBe(true);
   return {
+    ...{ notes, until, readFrom },
     ...{ engine, presenter, clock, guide, reader, budget, pass, say, part, preach, shown, errors, answers },
   };
 }
@@ -342,5 +384,51 @@ describe('when something is missing', () => {
     await r.say('word '.repeat(40_000));
     expect(r.reader.asked).toHaveLength(0);
     expect(r.errors()).toEqual([`${told}there is too much to send by now`]);
+  });
+});
+
+describe('slides that are only a picture', () => {
+  const READ = TALK.filter((_, at) => at !== 2);
+
+  it('have their words read at the start of the service, and are followed by them', async () => {
+    const r = await begin({ wordless: true, read: (picture) => picture });
+    await r.until(() => r.budget.spentUsd > 0);
+    expect(r.readFrom).toEqual([READ.slice(0, -1)]); // the last has the same picture as the first
+    expect(r.presenter.commands).toEqual([]);
+    await r.preach();
+    r.reader.always = 1;
+    await r.until(() => r.budget.spentUsd >= 0.004); // the words, and the kinds of the slides
+    await r.say('the gardener went out early and covered every rose', 2);
+    expect(r.shown().at(-1)).toBe('talk 1');
+    expect(r.reader.asked[0]!.slides.map(({ words }) => words)).toEqual(READ);
+    expect(r.readFrom).toHaveLength(1);
+  });
+
+  it('have the first two read for the announcements too, once', async () => {
+    const r = await begin({ wordless: true, announcements: true, read: (picture) => picture });
+    await r.until(() => r.readFrom.length > 1);
+    expect(r.readFrom).toEqual([READ.slice(0, 2), READ.slice(2, -1)]);
+  });
+
+  it('are followed without words when those cannot be read, and that is said', async () => {
+    const r = await begin({ wordless: true, read: null });
+    const said = () => r.notes().filter((text) => text.includes('could not be read off their pictures'));
+    await r.until(() => said().length === 1);
+    await r.preach();
+    r.reader.always = 1;
+    await r.until(() => said().length === 2 && r.budget.spentUsd > 0);
+    await r.say('the gardener went out early and covered every rose', 3);
+    expect(r.shown().at(-1)).toBe('talk 0');
+    expect(r.reader.asked[0]!.slides[1]!.words).toBe('');
+    expect(r.errors()).toEqual([]);
+  });
+
+  it('are not read when they have words of their own', async () => {
+    const r = await begin({ read: (picture) => `${picture} read` });
+    await r.preach();
+    r.reader.always = 1;
+    await r.say('good morning', 2);
+    expect(r.readFrom).toEqual([]);
+    expect(r.reader.asked[0]!.slides.map(({ words }) => words)).toEqual(READ);
   });
 });

@@ -42,6 +42,7 @@ import { SERMON } from '../speaker/sermon-rules.ts';
 import { ClaudeReader, readKey } from '../speaker/claude.ts';
 import { Budget, SpeakerSlides } from '../speaker/follower.ts';
 import { readParagraphs } from '../speaker/text.ts';
+import { PictureWords } from '../speaker/words.ts';
 import { FolderPictures, PresenterPictures, shrink } from '../speaker/pictures.ts';
 import { AtSlideEndTimekeeper } from '../timekeeper/at-slide-end.ts';
 
@@ -196,13 +197,23 @@ export async function buildPlan(config: SeekerConfig): Promise<PlanDraft> {
   return { plan: { id: `service-${today}`, title: `Service ${today}`, items: [] }, pending: [] };
 }
 
+const claude =
+  ({ keyEnv, keyFile }: { keyEnv: string; keyFile?: string | undefined }) =>
+  async () =>
+    new ClaudeReader(await readKey({ env: keyEnv, ...(keyFile ? { file: keyFile } : {}) }));
+
+/** Reads the words of slides that are only a picture, and keeps them in the data folder. */
+const pictureWords = (reader: () => Promise<ClaudeReader>, data: string) =>
+  new PictureWords({ reader, shrink, folder: join(data, 'slide-words') });
+
 /** What follows the slides of the announcements. The key is read when they begin, not before. */
-export function buildSpeaker(config: AnnouncementsConfig, presenter: Presenter): SpeakerSlides {
+export function buildSpeaker(config: AnnouncementsConfig, presenter: Presenter, data: string): SpeakerSlides {
   const { keyEnv, keyFile, maxUsd, pictures, text, withoutPictures } = config;
+  const reader = claude({ keyEnv, keyFile });
   return new SpeakerSlides({
     parts: ['announcements'],
-    reader: async () =>
-      new ClaudeReader(await readKey({ env: keyEnv, ...(keyFile ? { file: keyFile } : {}) })),
+    reader,
+    words: pictureWords(reader, data),
     pictures: pictures ? new FolderPictures(pictures) : new PresenterPictures(presenter),
     sermonPictures: new PresenterPictures(presenter),
     shrink,
@@ -213,11 +224,12 @@ export function buildSpeaker(config: AnnouncementsConfig, presenter: Presenter):
 }
 
 /** What follows the slides of the sermon. */
-export function buildSermon(config: SermonConfig, presenter: Presenter): SermonSlides {
+export function buildSermon(config: SermonConfig, presenter: Presenter, data: string): SermonSlides {
   const { keyEnv, keyFile, maxUsd, pictures } = config;
+  const reader = claude({ keyEnv, keyFile });
   return new SermonSlides({
-    reader: async () =>
-      new ClaudeReader(await readKey({ env: keyEnv, ...(keyFile ? { file: keyFile } : {}) })),
+    reader,
+    words: pictureWords(reader, data),
     pictures: pictures ? new FolderPictures(pictures) : new PresenterPictures(presenter),
     shrink: (picture, signal) => shrink(picture, signal, SERMON.pictureHeight),
     budget: new Budget(maxUsd),
@@ -244,8 +256,8 @@ export async function buildPieces(config: SeekerConfig): Promise<Pieces> {
   const { announcements, sermon } =
     config.brain.kind === 'ears' ? config.brain : { announcements: undefined, sermon: undefined };
   const followers = [
-    ...(announcements ? [buildSpeaker(announcements, presenter)] : []),
-    ...(sermon ? [buildSermon(sermon, presenter)] : []),
+    ...(announcements ? [buildSpeaker(announcements, presenter, config.data)] : []),
+    ...(sermon ? [buildSermon(sermon, presenter, config.data)] : []),
   ];
   return {
     draft,

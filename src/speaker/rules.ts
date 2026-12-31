@@ -100,3 +100,16 @@ export class Votes {
     this.#times = 0;
   }
 }
+
+/** How the words of slides that are only a picture are read off them: see `words.ts`, which has to know of any change. */
+export const READING: AskingRules & { question: string } = {
+  model: 'claude-haiku-5-5',
+  effort: 'low',
+  maxTokens: 8000,
+  system: '',
+  question:
+    'Write down the words that are printed on each of these slides, exactly as they are printed, in the order they are ' +
+    'read, with " / " between the printed lines. One entry for every slide, with its number. A slide without words gets ' +
+    'an empty text. Do not describe pictures.',
+  answerWithinMs: 45_000,
+};

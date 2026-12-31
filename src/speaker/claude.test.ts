@@ -13,7 +13,7 @@ import {
   SpeakerError,
   type SpeakerQuestion,
 } from './claude.ts';
-import { SPEAKER_RULES } from './rules.ts';
+import { READING, SPEAKER_RULES } from './rules.ts';
 import { CLOSING, KINDS, SERMON } from './sermon-rules.ts';
 
 const KEY = 'made-up-key-for-this-test';
@@ -267,6 +267,28 @@ describe('asking about a sermon', () => {
       const { reader, seen } = await api(200, reply);
       expect((await reader.yes(CLOSING[0]!, 'Has it begun?', never)).yes).toBe(yes);
       expect(seen[0]!.body).toMatchObject({ system: CLOSING[0]!.system, model: SERMON.model });
+    }
+  });
+});
+
+describe('asking for the words on the slides', () => {
+  const pictures = [Buffer.from('one'), Buffer.from('two')];
+  const read = (...slides: object[]) => message(JSON.stringify({ slides }));
+
+  it('goes by the numbers in the answer', async () => {
+    const { reader, seen } = await api(
+      200,
+      read({ slide: 2, words: '' }, { slide: 1, words: 'Picnic /  Saturday\n' }),
+    );
+    expect((await reader.words(pictures)).words).toEqual(['Picnic / Saturday', '']);
+    expect(JSON.stringify(seen[0]!.body)).toContain(READING.question.slice(0, 40));
+  });
+
+  it('takes no answer that leaves one out or has one twice', async () => {
+    const one = { slide: 1, words: 'Picnic' };
+    for (const reply of [read(one), read(one, one), read(one, { slide: 2, words: '' }, one)]) {
+      const { reader } = await api(200, reply);
+      expect(await failure(reader.words(pictures))).toMatchObject({ charged: true });
     }
   });
 });
