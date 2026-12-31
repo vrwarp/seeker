@@ -107,9 +107,7 @@ SPARE = 0.2
 
 
 def meanings(seen: Iterable[Seen]) -> Learned:
-    every = Seen()
-    for one in seen:
-        every.add(one)
+    every = together(seen)
     often, found = Learned(said=every.said).often(), {}
     for piece, words in every.words.items():
         times, among = every.times[piece], every.among[piece]
@@ -127,5 +125,13 @@ def meanings(seen: Iterable[Seen]) -> Learned:
     return Learned(found, every.said, leading, leads.tell(every.verses, every.elsewhere + every.there))
 
 
-def load(folder: Path) -> Learned:
-    return meanings(Seen.load(file) for file in sorted(folder.glob("*.json")))
+def together(some: Iterable[Seen]) -> Seen:
+    every = Seen()
+    for one in some:
+        every.add(one)
+    return every
+
+
+def kept(folder: Path) -> Seen:
+    """What all sermons showed that were followed."""
+    return together(Seen.load(file) for file in sorted(folder.glob("*.json")))

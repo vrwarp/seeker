@@ -14,11 +14,11 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 
 from .follower import Follower, Habits
-from .glossary import with_guide
+from .learn import Seen
 from .library import Sermon, build, sermons
+from .pupil import Pupil
 from .score import LEARN, SLIDES, WORKERS, guide_of, learned_for, pairs
 from .script import Script
-from .shorthand import Learned
 from .slides import pair
 
 NEAR = 30
@@ -57,16 +57,15 @@ class Help:
 HELP, PASSAGE, SHARE = float(os.environ.get("HELP", 0)), 40, 0.3
 
 
-def one(job: tuple[Sermon, Sermon, Habits | None, Learned | None]) -> dict:
-    sermon, other, habits, learned = job
-    learned = with_guide(learned, guide_of(sermon))
+def one(job: tuple[Sermon, Sermon, Habits | None, Seen | None]) -> dict:
+    sermon, other, habits, taught = job
     script = sermon.read()
     start, end = sermon.about["starts_s"], sermon.about["ends_s"]
     words = [(t, w) for t, w in sermon.words if start <= t <= end]
     n = len(words)
-    follower, right, sure, off = Follower(script, habits, learned), [], [], []
+    follower, right, sure, off = Pupil(script, habits, taught, guide_of(sermon)), [], [], []
     if sermon.deck and SLIDES:
-        follower.slides([[sermon.deck[k] for k in of] for of in pair(script, sermon.deck, learned)])
+        follower.slides([[sermon.deck[k] for k in of] for of in pair(script, sermon.deck, follower.known)])
     stops = {int(n * where): None for where in [where for where, _ in CUTS] + OFF}
     for k, (_, w) in enumerate(words):
         if k in stops:

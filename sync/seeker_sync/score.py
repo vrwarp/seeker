@@ -16,9 +16,10 @@ import numpy as np
 
 from .follower import Follower, Habits
 from .glossary import with_guide
-from .learn import Seen, look, meanings
+from .learn import Seen, look, together
 from .library import Sermon, build, sermons
-from .shorthand import Learned, pieces
+from .pupil import Pupil
+from .shorthand import pieces
 from .slides import pair
 
 LATE_S = float(os.environ.get("LATE", 2.0))
@@ -51,18 +52,17 @@ def seen_in(sermon: Sermon) -> tuple[str, Seen] | None:
     return sermon.folder.name, look(script, follower, heard)
 
 
-def replay(job: tuple[Sermon, Learned | None], habits: Habits | None = None) -> dict | None:
-    sermon, learned = job
-    learned = with_guide(learned, guide_of(sermon))
+def replay(job: tuple[Sermon, Seen | None], habits: Habits | None = None) -> dict | None:
+    sermon, taught = job
     script = sermon.read()
     times = pairs(sermon.slides, len(script.cues)) if sermon.slides else None
     if times is None or not sermon.words:
         return None
     start, end = sermon.about["starts_s"], sermon.about["ends_s"]
     words = [(t, w) for t, w in sermon.words if start <= t <= end]
-    follower = Follower(script, habits, learned)
+    follower = Pupil(script, habits, taught, guide_of(sermon))
     if sermon.deck and SLIDES:
-        follower.slides([[sermon.deck[k] for k in of] for of in pair(script, sermon.deck, learned)])
+        follower.slides([[sermon.deck[k] for k in of] for of in pair(script, sermon.deck, follower.known)])
     seen: list[tuple[float, int]] = []
     began, i = time.time(), 0
     for now in np.arange(start, end, STEP_S):
@@ -93,12 +93,12 @@ def replay(job: tuple[Sermon, Learned | None], habits: Habits | None = None) -> 
     )
 
 
-def learned_for(chosen: list[Sermon], pool: Executor) -> list[Learned]:
+def learned_for(chosen: list[Sermon], pool: Executor) -> list[Seen]:
     """A sermon that is only for testing teaches nothing, and none is followed with what it taught itself."""
     adjusted = build()
     teachers = [s for s in sermons() if _date(s) in adjusted or not (s.slides and s.words)]
     taught = dict(filter(None, pool.map(seen_in, teachers)))
-    return [meanings(seen for name, seen in taught.items() if name != s.folder.name) for s in chosen]
+    return [together(seen for name, seen in taught.items() if name != s.folder.name) for s in chosen]
 
 
 def guide_of(sermon: Sermon) -> list[dict]:

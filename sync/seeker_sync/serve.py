@@ -24,10 +24,9 @@ import numpy as np
 from seeker_ears.words import Words
 
 from . import conventions, learn
-from .follower import Follower
-from .glossary import with_guide
+from .pupil import Pupil
 from .script import Script, read
-from .shorthand import Learned, pieces
+from .shorthand import pieces
 from .slides import pair
 
 STEP_MS = 1000.0
@@ -50,7 +49,7 @@ class Server:
     ):
         """`library`: where what is learned about the speaker's shorthand is kept."""
         self._send, self._words, self._speaker, self._library = send, words, speaker, library
-        self._learned = learn.load(library) if library else Learned()
+        self._seen = learn.kept(library) if library else None
         self._script: Script | None = None
         self._slides: list[str] = []
         self._clear()
@@ -59,10 +58,8 @@ class Server:
         self._fault: str | None = None
 
     def _clear(self) -> None:
-        self._follower: Follower | None = Follower(self._script, learned=self._learned) if self._script else None
-        self._known = self._learned
+        self._follower: Pupil | None = Pupil(self._script, seen=self._seen) if self._script else None
         self._of: list[list[int]] = []
-        self._heard: list[str] = []
         self._times: deque[float] = deque(maxlen=5000)
         self._recent: deque[str] = deque(maxlen=24)
         self._heard_at = -QUIET_MS
@@ -82,9 +79,8 @@ class Server:
             self._slides = [str(text) for text in message["words"]]
             self._match()
         elif kind == "shorthand" and self._follower:
-            self._known = with_guide(self._learned, message["guide"])
-            self._follower.knows(self._known)
-            if self._slides and not self._heard:
+            self._follower.explain(message["guide"])
+            if self._slides and not self._follower.heard:
                 self._match()
         elif kind == "place" and self._follower:
             word = int(message["word"])
@@ -103,7 +99,7 @@ class Server:
         if not self._script or not self._follower:
             return
         marks = self._script.marks
-        self._of = pair(self._script, self._slides, self._known) if self._slides else [[] for _ in marks]
+        self._of = pair(self._script, self._slides, self._follower.known) if self._slides else [[] for _ in marks]
         self._follower.slides([[self._slides[k] for k in of] for of in self._of])
         shown = self._script.shown()
         for mark, of in zip(shown["marks"], self._of):
@@ -135,7 +131,6 @@ class Server:
             return
         for word in pieces(" ".join(words)):
             self._follower.hear(word)
-            self._heard.append(word)
             self._times.append(self._now)
         if self._follower.sure >= FIRM:
             self._firm = self._follower.word
@@ -172,7 +167,7 @@ class Server:
             return
         if len(self._follower.way()) < ENOUGH:
             return
-        seen = learn.look(self._script, self._follower, self._heard)
+        seen = self._follower.seen()
         seen.save(self._library / f"{name_of(self._script)}.json")
 
 

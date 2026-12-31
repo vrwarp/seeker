@@ -137,8 +137,9 @@ class Follower:
         self._start(0)
 
     def knows(self, learned: Learned) -> None:
-        """More became known of the speaker's shorthand. The place stays."""
+        """More became known of how this speaker writes and talks. The place stays."""
         self._lexicon = Lexicon(self._lexicon.distinct, together(learned, self._written))
+        self._leads, self._turns = learned.leads, learned.verses
 
     def slides(self, of_marks: Sequence[Sequence[str]]) -> None:
         """For every mark the words on its slides. Where they are read aloud, that says where the speaker is."""

@@ -1,7 +1,7 @@
 from collections import Counter
 
 from seeker_sync.follower import Follower
-from seeker_sync.learn import Seen, load, look, meanings
+from seeker_sync.learn import Seen, kept, look, meanings
 from seeker_sync.script import from_text
 from seeker_sync.shorthand import Lexicon
 
@@ -40,8 +40,8 @@ def test_how_often_a_speaker_says_a_word_counts():
 
 def test_it_is_kept_in_files(tmp_path):
     taught().save(tmp_path / "library" / "one.json")
-    assert load(tmp_path / "library") == meanings([taught()])
-    assert not load(tmp_path / "nothing").means
+    assert kept(tmp_path / "library") == taught()
+    assert not kept(tmp_path / "nothing").times
 
 
 def test_an_everyday_word_has_to_be_there_nearly_every_time():
