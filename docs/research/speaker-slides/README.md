@@ -72,6 +72,11 @@ Seeker's code, with the model's recorded answers coming 0.7 s after each questio
 | This computer, with the text              |            93.4 % |    80.4 % | 1.9 % |
 | This computer, only the slides' words     |            86.6 % |    74.1 % | 4.1 % |
 
+**With the real model**, the words coming in at the pace they were spoken, the first row was 96.2 % with 10 s allowed, 80.8 % with
+none and 1.5 % ahead. The marks set before were at least 95.0 %, at most 2 % ahead, and no more than half a point below Claude
+alone. All 2,949 questions were answered, half of them within 0.6 s, the slowest in 4 s; together they cost $0.27. The worst Sunday
+was 86.8 % right and 13.2 % ahead, where Claude alone had been right 89.1 %.
+
 - One point more than Claude alone is little on 16 talks. On the 17 talks of the settings it was 92.9 % against 91.8 %.
 - In the experiment, on 9 further Sundays, the slides' words alone reached 83.4 %, below the mark of 85 %. So without the text it
   is only an emergency aid, for when Claude doesn't answer.
