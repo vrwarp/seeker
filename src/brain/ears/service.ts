@@ -14,9 +14,12 @@ import type {
   ServicePart,
 } from '../../core/types.ts';
 import { REASONS, RESTART_MS, SLOW_MS } from './ears.ts';
+import type { LookBack } from './look-back.ts';
 import {
   slipsIn,
   type EarsAnswer,
+  type EarsExpects,
+  type EarsPast,
   type EarsProcess,
   type EarsServiceSong,
   type EarsServiceStep,
@@ -27,6 +30,10 @@ export class ServiceEars implements Guide {
   readonly id = 'ears';
   readonly #process: EarsProcess;
   readonly #wire: boolean;
+  readonly #lookBack: LookBack | undefined;
+  /** One song after another is asked about. Nobody is asked any more once the service is over or the process gone. */
+  #looking: Promise<void> = Promise.resolve();
+  #asking = new AbortController();
   readonly #listeners = new Set<(event: GuideEvent) => void>();
   #unsubscribe: (() => void) | null = null;
   #context: GuideContext | null = null;
@@ -43,10 +50,14 @@ export class ServiceEars implements Guide {
   #now = 0;
   #sermonLeft = false;
 
-  /** `wire`: also emit every answer of the process as it came, for the journal. */
-  constructor(process: EarsProcess, options: { wire?: boolean } = {}) {
+  /**
+   * `wire`: also emit every answer of the process as it came, for the journal. `lookBack`: who says in which order songs
+   * are to be expected that were sung before.
+   */
+  constructor(process: EarsProcess, options: { wire?: boolean; lookBack?: LookBack } = {}) {
     this.#process = process;
     this.#wire = options.wire ?? false;
+    this.#lookBack = options.lookBack;
   }
 
   on(listener: (event: GuideEvent) => void): () => void {
@@ -107,6 +118,7 @@ export class ServiceEars implements Guide {
 
   async stop(): Promise<BrainUsage> {
     if (this.#timer) clearTimeout(this.#timer);
+    this.#asking.abort();
     this.#unsubscribe?.();
     this.#unsubscribe = null;
     if (this.#listening) this.#process.order({ type: 'stop' });
@@ -130,9 +142,14 @@ export class ServiceEars implements Guide {
     const context = this.#context;
     if (!this.#unsubscribe || !context) return; // stopped while the model was loading
     const planned = this.#songs.slice(0, context.songs.length);
+    this.#asking.abort();
+    this.#asking = new AbortController();
     this.#process.order({
       type: 'service',
-      songs: planned.map((item, song) => this.#forEars(item, song)),
+      songs: planned.map((item, song) => ({
+        ...this.#forEars(item, song),
+        ...(this.#lookBack?.wants(item.id) ? { lookBack: true as const } : {}),
+      })),
       before: context.beforeSermon,
       communion: context.communion,
       announcements: context.announcements,
@@ -166,6 +183,12 @@ export class ServiceEars implements Guide {
       case 'slips':
         this.#emit({ type: 'status', status: 'listening', detail: slipsIn(answer) });
         return;
+      case 'past':
+        this.#looksBack(answer);
+        return;
+      case 'expects':
+        this.#expects(answer);
+        return;
       case 'error':
         this.#emit({ type: 'error', message: answer.message, fatal: false });
         return;
@@ -175,6 +198,36 @@ export class ServiceEars implements Guide {
       default:
         return;
     }
+  }
+
+  #looksBack({ song, slides, sheet, days }: EarsPast): void {
+    const lookBack = this.#lookBack;
+    const { signal } = this.#asking;
+    if (!lookBack) return;
+    this.#looking = this.#looking.then(async () => {
+      if (signal.aborted) return;
+      try {
+        const { order, hints } = await lookBack.at({ slides, sheet, days }, signal);
+        if (!signal.aborted) this.#process.order({ type: 'expect', song, order, hints });
+      } catch (error) {
+        if (!signal.aborted)
+          this.#say(song, `follows its sheet: no look back at earlier Sundays (${(error as Error).message})`);
+      }
+    });
+  }
+
+  #expects({ song, became, what }: EarsExpects): void {
+    if (became === 'used') this.#say(song, `expects ${what.join('; ')}, as on earlier Sundays`);
+    else if (became === 'same')
+      this.#say(song, 'is expected as on its sheet, by a look back at earlier Sundays');
+    else if (became === 'late')
+      this.#say(song, 'follows its sheet: the look back at earlier Sundays came too late');
+    else this.#say(song, 'follows its sheet: the look back at earlier Sundays was no use');
+  }
+
+  #say(song: number, what: string): void {
+    const title = this.#songs[song]?.title ?? '';
+    this.#emit({ type: 'status', status: 'listening', detail: `"${title}" ${what}` });
   }
 
   #step(step: EarsServiceStep): void {

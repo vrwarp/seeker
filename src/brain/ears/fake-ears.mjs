@@ -1,7 +1,8 @@
 /**
  * Stands in for the listener's process in tests: speaks its format, hears nothing. What it was told goes back out on
  * `heard` lines' text, so that a test can look at it. `--fail`: ends before it is ready. `--die`: ends at the first sound.
- * `--slips`: says that the order of a song is probably wrong.
+ * `--slips`: says that the order of a song is probably wrong. A song with `lookBack` was sung before; the answer is used
+ * for the first one and not for the others.
  */
 const say = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 if (process.argv.includes('--fail')) {
@@ -31,7 +32,16 @@ process.stdin.on('data', (data) => {
         song = null;
         samples = 0;
         say({ type: 'started', song });
+        for (const each of order.songs.filter(({ lookBack }) => lookBack))
+          say({ type: 'past', song: each.song, slides: ['words'], sheet: [1, each.song], days: [] });
       }
+      if (order.type === 'expect')
+        say({
+          type: 'expects',
+          song: order.song,
+          became: order.song === 0 ? 'used' : 'late',
+          what: order.song === 0 ? ['slide 2 again after slide 3', 'no slide 1 at the beginning'] : [],
+        });
       if (process.argv.includes('--slips') && (order.type === 'start' || order.type === 'service'))
         say({
           type: 'slips',

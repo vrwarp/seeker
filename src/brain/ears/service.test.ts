@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AUDIO_FRAME_BYTES, type GuideEvent, type Item } from '../../core/types.ts';
 import { type EarsOrder, EarsProcess } from './process.ts';
+import type { ExpectedOrder, LookBack, PastOfSong } from './look-back.ts';
 import { ServiceEars } from './service.ts';
 
 const song = (id: string): Item => ({
@@ -18,11 +19,12 @@ afterEach(() => {
   for (const process of processes.splice(0)) process.close();
 });
 
-function listen(...args: string[]) {
+function listen(first?: string | { lookBack: LookBack }, ...more: string[]) {
+  const args = typeof first === 'string' ? [first, ...more] : more;
   const fake = fileURLToPath(new URL('./fake-ears.mjs', import.meta.url));
   const process = new EarsProcess({ command: globalThis.process.execPath, args: [fake, ...args] });
   processes.push(process);
-  const guide = new ServiceEars(process);
+  const guide = new ServiceEars(process, typeof first === 'object' ? first : {});
   const events: GuideEvent[] = [];
   guide.on((event) => events.push(event));
   let offsetMs = 0;
@@ -154,6 +156,80 @@ describe('listening to a whole service', () => {
           '"Grace" is probably in the wrong order. The last times, slides 5 and 6 came the other way round; slide 2 was sung before slide 3 and is missing there',
       }),
     );
+  });
+
+  describe('looking back at songs', () => {
+    /** `wants`: the songs to ask about. `answer`: by the number of the question. */
+    function looking(wants: string[], answer: (time: number) => Promise<ExpectedOrder>) {
+      const asked: PastOfSong[] = [];
+      const lookBack = {
+        wants: (id: string) => wants.includes(id),
+        at: async (song: PastOfSong) => answer(asked.push(song)),
+      } as unknown as LookBack;
+      return { asked, ...listen({ lookBack }) };
+    }
+    const order: ExpectedOrder = { order: [1, 1], hints: [] };
+    const details = (r: ReturnType<typeof listen>) => r.of('status').map(({ detail }) => detail);
+
+    it('asks about one after another, and says what is expected', async () => {
+      let answer = (_: ExpectedOrder) => {};
+      const r = looking(['alpha', 'beta'], () => new Promise((resolve) => (answer = resolve)));
+      await r.guide.start(context);
+      await vi.waitFor(() => expect(r.asked).toHaveLength(1));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(r.asked).toEqual([{ slides: ['words'], sheet: [1, 0], days: [] }]);
+      answer(order);
+      await vi.waitFor(() => expect(r.asked).toHaveLength(2));
+      answer(order);
+      await vi.waitFor(() =>
+        expect(details(r).slice(-2)).toEqual([
+          '"alpha" expects slide 2 again after slide 3; no slide 1 at the beginning, as on earlier Sundays',
+          '"beta" follows its sheet: the look back at earlier Sundays came too late',
+        ]),
+      );
+      await r.guide.stop();
+    });
+
+    it('leaves a song alone whose order a person wrote, and goes on after a failure', async () => {
+      const r = looking(['alpha', 'beta'], async (time) => {
+        if (time === 1) throw new Error('Anthropic cannot be reached');
+        return order;
+      });
+      await r.guide.start(context);
+      await vi.waitFor(() => expect(details(r).at(-1)).toContain('"beta" follows its sheet'));
+      expect(details(r).at(-2)).toBe(
+        '"alpha" follows its sheet: no look back at earlier Sundays (Anthropic cannot be reached)',
+      );
+      await r.guide.stop();
+      const one = looking(['beta'], async () => order);
+      const told = vi.spyOn(processes.at(-1)!, 'order');
+      await one.guide.start(context);
+      await vi.waitFor(() => expect(one.asked).toHaveLength(1));
+      const [service] = told.mock.calls[0]!;
+      expect('songs' in service && service.songs.map(({ lookBack }) => lookBack)).toEqual([undefined, true]);
+      await one.guide.stop();
+    });
+
+    it('does nothing with an answer that comes after the service', async () => {
+      let answer = (_: ExpectedOrder) => {};
+      const r = looking(['alpha', 'beta'], () => new Promise((resolve) => (answer = resolve)));
+      const told = vi.spyOn(processes.at(-1)!, 'order');
+      await r.guide.start(context);
+      await vi.waitFor(() => expect(r.asked).toHaveLength(1));
+      await r.guide.stop();
+      answer(order);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(r.asked).toHaveLength(1);
+      expect(told.mock.calls.map(([{ type }]) => type)).toEqual(['service', 'stop']);
+    });
+
+    it('is not there unless it was asked for', async () => {
+      const r = listen();
+      const told = vi.spyOn(processes.at(-1)!, 'order');
+      await r.guide.start(context);
+      expect(JSON.stringify(told.mock.calls)).not.toContain('lookBack');
+      await r.guide.stop();
+    });
   });
 
   it('says why when the process cannot start', async () => {

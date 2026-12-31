@@ -15,12 +15,16 @@ In, one after another: a byte for the kind, four for the length (little-endian),
        null when something else is up. {"type": "part", "part": "sermon"}: a person opened what belongs to it, or
        with an `at`, it has been so since then.
        {"type": "leave", "on": true}: somebody else listens for the sermon after the announcements as well
+       A song with "lookBack": true is answered with `past`, when it was sung before. {"type": "expect", "song": 1,
+       "order": [1, 2, 2], "hints": [...]}: what somebody who looked back at it expects, by the numbers of `past`
        {"type": "add", "song": {"song": 7, "slides": ..., ...}}: one nobody planned, and it is next
   `A`: eight bytes, the time of its first sample on the sound's clock in ms (a double), then 16 kHz mono PCM16.
 
 Out, one JSON object a line: ready, started, step, error. A step says how long it took and how far behind it is, so
 that a computer that is too slow shows. A step of a service has a song in each `due`, and `parts`: what part began.
 `slips` says of a song by its `title` `what` is probably wrong in its order, because the earlier Sundays agree on it.
+`past` says how a song went on earlier Sundays (`look_back.py`), `expects` what became of the answer: "used", "same" as
+the sheet, "unfit", or too "late", and `what` is different.
 """
 
 import json
@@ -40,6 +44,7 @@ from .earlier import find as find_earlier
 from .follower import STEP_MS
 from .last_time import go_by_last_time
 from .learn import learn
+from .look_back import differences, earlier_days, expected, sections_of
 from .second_ear import SecondEar
 from .service import WORD_LAG_S, Service
 from .session import Session, Song
@@ -134,6 +139,8 @@ class Server:
             self._order_in_service(self._service, message)
         elif self._session and kind == "moved":
             self._session.moved(int(message["slide"]))
+            if self._keeper and self._origin is not None and self._sound.end is not None:
+                self._keeper.shown(int(message["slide"]), self._sound.end - self._origin)
         elif self._session and kind == "screen":
             self._session.screen_is(int(message["slide"]))
 
@@ -152,7 +159,11 @@ class Server:
             starts, names = message.get("sections", []), message.get("names", [])
             sections = [(int(at), str(names[i]) if i < len(names) else "") for i, at in enumerate(starts)]
             plan = {"title": str(message.get("title", "")), "sections": sections}
-            self._keeper = Keeper(self._library, song.texts, song.order, session.chords, plan)
+            # The sheet's order, also when another one is expected.
+            order = [int(k) for k in message["order"]]
+            self._keeper = Keeper(self._library, song.texts, order, session.chords, plan)
+            if session.screen is not None:
+                self._keeper.shown(session.screen, 0)
 
     def _begin_service(self, message: dict) -> None:
         if self._words is None:
@@ -172,6 +183,9 @@ class Server:
         self._sound, self._kept = Sound(), None
         self._send({"type": "started", "song": None, "earlier": sum(len(song.earlier) for _, song in songs)})
         self._say_slips()
+        for (_, song), each in zip(songs, message["songs"]):
+            if each.get("lookBack"):
+                self._tell_earlier_days(song, each)
 
     def _say_slips(self) -> None:
         found, self._slips = self._slips, []
@@ -182,11 +196,15 @@ class Server:
         kind = message.get("type")
         if kind == "moved":
             service.moved(int(message["song"]), int(message["slide"]))
+            self._was_shown(service, message)
         elif kind == "screen":
             song = message.get("song")
             service.screen_is(None if song is None else int(song), int(message.get("slide") or 0))
+            self._was_shown(service, message)
         elif kind == "part":
             service.opened(str(message["part"]), message.get("at"))
+        elif kind == "expect":
+            self._expect(service, message)
         elif kind == "leave":
             service.parts.leave_sermon(bool(message.get("on")), service.now)
         elif kind == "add":
@@ -194,6 +212,35 @@ class Server:
             self._plans[id(song)] = message["song"]
             service.add(int(message["song"]["song"]), song)
             self._say_slips()
+
+    def _tell_earlier_days(self, song: Song, message: dict) -> None:
+        """How this song went before, for Seeker to have somebody look back at it. The answer comes as `expect`."""
+        if not self._library or message.get("planned") is False:
+            return
+        told = earlier_days(song, self._library)
+        if told:
+            self._send({"type": "past", "song": int(message["song"]), **told})
+
+    def _was_shown(self, service: Service, message: dict) -> None:
+        now = service.following
+        if self._keeper and now and now[1] is self._kept and self._plans[id(now[0])].get("song") == message.get("song"):
+            self._keeper.shown(int(message.get("slide") or 0), 1000 * service.now - now[2])
+
+    def _expect(self, service: Service, message: dict) -> None:
+        number = int(message["song"])
+        song = next((part.song for part in service.songs if part.number == number), None)
+        if song is None:
+            return
+        order = expected(song, message.get("order"), message.get("hints"))
+        sheet = song.order
+        if order is None:
+            became = "unfit"
+        elif order == sheet:
+            became = "same"
+        else:
+            became = "used" if service.expect(number, order, sections_of(song, order)) else "late"
+        what = differences(sheet, order) if became == "used" else []
+        self._send({"type": "expects", "song": number, "became": became, "what": what})
 
     def keep(self) -> None:
         """The song is over: write down what was heard of it."""
@@ -236,6 +283,8 @@ class Server:
         step = self._session.hear(t, rows, fresh)
         if self._keeper:
             self._keeper.hear(t, rows)
+            for due in step.due if step else []:
+                self._keeper.shown(due.slide, due.at)
         self._next += STEP_MS
         if self._next <= t:  # the seconds missed in a stall are not made up: the present is what counts
             self._next = t + STEP_MS
@@ -285,6 +334,9 @@ class Server:
                 self._write_down(now[0], now[1], self._plans[id(now[0])])
         if self._keeper and now:
             self._keeper.hear(round(end) - now[2], rows)
+            for show in step.shows:
+                if self._plans[id(now[0])].get("song") == show.song:
+                    self._keeper.shown(show.slide, show.at - now[2])
         if self._words.failed:
             self._send({"type": "error", "message": f"spoken words are not heard: {self._words.failed}"})
             self._words.failed = None
