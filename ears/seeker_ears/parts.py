@@ -7,14 +7,13 @@ recognizer that mishears a lot in a full room: that is why some of the patterns 
 
 import re
 
+from .edge import ToSermon
+
 OFFERING, ANNOUNCEMENTS, SERMON, BACK = "offering", "announcements", "sermon", "after-sermon"
 COMMUNION, BLESSING, END = "communion", "blessing", "end"
 
 SHORTEST_SERMON = 24 * 60
 """Seconds. A prayer or a song before that is still part of the sermon. The shortest of 52 sermons took 26.7 minutes."""
-
-SAME_PRAYER_S = 15
-"""An amen this soon after a prayer opened the announcements is that prayer's, said late or by everybody."""
 
 LONGEST_ANNOUNCEMENTS = 20 * 60
 """Talk for this long is the sermon, even while somebody else listens for its beginning. 19 took 13 minutes at most."""
@@ -75,8 +74,19 @@ def spoken(word: str) -> str:
 class Parts:
     """Give it words in order with `word`, songs with `song`, and the time once a second with `tick`. Seconds."""
 
-    def __init__(self, before: int, total: int, communion: bool = False, announcements: bool = False):
-        """`before`: how many songs come before the sermon, of `total`."""
+    def __init__(
+        self,
+        before: int,
+        total: int,
+        communion: bool = False,
+        announcements: bool = False,
+        two_people: bool = False,
+    ):
+        """`before`: how many songs come before the sermon, of `total`. `two_people`: it is known that somebody else
+        preaches than makes the announcements."""
+        self._two_people = two_people
+        self._edge: ToSermon | None = None
+        """Awake during the announcements only."""
         self.before, self.total = before, total
         self.communion, self.announcements = communion, announcements
         self.phase = "worship"
@@ -89,7 +99,7 @@ class Parts:
         self.news: list[tuple[float, str]] = []
         """What was found since the caller last emptied it."""
         self.sermon_left = False
-        """Somebody else listens for the sermon after the announcements: a prayer in between does not begin it."""
+        """Somebody else listens for the sermon after the announcements too: long talk is not the sermon so soon."""
         self.withdrawn = False
         """It sounded like the blessing, and then they sang on."""
         self.words: list[tuple[float, str]] = []
@@ -147,10 +157,9 @@ class Parts:
         if self.announcements and ANNOUNCEMENTS not in self.told:
             self.phase = "between"
             self.say(now, ANNOUNCEMENTS)
-            # The prayer that led here is used up: the sermon needs one of its own.
-            self.words, self._name = [], -99.0
+            self._edge = ToSermon(now, self._two_people)
         else:
-            self.phase = "sermon"
+            self.phase, self._edge = "sermon", None
             self.say(now, SERMON)
 
     def take_back(self, now: float) -> None:
@@ -175,13 +184,7 @@ class Parts:
     def leave_sermon(self, on: bool, now: float) -> None:
         if self.sermon_left and not on:
             self._again = now
-            # What was heard meanwhile was for somebody else to judge.
-            self.words, self._name, self._prayer = [], -99.0, None
         self.sermon_left = on
-
-    @property
-    def _left(self) -> bool:
-        return self.sermon_left and self.announcing
 
     @property
     def announcing(self) -> bool:
@@ -207,6 +210,8 @@ class Parts:
         """What silence says."""
         if BLESSING in self.told and END not in self.told and not self._sure:
             self._doubt_blessing(now)
+        if self.announcing and self._edge and self._edge.tick(now):
+            self.hand_over(now)
         if not self.words or self.singing:
             return
         last = self.words[-1][0]
@@ -215,7 +220,7 @@ class Parts:
             settled = quiet >= 10 and last - self._prayer >= 6 and self._praying(last - 25) >= 3.5
             if settled or (quiet >= 3 and last - self._name <= 1.5):
                 if self.phase == "between" and last > self.song_ended + 4:
-                    if not self._left:
+                    if not self.announcing:
                         self.hand_over(now)
                 elif self.phase == "sermon" and now - self.since > SHORTEST_SERMON:
                     self.take_back(now)
@@ -297,16 +302,22 @@ class Parts:
         return ended
 
     def _hear_hand_over(self, now: float, word: str, ended: bool) -> None:
-        """Early costs little here: whoever speaks next has the button, and the last song is over."""
-        if self.announcements and ANNOUNCEMENTS not in self.told and _WELCOME.search(self.tail(8)):
+        """Early costs little after the songs: whoever speaks next has the button. In announcements it costs more, and
+        people pray there too, so that no prayer alone begins the sermon."""
+        if self.announcing:
+            longest = LONGEST_ANNOUNCEMENTS if self.sermon_left else 600
+            # Somebody else who stops listening for a moment does not end announcements that have been long.
+            talk = now - self.since > longest and now - self._again > 60 and self.rate(now, 20) >= 1.8
+            if (self._edge and self._edge.word(now, word)) or talk:
+                self.hand_over(now)
+            return
+        if self.announcements and _WELCOME.search(self.tail(8)):
             self.hand_over(now)
             return
         ended = ended or (self._name > self.song_ended + 4 and now - self._name > 3)
-        amen = word in _AMEN and now - self.song_ended > 4 and now - self.told.get(ANNOUNCEMENTS, -99) > SAME_PRAYER_S
-        longest = LONGEST_ANNOUNCEMENTS if self._left else 600 if self.announcing else 60
-        # Somebody else who stops listening for a moment does not end announcements that have been long.
-        talk = now - self.since > longest and now - self._again > 60 and self.rate(now, 20) >= 1.8
-        if (self.rate(now, 15) >= 1.3 and (ended or amen) and not self._left) or talk:
+        amen = word in _AMEN and now - self.song_ended > 4
+        talk = now - self.since > 60 and self.rate(now, 20) >= 1.8
+        if (self.rate(now, 15) >= 1.3 and (ended or amen)) or talk:
             self.hand_over(now)
 
     def _hear_communion(self, now: float) -> bool:

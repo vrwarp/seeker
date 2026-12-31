@@ -419,8 +419,8 @@ export interface Guide {
    */
   opened(part: ServicePart, sinceMs?: number): void;
   /**
-   * While on, somebody else listens for the sermon after the announcements, and `opened` says when it has begun: no
-   * prayer begins it.
+   * While on, somebody else listens for the sermon after the announcements as well, and `opened` says so if it was first.
+   * This guide goes on listening; only a long talk does not count as the sermon so soon.
    */
   leaveSermon(on: boolean): void;
   /** What it asked for did not happen: this is still up, or with null something that is no song. */
@@ -463,7 +463,7 @@ export interface SpeakerContext {
     deck: Deck;
     /** It has begun. Dropped and settled as with `show`. */
     begins(stale: () => boolean): Promise<void>;
-    /** Whether the follower can notice it now. If not, the guide listens for it, as it does without a follower. */
+    /** Whether the follower can notice it now. The guide listens for it in any case; whoever is first counts. */
     listening(on: boolean): void;
   };
   /** A person has just moved: this is not the time to ask. */
