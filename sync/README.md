@@ -193,7 +193,8 @@ another sermon was put in.
 During the asides the place was held 97 % of the time. Off script is told after about 49 words, though now and then not at all, and it was up
 2.4 % of the time in the unchanged sermons.
 
-With a tenth of the words lost or wrong, 241 of 276 marks are still in time.
+With a tenth of the words lost or wrong, 236 to 241 of 276 marks are still in time, in two tries. Of a new speaker it was
+207 in the one try without a guide.
 
 **Not tried yet:** a real service with a real microphone, and any other speaker. Somebody who strays more from the script will
 be followed less well.
