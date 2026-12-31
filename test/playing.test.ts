@@ -90,6 +90,51 @@ describe('playing audio at the pace of a clock', () => {
     expect(Math.max(...positions)).toBeLessThanOrEqual(400);
   });
 
+  it('keeps its clock from running on while nothing ran', async () => {
+    const clock = fastClock(100);
+    const played = new Played({
+      label: 'held up',
+      pcm: Buffer.alloc(AUDIO_FRAME_BYTES * 5),
+      tailMs: 0,
+      clock,
+    });
+    const began = clock.now();
+    const sentAt: number[] = [];
+    for await (const frame of played.frames()) {
+      sentAt.push(clock.now() - began);
+      if (frame.offsetMs !== 100) continue;
+      const until = performance.now() + 30;
+      while (performance.now() < until);
+    }
+    // Every frame goes out in its turn, and nobody's clock is three seconds on.
+    for (const [frame, at] of sentAt.entries()) {
+      expect(at).toBeGreaterThanOrEqual(frame * 100 - 1);
+      expect(at).toBeLessThanOrEqual((frame + 1) * 100 + 50);
+    }
+  });
+
+  it('waits for a stand-in that answers every frame', async () => {
+    let answered = 0;
+    const played = new Played({
+      label: 'answered',
+      pcm: Buffer.alloc(AUDIO_FRAME_BYTES * 6),
+      tailMs: 0,
+      clock: fastClock(100),
+      answered: () => answered,
+    });
+    const ahead: number[] = [];
+    let sent = 0;
+    for await (const _ of played.frames()) {
+      sent += 1;
+      ahead.push(sent - answered);
+      setTimeout(() => {
+        answered += 1;
+      }, 10);
+    }
+    expect(sent).toBe(6);
+    expect(Math.max(...ahead)).toBeLessThanOrEqual(2);
+  });
+
   it('stops when told to', async () => {
     const played = new Played({
       label: 'long',
