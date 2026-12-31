@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryPresenter } from '../presenter/memory.ts';
-import { announcementSlides, slideNumbers, wholeService } from './doctor.ts';
+import { announcementSlides, sermonSlides, slideNumbers, wholeService } from './doctor.ts';
 
 const deck = {
   id: 'song',
@@ -101,5 +101,22 @@ describe('seeker doctor: the slides of the announcements', () => {
     });
     const none = await announcementSlides(new MemoryPresenter([deck, talk]), draft, speaker);
     expect(none.level).toBe('note');
+  });
+});
+
+describe('seeker doctor: the slides of the sermon', () => {
+  const draft = { plan: { id: 'p', title: 'Sunday', items: [] }, pending: [] };
+  const talk = { id: 'talk', title: 'Sermon', slides: [{ text: 'Luke 15' }] };
+
+  it('says what would be sent, that it is often wrong, or what is missing', async () => {
+    const presenter = new MemoryPresenter([deck, talk]);
+    const good = await sermonSlides(presenter, draft, { check: async () => '1 slides, all with a picture' });
+    expect(good.level).toBe('ok');
+    expect(good.detail).toContain('often wrong');
+    expect(good.detail).toContain('sent to Anthropic; the key was not tried');
+    const check = async () => Promise.reject(new Error('no key'));
+    expect(await sermonSlides(presenter, draft, { check })).toEqual({ level: 'FAIL', detail: 'no key' });
+    const none = await sermonSlides(new MemoryPresenter([deck]), draft, { check });
+    expect(none).toMatchObject({ level: 'FAIL', detail: expect.stringContaining('no sermon') });
   });
 });

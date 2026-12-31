@@ -1,0 +1,346 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { ScriptedBrain } from '../brain/scripted.ts';
+import { ManualClock } from '../core/clock.ts';
+import type { SeekerEvent, ServicePart } from '../core/types.ts';
+import { itemFromDeck } from '../plan/deck.ts';
+import { MemoryPresenter } from '../presenter/memory.ts';
+import { FollowersByPart } from '../speaker/by-part.ts';
+import { SpeakerError } from '../speaker/claude.ts';
+import { Budget, SpeakerSlides } from '../speaker/follower.ts';
+import { SermonSlides, type SermonSlidesOptions } from '../speaker/sermon.ts';
+import { CLOSING } from '../speaker/sermon-rules.ts';
+import { FakeReader } from '../speaker/testing.ts';
+import { settle, TestAudio, TestGuide } from '../testing/fakes.ts';
+import { Engine, eventsOf } from './engine.ts';
+
+const song = (id: string) => ({ id, title: id, slides: [{ text: `${id} first`, label: 'Verse 1' }] });
+/** A made-up talk. Its third slide is not shown, so what the model calls 3 is the fourth. */
+const TALK = [
+  'Gardens in Winter',
+  'the gardener went out early and covered every rose with straw',
+  'Left out today',
+  'Patience grows quietly beneath frozen ground',
+  'Neighbours share their spades and seeds',
+  'Harvest belongs to everybody together',
+  'Gardens in Winter',
+];
+const PATIENCE = 'patience grows beneath the ground';
+
+const engines: Engine[] = [];
+afterEach(async () => {
+  for (const engine of engines.splice(0)) await engine.stop();
+});
+
+interface Setup {
+  armed?: boolean;
+  /** `false`: as it is without the setting. */
+  sermon?: false | Partial<SermonSlidesOptions>;
+  announcements?: boolean;
+}
+
+async function begin({ armed = true, sermon = {}, announcements = false }: Setup = {}) {
+  const presenter = new MemoryPresenter([
+    song('alpha'),
+    { id: 'news', title: 'Announcements', slides: [{ text: 'Welcome' }, { text: 'Picnic' }] },
+    {
+      id: 'talk',
+      title: 'Sermon',
+      slides: TALK.map((text, at) => ({ text, enabled: at !== 2, notes: 'For the preacher only' })),
+    },
+    song('gamma'),
+  ]);
+  const clock = new ManualClock();
+  const guide = new TestGuide();
+  const reader = new FakeReader();
+  reader.kind = ['title', 'reading', 'headline', 'headline', 'headline', 'title'];
+  const budget = new Budget(1);
+  const shared = {
+    reader: async () => reader,
+    pictures: {
+      of: async (deck: { slides: { text: string }[] }) => deck.slides.map((s) => Buffer.from(s.text)),
+    },
+    shrink: async (picture: Buffer) => picture,
+  };
+  const followers = [
+    ...(announcements
+      ? [new SpeakerSlides({ ...shared, parts: ['announcements'], budget: new Budget(1) })]
+      : []),
+    ...(sermon ? [new SermonSlides({ ...shared, budget, ...sermon })] : []),
+  ];
+  const engine = new Engine({
+    plan: { id: 'plan', title: 'Sunday', items: [] },
+    presenter,
+    audio: new TestAudio(),
+    clock,
+    createBrain: () => new ScriptedBrain([]),
+    createGuide: () => guide,
+    adoptDeck: itemFromDeck,
+    policy: { armed },
+    ...(followers.length > 0 ? { speaker: new FollowersByPart(followers) } : {}),
+  });
+  engines.push(engine);
+  const events: SeekerEvent[] = [];
+  engine.on((event) => events.push(event));
+  await engine.start();
+  await settle();
+  const pass = async (seconds: number) => {
+    for (let i = 0; i < seconds; i += 1) {
+      await clock.advance(1000);
+      await settle();
+    }
+  };
+  /** Somebody speaks for four seconds, which is one question. */
+  const say = async (text: string, times = 1) => {
+    for (let i = 0; i < times; i += 1) {
+      guide.say({ type: 'transcript', source: 'room', text, final: true, streamId: 'words' });
+      await pass(4);
+    }
+  };
+  const part = async (name: ServicePart) => {
+    guide.say({ type: 'part', part: name, atMs: 0 });
+    await settle();
+  };
+  /** Up to the sermon, with its deck open and its follower at work. */
+  const preach = async () => {
+    guide.say({ type: 'due', itemId: 'alpha', index: 0, atMs: 0, reason: 'sung', sure: 0.9 });
+    await pass(1);
+    await part('sermon');
+    await pass(1);
+  };
+  const shown = () => presenter.commands.map(({ deckId, index }) => `${deckId} ${index}`);
+  const errors = () => eventsOf(events, 'error').map(({ message }) => message);
+  const answers = () => eventsOf(events, 'speaker.answer');
+  return {
+    ...{ engine, presenter, clock, guide, reader, budget, pass, say, part, preach, shown, errors, answers },
+  };
+}
+
+const told = 'Seeker leaves these slides alone, and a person moves them: ';
+
+describe('the slides of a sermon', () => {
+  it('are left alone without the setting', async () => {
+    for (const announcements of [false, true]) {
+      const r = await begin({ sermon: false, announcements });
+      r.reader.always = 3;
+      await r.preach();
+      await r.say('the gardener went out early and covered every rose', 6);
+      expect(r.shown().at(-1)).toBe('talk 0');
+      expect(r.reader.asked).toHaveLength(0);
+      expect(r.answers()).toEqual([]);
+    }
+  });
+
+  it('are moved by what is read and by what the model says three times', async () => {
+    const r = await begin();
+    await r.preach();
+    r.reader.always = 1;
+    await r.say('the gardener went out early and covered every rose');
+    expect(r.shown().at(-1)).toBe('talk 1');
+    r.reader.always = 3;
+    await r.say(PATIENCE, 3);
+    expect(r.shown().at(-1)).toBe('talk 3');
+    expect(r.errors()).toEqual([]);
+  });
+
+  it('stay when the model does not say it three times', async () => {
+    const r = await begin();
+    await r.preach();
+    r.presenter.operatorGoTo(1);
+    await r.pass(6);
+    r.reader.answers = [3, 3, 2, 3, 2, 3, 3, null, 3];
+    r.reader.always = 2;
+    await r.say(PATIENCE, 6);
+    expect(r.shown().at(-1)).toBe('talk 0');
+  });
+
+  it('are asked about with the deck first, then everything said so far, and never the notes', async () => {
+    const r = await begin();
+    await r.preach();
+    r.reader.always = 1;
+    await r.say('good morning');
+    await r.pass(4);
+    await r.say('let us begin');
+    const [first, second] = r.reader.asked;
+    expect(r.reader.asked).toHaveLength(2); // none while nobody spoke
+    expect(first!.slides).toHaveLength(6);
+    expect(first!.notes![0]).toContain('Slide 6, the last, shows the title again');
+    expect(second!.notes).toEqual(first!.notes);
+    expect(second!.lines.slice(0, first!.lines.length)).toEqual(first!.lines);
+    expect(second!.lines.at(-1)).toMatch(/^\[0:\d\d\] let us begin$/);
+    expect(second!.lines).toContainEqual(expect.stringContaining('(silence)'));
+    expect(second!.question).toMatch(/^On the screen: slide 1, for 0 min \d+ s\. The last 30 seconds: "good/);
+    expect(JSON.stringify(r.reader.asked)).not.toContain('For the preacher only');
+  });
+
+  it('get their closing title when both questions are answered with yes three times', async () => {
+    const r = await begin();
+    await r.preach();
+    r.presenter.operatorGoTo(5);
+    r.reader.always = 5;
+    r.reader.closing = (rules) => rules === CLOSING[0];
+    await r.say('so what about us', 40);
+    expect(r.shown().at(-1)).toBe('talk 0'); // only one of the two says so
+    expect(r.reader.closingAsked[0]).toContain('Title of the talk: "Gardens in Winter"');
+    expect(r.reader.closingAsked[0]).toContain('"Neighbours share their spades and seeds" / "Harvest');
+    r.reader.closing = () => true;
+    await r.say('so what about us', 7);
+    expect(r.shown().at(-1)).toBe('talk 6');
+  });
+
+  it('stay up when the sermon is over, whatever is still answered then', async () => {
+    const r = await begin();
+    await r.preach();
+    r.presenter.operatorGoTo(1);
+    await r.pass(6);
+    r.reader.always = 3;
+    await r.say(PATIENCE);
+    r.reader.hold = true;
+    await r.say(PATIENCE);
+    await r.part('after-sermon');
+    r.reader.release();
+    await r.pass(20);
+    expect(r.shown().at(-1)).toBe('talk 0');
+    expect(r.presenter.commands.every(({ deckId }) => deckId !== 'gamma')).toBe(true);
+    const asked = r.reader.asked.length;
+    await r.say(PATIENCE, 3);
+    expect(r.reader.asked).toHaveLength(asked);
+  });
+
+  it('are followed after the announcements, each by its own follower', async () => {
+    const r = await begin({ announcements: true });
+    r.reader.always = 1;
+    r.guide.say({ type: 'due', itemId: 'alpha', index: 0, atMs: 0, reason: 'sung', sure: 0.9 });
+    await r.part('announcements');
+    await r.pass(1);
+    await r.say('good morning');
+    expect(r.reader.asked.at(-1)!.rules.system).toContain('announcement slides');
+    await r.part('sermon');
+    await r.pass(1);
+    await r.say('let us begin', 2);
+    expect(r.reader.asked.at(-1)!.slides).toHaveLength(6);
+    await r.say('the gardener went out early and covered every rose');
+    expect(r.shown().at(-1)).toBe('talk 1');
+  });
+});
+
+describe('a person at the desk', () => {
+  it('goes first, and an answer to what was before is not used', async () => {
+    const r = await begin();
+    await r.preach();
+    r.presenter.operatorGoTo(1);
+    await r.pass(6);
+    r.reader.always = 3;
+    await r.say(PATIENCE);
+    r.reader.hold = true;
+    await r.say(PATIENCE);
+    r.presenter.operatorGoTo(4);
+    await r.pass(2);
+    r.reader.release();
+    await r.pass(8);
+    expect(r.shown().at(-1)).toBe('talk 0');
+    expect(r.answers().at(-1)).toMatchObject({ late: true });
+  });
+
+  it('is not taken back to the slide they left until the model agreed with them', async () => {
+    const r = await begin();
+    await r.preach();
+    r.presenter.operatorGoTo(3);
+    await r.pass(6);
+    r.presenter.operatorGoTo(4);
+    await r.pass(6);
+    r.reader.always = 3;
+    await r.say(PATIENCE, 16);
+    expect(r.shown().at(-1)).toBe('talk 0');
+    r.reader.always = 4;
+    await r.say('neighbours share their spades');
+    r.reader.always = 3;
+    await r.say(PATIENCE, 9);
+    expect(r.shown().at(-1)).toBe('talk 3');
+  });
+
+  it('sees nothing move while Seeker only watches', async () => {
+    const r = await begin({ armed: false });
+    r.presenter.operatorOpen('talk', 1);
+    await r.pass(6);
+    r.reader.always = 3;
+    await r.say(PATIENCE, 4);
+    expect(r.shown()).toEqual([]);
+    expect(r.answers().length).toBeGreaterThan(0);
+  });
+});
+
+describe('when something is missing', () => {
+  it('leaves the slides alone and says why', async () => {
+    const cases: [Partial<SermonSlidesOptions>, string][] = [
+      [{ reader: async () => Promise.reject(new Error('there is no key')) }, 'there is no key'],
+      [{ pictures: { of: async () => TALK.map(() => null) } }, '"Sermon" has no picture for 6 of 6 slides'],
+      [{ budget: new Budget(0.0001) }, 'the $0.00 for this service are spent'],
+    ];
+    for (const [sermon, why] of cases) {
+      const r = await begin({ sermon });
+      r.reader.always = 3;
+      await r.preach();
+      await r.say('the gardener went out early and covered every rose', 3);
+      expect(r.shown().at(-1)).toBe('talk 0');
+      expect(r.errors()).toEqual([expect.stringContaining(told + why)]);
+      expect(r.reader.asked).toHaveLength(0);
+    }
+  });
+
+  it('keeps the slide while Anthropic does not answer, and goes on when it does', async () => {
+    const r = await begin();
+    await r.preach();
+    r.reader.always = new SpeakerError('Anthropic answered 529');
+    await r.say('good morning', 4);
+    await r.say('the gardener went out early and covered every rose');
+    expect(r.shown().at(-1)).toBe('talk 0');
+    expect(r.errors()).toEqual([
+      expect.stringContaining('Anthropic answered 529. The slides stay as they are'),
+    ]);
+    r.reader.always = 2;
+    await r.say('covered every rose with straw', 12);
+    expect(r.shown().at(-1)).toBe('talk 1');
+  });
+
+  it('asks again what the slides are there for, and gives up after five times', async () => {
+    const r = await begin();
+    r.reader.kindErrors = [new SpeakerError('Anthropic answered 529')];
+    await r.preach();
+    r.reader.always = 1;
+    await r.say('good morning', 3);
+    expect(r.reader.asked.length).toBeGreaterThan(0);
+    expect(r.errors()).toEqual([]);
+    const never = await begin();
+    never.reader.kindErrors = Array.from({ length: 5 }, () => new SpeakerError('Anthropic answered 529'));
+    await never.preach();
+    await never.say('good morning', 12);
+    expect(never.errors()).toEqual([`${told}Anthropic answered 529`]);
+  });
+
+  it('counts every question in what was spent, and stops at the most that may be', async () => {
+    const r = await begin();
+    await r.preach();
+    r.presenter.operatorGoTo(1);
+    await r.pass(6);
+    r.reader.always = 3;
+    await r.say(PATIENCE, 2);
+    // The kinds of the slides, and twice three answers.
+    expect(r.budget.spentUsd).toBeCloseTo(0.007, 9);
+    expect(r.answers().reduce((sum, { costUsd }) => sum + costUsd, 0)).toBeCloseTo(0.007, 9);
+    const poor = await begin({ sermon: { budget: new Budget(0.02) } });
+    await poor.preach();
+    poor.reader.always = 1;
+    await poor.say('good morning', 30);
+    expect(poor.answers().at(-1)!.spentUsd).toBeLessThanOrEqual(0.02);
+    expect(poor.errors()).toEqual([`${told}the $0.02 for this service are spent`]);
+  });
+
+  it('never sends more than 60,000 tokens', async () => {
+    const r = await begin();
+    await r.preach();
+    r.reader.always = 1;
+    await r.say('word '.repeat(40_000));
+    expect(r.reader.asked).toHaveLength(0);
+    expect(r.errors()).toEqual([`${told}there is too much to send by now`]);
+  });
+});

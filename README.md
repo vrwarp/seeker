@@ -239,6 +239,31 @@ brain:
 
 `node bin/seeker.mjs doctor` checks the key's place and the pictures, and sends nothing to Anthropic.
 
+### The sermon's slides: an experiment
+
+Seeker can try to move the sermon's slides too. **It did not pass its test**: on eight recorded sermons it was on the same
+slide as the operator 78 % of the time, where 80 % was asked for, and it was ahead of them 15 % of the time, where 8 % was the
+most allowed. Nearly all of that was within one Bible passage: the operator went back to its first slide after reading it, and
+Seeker stayed on the last. It has never been used in a real service. Leave it off unless you want to try it with somebody at
+the desk ([results](docs/research/speaker-slides/README.md#sermons)).
+
+**It sends the slides of the sermon's deck (pictures and words) and the transcript of the whole sermon to Anthropic.** No sound
+and no speaker notes are sent. Add it to the whole service, with or without `announcements`:
+
+```yaml
+brain:
+  kind: ears
+  wholeService: true
+  sermon:
+    keyEnv: ANTHROPIC_API_KEY # or keyFile, as above
+    maxUsd: 0.25 # for one service, apart from the announcements' money; a sermon cost about 9 cents
+    # pictures: slides/sermon # a folder with one picture for each slide, in order
+```
+
+It begins when the sermon's deck is up and ends when the sermon is over. The preacher's last slide then stays up until the next
+song. A person at the desk goes first, as with the announcements. Every slide needs a picture. If one is missing, or Claude
+doesn't answer, the slide stays as it is, the console says why, and a person moves the slides.
+
 ## Inputs: slides, lyrics, notes
 
 A plan file names the parts of the service and where each part's words come from

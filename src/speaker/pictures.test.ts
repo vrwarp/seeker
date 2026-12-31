@@ -73,6 +73,9 @@ describe.skipIf(!hasFfmpeg)('making a picture small', () => {
     expect(small.subarray(0, 2).toString('hex')).toBe('ffd8');
     const frame = small.indexOf(Buffer.from('ffc0', 'hex'));
     expect([small.readUInt16BE(frame + 7), small.readUInt16BE(frame + 5)]).toEqual([480, 360]);
+    const smaller = await shrink(draw('1920x1080'), undefined, 240);
+    const at = smaller.indexOf(Buffer.from('ffc0', 'hex'));
+    expect([smaller.readUInt16BE(at + 7), smaller.readUInt16BE(at + 5)]).toEqual([426, 240]);
   });
 
   it('rejects what is no picture', async () => {

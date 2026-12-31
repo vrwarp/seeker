@@ -279,9 +279,34 @@ describe('listening on this computer', () => {
         );
       expect((await pieces({})).speaker).toBeUndefined();
       const { speaker } = await pieces({ announcements: { maxUsd: 0.1 } });
-      expect(speaker?.budget.mostUsd).toBe(0.1);
       expect(speaker?.follows('announcements')).toBe(true);
       expect(speaker?.follows('sermon')).toBe(false);
+    });
+  });
+
+  describe('the slides of the sermon', () => {
+    const presenter = { kind: 'ordo', url: 'http://op.localhost:1', pin: '1' };
+    const parse = (sermon: object, more: object = { wholeService: true }) =>
+      parseConfig(
+        { presenter, brain: { kind: 'ears', python: '/no/python', ...more, sermon } },
+        '/etc/seeker',
+        {},
+      );
+
+    it('are followed only when the file says so, apart from the announcements', async () => {
+      const { speaker } = await buildPieces(parse({}));
+      expect(speaker?.follows('sermon')).toBe(true);
+      expect(speaker?.follows('announcements')).toBe(false);
+      const both = await buildPieces(parse({}, { wholeService: true, announcements: {} }));
+      expect(both.speaker?.follows('sermon')).toBe(true);
+      expect(both.speaker?.follows('announcements')).toBe(true);
+    });
+
+    it('have a key and money of their own, and need the whole service', () => {
+      expect(parse({ keyFile: 'key', pictures: 'slides', maxUsd: 0.1 }).brain).toMatchObject({
+        sermon: { keyFile: '/etc/seeker/key', pictures: '/etc/seeker/slides', maxUsd: 0.1 },
+      });
+      expect(() => parse({}, {})).toThrow('brain.sermon needs brain.wholeService: true');
     });
   });
 

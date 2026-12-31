@@ -42,6 +42,11 @@ audio:
 #       maxUsd: 0.25                   # the most to spend in one service
 #       text: announcements.txt        # what the speaker was given to read; stays on this computer. See README.md
 #       pictures: slides/announcements # one picture for each slide, in order; without it, what ordo has
+#     # An experiment that FAILED ITS TEST: also move the sermon's slides. It sends that deck and the transcript of the
+#     # whole sermon to Anthropic. Only with somebody at the desk. See README.md first.
+#     sermon:
+#       keyEnv: ANTHROPIC_API_KEY
+#       maxUsd: 0.25
 brain:
   kind: duplex1
   apiKey: ${GEMINI_API_KEY}

@@ -61,9 +61,10 @@ export class FolderPictures implements PictureSource {
 /** No picture takes longer. */
 const SHRINK_MS = 10_000;
 
-/** A JPEG of at most 640 by 360, as was measured. Rejects when ffmpeg cannot read the picture. */
-export function shrink(picture: Buffer, signal?: AbortSignal): Promise<Buffer> {
-  const size = 'scale=640:360:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos';
+/** A small JPEG, at most 640 by 360 as was measured. Rejects when ffmpeg cannot read the picture. */
+export function shrink(picture: Buffer, signal?: AbortSignal, height = 360): Promise<Buffer> {
+  const width = Math.round((height * 16) / 9 / 2) * 2;
+  const size = `scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos`;
   const args = ['-v', 'error', '-i', 'pipe:0', '-frames:v', '1', '-vf', `${size},format=yuvj420p`];
   return new Promise((resolve, reject) => {
     const child = spawn('ffmpeg', [...args, '-q:v', '3', '-f', 'mjpeg', 'pipe:1'], {

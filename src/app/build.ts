@@ -18,6 +18,7 @@ import { ServiceEars } from '../brain/ears/service.ts';
 import { ScriptedBrain, type ScriptStep } from '../brain/scripted.ts';
 import type {
   AnnouncementsConfig,
+  SermonConfig,
   AudioConfig,
   BrainConfig,
   FollowerName,
@@ -35,6 +36,9 @@ import type { DeckItems } from '../plan/running-order.ts';
 import { MemoryPresenter } from '../presenter/memory.ts';
 import { OrdoPresenter } from '../presenter/ordo.ts';
 import { ProPresenterPresenter } from '../presenter/propresenter.ts';
+import { FollowersByPart } from '../speaker/by-part.ts';
+import { SermonSlides } from '../speaker/sermon.ts';
+import { SERMON } from '../speaker/sermon-rules.ts';
 import { ClaudeReader, readKey } from '../speaker/claude.ts';
 import { Budget, SpeakerSlides } from '../speaker/follower.ts';
 import { readParagraphs } from '../speaker/text.ts';
@@ -208,11 +212,23 @@ export function buildSpeaker(config: AnnouncementsConfig, presenter: Presenter):
   });
 }
 
+/** What follows the slides of the sermon. */
+export function buildSermon(config: SermonConfig, presenter: Presenter): SermonSlides {
+  const { keyEnv, keyFile, maxUsd, pictures } = config;
+  return new SermonSlides({
+    reader: async () =>
+      new ClaudeReader(await readKey({ env: keyEnv, ...(keyFile ? { file: keyFile } : {}) })),
+    pictures: pictures ? new FolderPictures(pictures) : new PresenterPictures(presenter),
+    shrink: (picture, signal) => shrink(picture, signal, SERMON.pictureHeight),
+    budget: new Budget(maxUsd),
+  });
+}
+
 export interface Pieces {
   draft: PlanDraft;
   presenter: Presenter;
   /** Only when the configuration asks for it. */
-  speaker?: SpeakerSlides;
+  speaker?: FollowersByPart;
   createBrain: (item: Item) => Brain;
   createGuide?: () => Guide;
 }
@@ -225,12 +241,17 @@ export async function buildPieces(config: SeekerConfig): Promise<Pieces> {
     wire: config.journal.verbose,
     library: songLibrary(config.data),
   });
-  const announcements = config.brain.kind === 'ears' ? config.brain.announcements : undefined;
+  const { announcements, sermon } =
+    config.brain.kind === 'ears' ? config.brain : { announcements: undefined, sermon: undefined };
+  const followers = [
+    ...(announcements ? [buildSpeaker(announcements, presenter)] : []),
+    ...(sermon ? [buildSermon(sermon, presenter)] : []),
+  ];
   return {
     draft,
     presenter,
     ...listeners,
-    ...(announcements ? { speaker: buildSpeaker(announcements, presenter) } : {}),
+    ...(followers.length > 0 ? { speaker: new FollowersByPart(followers) } : {}),
   };
 }
 
@@ -281,7 +302,7 @@ export function buildEngine(
   sessionDir: string,
 ): Engine {
   const { draft } = pieces;
-  if (resume.speakerUsd) pieces.speaker?.budget.resume(resume.speakerUsd);
+  if (resume.speakerUsd) pieces.speaker?.resume(resume.speakerUsd);
   // The audio source exists before the engine whose log its gaps belong in.
   let reportGap = (_missingMs: number): void => undefined;
   const options: EngineOptions = {
