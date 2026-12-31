@@ -294,3 +294,15 @@ def test_a_song_gets_the_sound_of_the_last_minute_before_it(monkeypatch):
     service._go(1)
     service.hear(1000 * (BEFORE_S + 11), rows, np.zeros(16_000, np.float32))
     assert given[1][::16_000].tolist() == list(range(11, BEFORE_S + 11))
+
+
+def test_announcements_of_ten_minutes_are_no_sermon_though_a_song_was_never_sung():
+    day = Day(announcements=True)
+    day.quiet(6)
+    day.sung(0)
+    day.quiet(12)
+    day.service.opened("announcements")
+    day.say(TALK, 105)  # twelve minutes and a half
+    assert SERMON not in day.parts
+    day.say(TALK, 30)
+    assert day.parts == [SERMON]
