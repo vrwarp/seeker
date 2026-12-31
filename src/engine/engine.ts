@@ -337,6 +337,8 @@ export class Engine {
   #guiding = false;
   /** The deck that was last seen live, or opened by Seeker, while a guide is followed. */
   #lastDeck: DeckRef | null = null;
+  /** Somebody speaks, and their deck was not opened because Seeker only watched. Null once a person opened anything. */
+  #notOpened: ServicePart | null = null;
   /** The part of the service it is, while a guide is followed. */
   #part: ServicePart | null = null;
   #speaking: Speaking | null = null;
@@ -479,6 +481,8 @@ export class Engine {
     if (this.#armed) return;
     this.#armed = true;
     this.log.emit({ type: 'engine.armed', armed: true, by });
+    const missed = this.#notOpened;
+    if (missed && missed === this.#part) this.#inTurn(0, (stale) => this.#openPart(missed, stale));
     // Until now nothing that was asked for came up: from here on the brain has to go by the real screen.
     const following = this.#following;
     const showing = following?.tracking.currentIndex;
@@ -1220,7 +1224,11 @@ export class Engine {
     const presenter = this.#options.presenter;
     const deck = this.#order?.parts.get(part);
     const slides = deck?.slides.filter((slide) => slide.enabled) ?? [];
-    if (!this.#armed) return;
+    this.#notOpened = null;
+    if (!this.#armed) {
+      if (part === 'sermon' || part === 'announcements') this.#notOpened = part;
+      return;
+    }
     // A person who just moved may be opening it at this very moment.
     while (this.#yieldsNow()) await this.#clock.sleep(this.#policy.reconcileMs, this.#abort.signal);
     // The last slide of whoever spoke before may be on its way.
@@ -1262,6 +1270,7 @@ export class Engine {
   #deckOpened(deck: Deck, item: Item | null = null, index: number | null = null): void {
     if (!this.#guide || sameDeck(deck.ref, this.#lastDeck)) return;
     this.#lastDeck = deck.ref;
+    this.#notOpened = null;
     this.#guideTurn += 1;
     this.#takenBack = false;
     const part = this.#partOf(deck);
