@@ -628,7 +628,7 @@ class Service:
             self._on = None
             return None
         # Two and a half minutes of talk are the sermon, whatever songs the plan still has.
-        waiting = parts.announcing and now - parts.since < 600
+        waiting = parts.announcing and now - parts.since < parts.longest
         if parts.phase in ("worship", "between") and self._at > 0 and SERMON not in parts.told and not waiting:
             if parts.rate(now, 150) >= TALK_RATE:
                 parts.hand_over(now)

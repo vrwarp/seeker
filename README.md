@@ -214,9 +214,8 @@ brain:
   is taken for last week's and not used.
 - **A person goes first.** After they move a slide, Seeker does nothing for five seconds and goes on from there.
 - **It also notices when the sermon begins**, and opens its deck: two answers in a row that name one of the sermon's
-  first slides. An amen in the middle of the announcements no longer does it. The old ways take over while Anthropic doesn't
-  answer, or if ordo has no picture of those two slides: a prayer, or ten minutes of talk. Opening the sermon yourself always
-  works.
+  first slides. The listener on this computer watches for it too, and whichever is first counts. If ordo has no picture of
+  those two slides, or Anthropic doesn't answer, the listener does it alone. Opening the sermon yourself always works.
 - **It ends** when the sermon begins or Seeker opens the next song. An answer that comes after that is not used.
 - **If Claude doesn't answer** (no key, no network, the money spent), Seeker follows on this computer alone, and the console
   says so. On the same recordings that was right 93 % of the time with the text and 87 % by the slides' words alone (83 % on nine

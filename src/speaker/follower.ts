@@ -523,7 +523,7 @@ class Run implements SpeakerRun {
 }
 
 const noSermon = (error: Error): string =>
-  `The beginning of the sermon is found by the prayer before it, not by what is said: ${error.message}`;
+  `Only the listener on this computer notices when the sermon begins: ${error.message}`;
 
 const inOneLine = (text: string): string =>
   text

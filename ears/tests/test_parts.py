@@ -3,6 +3,7 @@ from seeker_ears.parts import ANNOUNCEMENTS, BACK, BLESSING, COMMUNION, END, OFF
 TALK = "so when you think about it there is a story here that all of us have heard before and"
 PRAYER = "let us pray heavenly father we thank you for your word and we ask that you would be with us lord"
 AMEN = "in jesus name we pray amen"
+WORD_NEXT = "before we dive into the word would you bow your heads and pray with me"
 
 
 class Day:
@@ -93,8 +94,12 @@ def test_planned_announcements_come_first():
     assert day.found == [ANNOUNCEMENTS]
     day.talk(120)
     assert day.found == [ANNOUNCEMENTS]
+    day.say(WORD_NEXT)
     day.say(PRAYER)
     day.say(AMEN)
+    day.quiet(2)
+    assert day.found == [ANNOUNCEMENTS]
+    day.say("have you ever lost your keys")
     assert day.found == [ANNOUNCEMENTS, SERMON]
 
 
@@ -112,9 +117,6 @@ def test_one_prayer_starts_one_part():
         assert day.found == [ANNOUNCEMENTS], amen
         day.talk(60)
         assert day.found == [ANNOUNCEMENTS], amen
-        day.say(PRAYER)
-        day.say(AMEN)
-        assert day.found == [ANNOUNCEMENTS, SERMON], amen
 
 
 def announced(**more) -> Day:
@@ -122,39 +124,37 @@ def announced(**more) -> Day:
     day.song(0)
     day.song(1)
     day.say("good morning my name is somebody and i have a few announcements")
-    day.parts.leave_sermon(True, day.now)
     return day
 
 
-def test_no_prayer_begins_the_sermon_while_somebody_else_listens_for_it():
+def test_no_prayer_alone_begins_the_sermon_in_announcements():
     day = announced()
     for end in (AMEN, "amen", "in the name of jesus"):
-        day.talk(200)
+        day.talk(120)
         day.say(PRAYER)
         day.say(end)
         day.quiet(12)
-    day.talk(120)  # more than ten minutes by now
+    day.talk(20)
     assert day.found == [ANNOUNCEMENTS]
-    day.talk(600)
-    assert day.found == [ANNOUNCEMENTS, SERMON]  # too long for announcements, whoever listens
-
-
-def test_a_prayer_begins_it_again_once_nobody_else_listens():
-    day = announced()
-    day.talk(60)
-    day.say(PRAYER)
-    day.say(AMEN)
-    day.parts.leave_sermon(False, day.now)
-    day.talk(60)
+    day.talk(300)
     assert day.found == [ANNOUNCEMENTS]
-    day.say(PRAYER)
-    day.say(AMEN)
+    day.talk(240)  # more than a quarter of an hour by now
     assert day.found == [ANNOUNCEMENTS, SERMON]
+
+
+def test_a_quarter_of_an_hour_of_talk_is_not_the_sermon_while_somebody_else_listens_for_it():
+    day = announced()
+    day.parts.leave_sermon(True, day.now)
+    day.talk(1000)
+    assert day.found == [ANNOUNCEMENTS]
+    day.talk(220)
+    assert day.found == [ANNOUNCEMENTS, SERMON]  # too long for announcements, whoever listens
 
 
 def test_a_moment_without_the_other_listener_does_not_end_long_announcements():
     day = announced()
-    day.talk(700)
+    day.parts.leave_sermon(True, day.now)
+    day.talk(1000)
     day.parts.leave_sermon(False, day.now)
     day.talk(40)
     day.parts.leave_sermon(True, day.now)
@@ -177,7 +177,7 @@ def test_the_sermon_ends_as_ever_when_somebody_else_said_that_it_began():
 
 def test_a_prayer_ends_the_sermon_but_not_an_early_one():
     day = sermon()
-    for minutes in (5, 15):  # five minutes in, then twenty
+    for minutes in (5, 5):  # five minutes in, then ten
         day.talk(60 * minutes)
         day.say(PRAYER)
         day.say(AMEN)
@@ -185,6 +185,36 @@ def test_a_prayer_ends_the_sermon_but_not_an_early_one():
     day.talk(600)
     day.say(PRAYER)
     day.say(AMEN)
+    assert day.found == [SERMON, BACK]
+
+
+def half_heard() -> Day:
+    """A prayer whose end was not clearly made out."""
+    day = sermon()
+    day.talk(1500)
+    day.say(PRAYER)
+    day.say("be with us lord and with your people for your name sake lord")
+    day.say("jesus name")
+    return day
+
+
+def test_teaching_that_goes_on_after_what_seemed_to_be_the_last_prayer_is_still_the_sermon():
+    day = half_heard()
+    day.talk(120)
+    assert day.found == [SERMON]
+    day.say(PRAYER)
+    day.say(AMEN)
+    assert day.found == [SERMON, BACK]
+
+
+def test_silence_or_an_invitation_confirms_that_the_prayer_was_the_last():
+    day = half_heard()
+    day.quiet(3)
+    assert day.found == [SERMON]
+    day.quiet(3)
+    assert day.found == [SERMON, BACK]
+    day = half_heard()
+    day.say("let us stand and sing")
     assert day.found == [SERMON, BACK]
 
 

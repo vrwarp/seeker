@@ -41,10 +41,20 @@ after the operator put up the first sermon slide; the others were 28, 37 and 113
 Seeker's code was run with the answers recorded in that test: 5,171 questions with the same text, and the same slide changes and
 hand-over on all 19 Sundays. An answer that moved nothing had not been recorded and was taken to name the slide that was up.
 
-The listener's own rules, on the same words, began the sermon during the announcements on 2 of the 19 Sundays, 47 and 257
-seconds before their end. While the model answers, those rules wait, except that 20 minutes of talk count as the sermon. Ten
-minutes, the usual limit, would have been too short here: on 7 of the 19 it took longer than that until the sermon began. That
-limit still holds once the model hasn't answered for a minute.
+**The listener on this computer** watches for the same moment ([`edge.py`](../../../ears/seeker_ears/edge.py)), and whichever is
+first counts. It wakes when somebody says that the Word comes next, or introduces the preacher. The moment is then the first
+words after the prayer, or after the way to the front. It listens from one minute into the announcements until the sermon, and
+at no other time: awake through whole services it gave 18 false alarms in 14 of 51.
+
+- On the same 19 Sundays it was in time on all 19, never before the announcements were over.
+- On 9 Sundays that nobody had looked at before, it was in time on 7 and silent on 2. The mark was 8, so it missed by one. Its
+  rules were improved after that, knowing those cases.
+- With the final rules it finds the moment on 42 of all 45 Sundays and is silent on 3; one of the 3 has a video there. Most of
+  these are not a test any more, because the rules were made while reading them.
+- Before, any prayer or amen began the sermon, on 2 of the 19 Sundays in the middle of the announcements. That is no longer so.
+
+As a last resort, 15 minutes of talk count as the sermon, or 20 while the model answers. It used to be ten, but on 9 of the 45
+Sundays the sermon began later than that, at most 890 seconds after the announcements began.
 
 ## Following on this computer
 

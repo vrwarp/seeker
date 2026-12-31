@@ -127,13 +127,23 @@ def test_the_screen_comes_back_after_the_prayer_and_the_response_opens():
     day.say(TALK, 210)
     shown = len(day.shows)
     day.say(PRAYER)
-    day.quiet(1)
+    day.quiet(2)  # until the amen was heard
     assert day.parts == [SERMON, BACK]
     assert len(day.shows) == shown  # the preacher's last slide stays until there is something to show
-    day.quiet(9)
+    day.quiet(8)
     assert day.up == (2, 0)
     day.sung(2)
     assert day.up == (2, 1)
+
+
+def test_a_long_silence_after_the_sermon_ends_it_at_once():
+    day = to_the_sermon()
+    day.say(TALK, 210)
+    day.say("let us pray lord father we thank you lord and we ask you lord to be with us")
+    day.quiet(9)
+    assert BACK not in day.parts
+    day.quiet(6)
+    assert BACK in day.parts
 
 
 def test_the_response_song_itself_ends_the_sermon():
@@ -294,3 +304,15 @@ def test_a_song_gets_the_sound_of_the_last_minute_before_it(monkeypatch):
     service._go(1)
     service.hear(1000 * (BEFORE_S + 11), rows, np.zeros(16_000, np.float32))
     assert given[1][::16_000].tolist() == list(range(11, BEFORE_S + 11))
+
+
+def test_announcements_of_ten_minutes_are_no_sermon_though_a_song_was_never_sung():
+    day = Day(announcements=True)
+    day.quiet(6)
+    day.sung(0)
+    day.quiet(12)
+    day.service.opened("announcements")
+    day.say(TALK, 105)  # twelve minutes and a half
+    assert SERMON not in day.parts
+    day.say(TALK, 30)
+    assert day.parts == [SERMON]
