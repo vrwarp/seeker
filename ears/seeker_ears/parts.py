@@ -136,9 +136,9 @@ class Parts:
 
     # What the words say ------------------------------------------------------------------------------------
 
-    def rate(self, now: float, seconds: float) -> float:
-        """Words a second: singing has about 0.9, talk 2.5, whatever is sung or said."""
-        return sum(at > now - seconds for at in self._times) / seconds
+    def rate(self, now: float, seconds: float, since: float = 0.0) -> float:
+        """Words a second: singing has about 0.9, talk 2.5, whatever is sung or said. None from before `since` count."""
+        return sum(at > max(now - seconds, since) for at in self._times) / seconds
 
     def last(self) -> float | None:
         return self._times[-1] if self._times else None
