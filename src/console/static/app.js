@@ -202,8 +202,8 @@ function armedWords(event) {
 
 const SOUND_RATE = 16_000;
 /** Sound kept ready, seconds, so that an uneven network is not heard; and the most, before it is thrown away. */
-const SOUND_READY = 0.12;
-const SOUND_MOST = 0.6;
+const SOUND_READY = 0.3;
+const SOUND_MOST = 0.8;
 /** Seeker passes sound on in pieces of this many seconds, each once it is over. */
 const SOUND_PIECE = 0.1;
 
@@ -240,7 +240,8 @@ async function playSound(context, signal) {
     for (let i = 0; i < count; i += 1) samples[i] = view.getInt16(2 * i, true) / 32768;
     const now = context.currentTime;
     if (next > now + SOUND_MOST) continue; // too far behind: leave this piece out
-    if (next < now) next = now + SOUND_READY;
+    // On a whole sample: a piece that starts between two is interpolated, and clicks where it meets the next.
+    if (next < now) next = Math.ceil((now + SOUND_READY) * SOUND_RATE) / SOUND_RATE;
     const source = context.createBufferSource();
     source.buffer = buffer;
     source.connect(context.destination);
@@ -261,7 +262,9 @@ function listenAlong() {
     listenWords('');
     return;
   }
-  const context = new AudioContext();
+  // At the sound's own rate, so that the browser converts the whole stream at once. At the device's rate it
+  // would convert each piece by itself, and every join, ten a second, would be a click.
+  const context = new AudioContext({ sampleRate: SOUND_RATE });
   const controller = new AbortController();
   listening.on = true;
   listening.stop = () => {

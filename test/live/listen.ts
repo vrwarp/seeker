@@ -151,7 +151,13 @@ const NO_USAGE: BrainUsage = {
 export async function listen(
   endpoint: LiveEndpoint,
   variant: Variant = DEFAULT_VARIANT,
-  options: { recording?: string; verbose?: (line: string) => void; clock?: Clock } = {},
+  options: {
+    recording?: string;
+    verbose?: (line: string) => void;
+    clock?: Clock;
+    /** The other side is the stand-in, which answers every frame: the audio waits for it. */
+    standIn?: boolean;
+  } = {},
 ): Promise<ListenResult> {
   const speech = options.recording ? null : await loadReader(variant.reader);
   if (!speech && !options.recording) throw new Error('test/live/fixtures/reader.wav is missing');
@@ -165,6 +171,7 @@ export async function listen(
     ...(speech ? { pcm: speech.pcm } : {}),
     ...(file ? { inner: file } : {}),
     ...(options.clock ? { clock: options.clock } : {}),
+    ...(options.standIn ? { answered: () => result.events['output.audio.append'] ?? 0 } : {}),
   });
 
   const result: ListenResult = {

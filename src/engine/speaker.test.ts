@@ -75,10 +75,11 @@ interface Setup {
   /** `false`: as it is without the setting. */
   speaker?: false | Partial<SpeakerSlidesOptions>;
   reader?: FakeReader;
+  own?: ReturnType<typeof decks>;
 }
 
-async function begin({ armed = true, speaker = {}, reader = new FakeReader() }: Setup = {}) {
-  const presenter = new MemoryPresenter(decks());
+async function begin({ armed = true, speaker = {}, reader = new FakeReader(), own = decks() }: Setup = {}) {
+  const presenter = new MemoryPresenter(own);
   const clock = new ManualClock();
   const guide = new TestGuide();
   const budget = new Budget(0.25);
@@ -591,6 +592,110 @@ describe('when it does not work', () => {
     expect(r.errors()).toEqual([]);
     await r.say('there is a picnic', 5);
     expect(r.shown().at(-1)).toBe('news 1');
+  });
+});
+
+describe('with the follower on this computer', () => {
+  const slides = [
+    { text: 'Welcome to our Sunday service' },
+    { text: 'Picnic in the park, Saturday noon' },
+    { text: 'Choir rehearsal, Tuesday evening' },
+  ];
+  const picnic = 'on saturday a picnic in the park';
+  const text = ['Good morning.', 'Our picnic. Bring a sandwich and a frisbee.'];
+  const own = [song('alpha'), { id: 'news', title: 'Announcements', slides }, decks()[2]!, song('gamma')];
+  const noKey = async () => {
+    throw new SpeakerError('there is no key');
+  };
+
+  it('goes on without the model when there is no key, and says so', async () => {
+    const onThisComputer = { text: async () => null };
+    const r = await begin({ own, speaker: { reader: noKey, onThisComputer } });
+    await r.announce();
+    await r.say(picnic, 3);
+    expect(r.shown().at(-1)).toBe('news 1');
+    expect(r.errors()).toEqual(['The slides are followed on this computer alone: there is no key']);
+    expect(r.guide.told).toEqual([]); // the listener listens for the sermon
+  });
+
+  it('leaves it to the model while it answers, when there is no text', async () => {
+    const r = await begin({ own, speaker: { onThisComputer: { text: async () => null } } });
+    await r.announce();
+    r.reader.always = null;
+    await r.say(picnic, 5);
+    expect(r.shown().at(-1)).toBe('news 0');
+    r.reader.always = new SpeakerError('no answer');
+    await r.say(picnic, 5);
+    expect(r.shown().at(-1)).toBe('news 1');
+    expect(r.errors()[0]).toContain('Until it does, the slides are followed on this computer alone');
+  });
+
+  it('decides when it has the text, which the model does not get', async () => {
+    const r = await begin({ own, speaker: { onThisComputer: { text: async () => text } } });
+    await r.announce();
+    r.reader.answers = [2]; // enough for the model alone
+    r.reader.always = 1;
+    await r.say('good morning');
+    expect(r.shown().at(-1)).toBe('news 0');
+    r.reader.always = null;
+    await r.say('bring a sandwich and a frisbee', 3);
+    expect(r.shown().at(-1)).toBe('news 1');
+    expect(JSON.stringify(r.reader.asked.map(({ slides: sent, about }) => [sent, about]))).not.toContain(
+      'frisbee',
+    );
+  });
+
+  it('asks the model by the slide it would show itself, until a person moves', async () => {
+    const r = await begin({ own, speaker: { onThisComputer: { text: async () => text } } });
+    await r.announce();
+    r.reader.always = 1;
+    await r.say('bring a sandwich and a frisbee to the picnic in the park on saturday', 4);
+    expect(r.shown().at(-1)).toBe('news 1');
+    expect(r.reader.asked.at(-1)!.question).toMatch(/^On the screen: slide 1, for 0 min [6-9] s/);
+    r.reader.answers = [2];
+    r.reader.always = 2;
+    await r.say('bring a sandwich', 2);
+    expect(r.reader.asked.at(-1)!.question).toMatch(/^On the screen: slide 2, for 0 min 2 s/);
+    r.presenter.operatorGoTo(2);
+    await r.say('the choir', 4);
+    expect(r.reader.asked.at(-1)!.question).toContain('On the screen: slide 3,');
+  });
+
+  it('still hands over to the sermon by the model\u2019s answers', async () => {
+    const r = await begin({ own, speaker: { onThisComputer: { text: async () => text } } });
+    await r.announce();
+    r.reader.always = 4;
+    await r.say('there was a man who had two sons', 3);
+    expect(r.shown().at(-1)).toBe('talk 0');
+  });
+
+  it('lets a person go first, and does not go back to the slide they left', async () => {
+    const r = await begin({ own, speaker: { reader: noKey, onThisComputer: { text: async () => text } } });
+    await r.announce();
+    await r.say(picnic, 3);
+    r.presenter.operatorGoTo(2);
+    await r.say(picnic, 10);
+    expect(r.presenter.screen.index).toBe(2);
+  });
+
+  it('says what is wrong with the text and goes on without it', async () => {
+    const broken = async () => {
+      throw new Error('the text is old');
+    };
+    const r = await begin({ own, speaker: { onThisComputer: { text: broken } } });
+    await r.announce();
+    r.reader.always = 2;
+    await r.say('there is a picnic');
+    expect(r.shown().at(-1)).toBe('news 1');
+    expect(r.notes()).toContain('The slides are followed without it: the text is old');
+  });
+
+  it('stops with the announcements', async () => {
+    const r = await begin({ own, speaker: { reader: noKey, onThisComputer: { text: async () => text } } });
+    await r.announce();
+    await r.sing('gamma', 0);
+    await r.say(picnic, 5);
+    expect(r.shown().at(-1)).toBe('gamma 0');
   });
 });
 

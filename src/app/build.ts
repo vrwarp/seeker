@@ -37,6 +37,7 @@ import { OrdoPresenter } from '../presenter/ordo.ts';
 import { ProPresenterPresenter } from '../presenter/propresenter.ts';
 import { ClaudeReader, readKey } from '../speaker/claude.ts';
 import { Budget, SpeakerSlides } from '../speaker/follower.ts';
+import { readParagraphs } from '../speaker/text.ts';
 import { FolderPictures, PresenterPictures, shrink } from '../speaker/pictures.ts';
 import { AtSlideEndTimekeeper } from '../timekeeper/at-slide-end.ts';
 
@@ -193,7 +194,7 @@ export async function buildPlan(config: SeekerConfig): Promise<PlanDraft> {
 
 /** What follows the slides of the announcements. The key is read when they begin, not before. */
 export function buildSpeaker(config: AnnouncementsConfig, presenter: Presenter): SpeakerSlides {
-  const { keyEnv, keyFile, maxUsd, pictures, withoutPictures } = config;
+  const { keyEnv, keyFile, maxUsd, pictures, text, withoutPictures } = config;
   return new SpeakerSlides({
     parts: ['announcements'],
     reader: async () =>
@@ -203,6 +204,7 @@ export function buildSpeaker(config: AnnouncementsConfig, presenter: Presenter):
     shrink,
     budget: new Budget(maxUsd),
     withoutPictures: withoutPictures === 'words',
+    onThisComputer: { text: async () => (text ? readParagraphs(text) : null) },
   });
 }
 

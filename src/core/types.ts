@@ -446,7 +446,7 @@ export interface SpeakerReport {
   index: number | null;
   /** It named a slide of the sermon: the announcements are over. */
   sermon?: true;
-  /** The one that was up when it was asked. */
+  /** The one that the question named as up. */
   shown: number;
   /** The screen or the part of the service had changed before it came, so nothing was done with it. */
   late?: true;
