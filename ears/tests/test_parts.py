@@ -3,6 +3,7 @@ from seeker_ears.parts import ANNOUNCEMENTS, BACK, BLESSING, COMMUNION, END, OFF
 TALK = "so when you think about it there is a story here that all of us have heard before and"
 PRAYER = "let us pray heavenly father we thank you for your word and we ask that you would be with us lord"
 AMEN = "in jesus name we pray amen"
+WORD_NEXT = "before we dive into the word would you bow your heads and pray with me"
 
 
 class Day:
@@ -93,8 +94,12 @@ def test_planned_announcements_come_first():
     assert day.found == [ANNOUNCEMENTS]
     day.talk(120)
     assert day.found == [ANNOUNCEMENTS]
+    day.say(WORD_NEXT)
     day.say(PRAYER)
     day.say(AMEN)
+    day.quiet(2)
+    assert day.found == [ANNOUNCEMENTS]
+    day.say("have you ever lost your keys")
     assert day.found == [ANNOUNCEMENTS, SERMON]
 
 
@@ -112,9 +117,6 @@ def test_one_prayer_starts_one_part():
         assert day.found == [ANNOUNCEMENTS], amen
         day.talk(60)
         assert day.found == [ANNOUNCEMENTS], amen
-        day.say(PRAYER)
-        day.say(AMEN)
-        assert day.found == [ANNOUNCEMENTS, SERMON], amen
 
 
 def announced(**more) -> Day:
@@ -122,39 +124,37 @@ def announced(**more) -> Day:
     day.song(0)
     day.song(1)
     day.say("good morning my name is somebody and i have a few announcements")
-    day.parts.leave_sermon(True, day.now)
     return day
 
 
-def test_no_prayer_begins_the_sermon_while_somebody_else_listens_for_it():
+def test_no_prayer_alone_begins_the_sermon_in_announcements():
     day = announced()
     for end in (AMEN, "amen", "in the name of jesus"):
-        day.talk(200)
+        day.talk(120)
         day.say(PRAYER)
         day.say(end)
         day.quiet(12)
-    day.talk(120)  # more than ten minutes by now
+    day.talk(20)
     assert day.found == [ANNOUNCEMENTS]
-    day.talk(600)
-    assert day.found == [ANNOUNCEMENTS, SERMON]  # too long for announcements, whoever listens
-
-
-def test_a_prayer_begins_it_again_once_nobody_else_listens():
-    day = announced()
-    day.talk(60)
-    day.say(PRAYER)
-    day.say(AMEN)
-    day.parts.leave_sermon(False, day.now)
-    day.talk(60)
+    day.talk(300)
     assert day.found == [ANNOUNCEMENTS]
-    day.say(PRAYER)
-    day.say(AMEN)
+    day.talk(240)  # more than a quarter of an hour by now
     assert day.found == [ANNOUNCEMENTS, SERMON]
+
+
+def test_a_quarter_of_an_hour_of_talk_is_not_the_sermon_while_somebody_else_listens_for_it():
+    day = announced()
+    day.parts.leave_sermon(True, day.now)
+    day.talk(1000)
+    assert day.found == [ANNOUNCEMENTS]
+    day.talk(220)
+    assert day.found == [ANNOUNCEMENTS, SERMON]  # too long for announcements, whoever listens
 
 
 def test_a_moment_without_the_other_listener_does_not_end_long_announcements():
     day = announced()
-    day.talk(700)
+    day.parts.leave_sermon(True, day.now)
+    day.talk(1000)
     day.parts.leave_sermon(False, day.now)
     day.talk(40)
     day.parts.leave_sermon(True, day.now)

@@ -12,7 +12,7 @@ In, one after another: a byte for the kind, four for the length (little-endian),
        {"type": "moved", "song": 1, "slide": 3}, {"type": "screen", "song": 1, "slide": 3}, the latter with a song of
        null when something else is up. {"type": "part", "part": "sermon"}: a person opened what belongs to it, or
        with an `at`, it has been so since then.
-       {"type": "leave", "on": true}: the sermon after the announcements begins when a part says so, not by a prayer
+       {"type": "leave", "on": true}: somebody else listens for the sermon after the announcements as well
        {"type": "add", "song": {"song": 7, "slides": ..., ...}}: one nobody planned, and it is next
   `A`: eight bytes, the time of its first sample on the sound's clock in ms (a double), then 16 kHz mono PCM16.
 

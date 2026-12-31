@@ -208,9 +208,8 @@ brain:
   Pictures are made small with ffmpeg, which has to be installed.
 - **A person goes first.** After they move a slide, Seeker does nothing for five seconds and goes on from there.
 - **It also notices when the sermon begins**, and opens its deck: two answers in a row that name one of the sermon's
-  first slides. An amen in the middle of the announcements no longer does it. The old ways take over while Anthropic doesn't
-  answer, or if ordo has no picture of those two slides: a prayer, or ten minutes of talk. Opening the sermon yourself always
-  works.
+  first slides. The listener on this computer watches for it too, and whichever is first counts. If ordo has no picture of
+  those two slides, or Anthropic doesn't answer, the listener does it alone. Opening the sermon yourself always works.
 - **It ends** when the sermon begins or Seeker opens the next song. An answer that comes after that is not used.
 - **If anything fails**, the slide stays as it is and the console and journal say why (a single
   answer that fails is in the journal only): no key, no network, a slow answer, the
