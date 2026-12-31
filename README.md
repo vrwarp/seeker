@@ -289,7 +289,7 @@ key or the money is used up, the slide stays as it is, the console says why, and
 
 If Claude doesn't answer twice in a row, Seeker bridges the gap with what it hears on this computer, and the console says so. A
 Bible passage is still followed as it is read, and the very next slide comes up when most of its words were spoken. It never
-skips a slide, so it gets stuck where the speaker leaves one out or a slide has fewer than three words. That helps for some minutes
+skips a slide or goes back, so it gets stuck where the speaker leaves one out or a slide has fewer than three words. That helps for some minutes
 ([results](docs/research/speaker-slides/README.md#when-the-model-does-not-answer)); it is no way to do a whole sermon without
 internet. When Claude answers again, it goes on from the slide that is up.
 

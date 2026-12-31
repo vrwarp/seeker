@@ -241,24 +241,25 @@ Most of the gain in the first row is one sermon whose follower happened to go as
 After two failures in a row Seeker bridges the gap with the words it hears on this computer. The slide on the screen becomes its
 place, and only two things move it on:
 
-- a passage that is read aloud, as above. Now the slide stays when the reading is over;
+- a passage that is read aloud, as above, but only on to the next slide. Now that slide stays when the reading is over;
 - the very next slide, when it is no such passage, has at least three words, and at least 70 % of them were said in their order in
   the last 15 seconds. That is looked at every two seconds.
 
-It skips no slide. Jumps, and stepping over slides that are only a picture, were tried and gave too many wrong slides. With the
+It skips no slide and goes back to none. A first version went back inside a passage when verses were read again, and stayed there
+until the model answered; without that it was right 1 to 5 points more often. Jumps, and stepping over slides that are only a picture, were tried and gave too many wrong slides. With the
 model's first answer the usual rules go on from there, with the words that were heard meanwhile. A person's click wins as ever.
 
 Seeker's own code on 58 recorded sermons, with outages of 3 and 10 minutes put in at two places wherever there was room, 221 in all:
 
 | During the outage, two halves of the sermons | Slide stays (before) | Bridge          |
 | -------------------------------------------- | -------------------: | --------------: |
-| 3 minutes: on the operator's slide           |         32 % and 39 % |   63 % and 64 % |
+| 3 minutes: on the operator's slide           |         32 % and 39 % |   64 % and 65 % |
 | 3 minutes: ahead of the operator             |           8 % and 8 % |    9 % and 12 % |
-| 10 minutes: on the operator's slide          |         16 % and 15 % |   53 % and 53 % |
+| 10 minutes: on the operator's slide          |         16 % and 15 % |   58 % and 56 % |
 | 10 minutes: ahead of the operator            |           3 % and 4 % |     5 % and 7 % |
 
 - In the five minutes after the outage it was 3 to 4 points more often right than without, with recorded answers of the model.
-  With live answers, on twelve sermons, it was right 62 % of the time against 58 %. One sermon made most of that difference.
+  With live answers, on twelve sermons and with that first version, it was right 62 % of the time against 58 %. One sermon made most of that difference.
 - Without an outage it changes nothing: the same slides at the same times on all 58.
 
 What that does not say: these sermons had all been used before, so this is no fair test. The outages were made up, and every

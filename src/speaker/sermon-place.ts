@@ -12,7 +12,7 @@
  * came up for a verse that was only mentioned would then stay for minutes.
  *
  * While the model does not answer there is nobody to ask. Then the slide on the screen is the place, and the words alone
- * take it on: a passage that is read, or the very next slide once most of it was said. It never skips one.
+ * take it on to the very next slide: when a passage goes on there, or once most of it was said. It never skips one or goes back.
  */
 
 import { Reading } from './reading.ts';
@@ -144,9 +144,10 @@ export class SermonPlace {
     for (const word of tokensOf(text)) {
       const up = this.screen(at);
       const read = this.#reading.hear(word, at, up);
-      if (read !== null && read !== this.#left && mayRead) {
-        if (!alone) this.#aloud = read;
-        else if (read !== this.#now) this.#moveAlone(read, at);
+      // Alone only on by one: nobody would call it back from a verse that is just read again.
+      if (read !== null && read !== this.#left && mayRead && (!alone || read === this.#now + 1)) {
+        if (alone) this.#moveAlone(read, at);
+        else this.#aloud = read;
         if (read !== up) this.#left = null;
       }
       this.#heard.push({ at, word });

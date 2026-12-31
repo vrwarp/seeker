@@ -203,6 +203,16 @@ describe('without the model', () => {
     expect(later.now).toBe(4);
   });
 
+  it('does not go back when a verse is read again, as it does with the model', () => {
+    const again = (alone: boolean) => {
+      const place = new SermonPlace(deck, kinds, 6, 0);
+      for (const word of PSALM.split(' ').slice(2)) place.hear(word, 1000, true, alone);
+      return place.screen(1000);
+    };
+    expect(again(false)).toBe(5);
+    expect(again(true)).toBe(6);
+  });
+
   it('begins from the slide on the screen, also when that was up only for a reading', () => {
     const place = new SermonPlace(deck, kinds, 4, 0);
     for (const word of PSALM.split(' ').slice(2)) place.hear(word, 1000, true);
