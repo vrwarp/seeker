@@ -51,3 +51,9 @@ def test_it_begins_at_the_first_mark_and_not_at_the_title():
 def test_what_is_said_for_a_word_of_the_script():
     lexicon = Lexicon(["main"], together(None, SPEAKER.said))
     assert lexicon.hear("idea")[0][1] > 100 and not Lexicon(["main"]).hear("idea")
+
+
+def test_a_word_that_was_clipped_is_understood():
+    whole = announced("let us look at verse eight")
+    assert whole and announced("let us look at erse eight") == whole
+    assert announced("let us look at verse eighteen") == []

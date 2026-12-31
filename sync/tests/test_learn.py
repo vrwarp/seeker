@@ -1,3 +1,5 @@
+from collections import Counter
+
 from seeker_sync.follower import Follower
 from seeker_sync.learn import Seen, load, look, meanings
 from seeker_sync.script import from_text
@@ -40,3 +42,11 @@ def test_it_is_kept_in_files(tmp_path):
     taught().save(tmp_path / "library" / "one.json")
     assert load(tmp_path / "library") == meanings([taught()])
     assert not load(tmp_path / "nothing").means
+
+
+def test_an_everyday_word_has_to_be_there_nearly_every_time():
+    def seen(times, word):
+        return Seen(times={"q": 10}, among={"q": 20}, said={"other": 1000}, words={"q": Counter({word: times})})
+
+    assert "q" in meanings([seen(5, "captain")]).means and "q" not in meanings([seen(5, "so")]).means
+    assert "q" in meanings([seen(9, "so")]).means

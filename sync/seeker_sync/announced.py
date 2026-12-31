@@ -6,10 +6,11 @@ from collections import deque
 from collections.abc import Sequence
 
 from .script import Mark
-from .shorthand import Lexicon, number, plain
+from .shorthand import ONES, TEENS, TENS, Lexicon, number, plain
 
 AHEAD = 60
 """So many words of the script ahead at most is the reading that is announced."""
+COUNTED = {*ONES, *TEENS, *TENS}
 LABEL = re.compile(r"(?:(?P<book>.*?)\s)?(?:(?P<chapter>\d{1,3}):)?(?P<verse>\d{1,3})\D?.*")
 
 
@@ -33,16 +34,16 @@ class Announced:
             if not at < mark.first <= at + AHEAD:
                 continue
             of = _after(said, ("chapter",))
-            if of is not None and chapter and said[of:][: len(chapter)] != chapter:
+            if of is not None and chapter and not _same(said[of:][: len(chapter)], chapter):
                 continue  # another passage, only mentioned
-            if (begins := _after(said, ("verse", "verses"))) is not None and said[begins:] == verse:
+            if (begins := _after(said, ("verse", "verses"))) is not None and _same(said[begins:], verse):
                 return mark
             first = not any(c == chapter and m.first < mark.first for m, _, c, _ in self._next)
             if (
                 first
                 and book
                 and of is not None
-                and said[of:] == chapter
+                and _same(said[of:], chapter)
                 and self._named(book, said[max(0, of - 4) : of - 1])
             ):
                 return mark
@@ -52,6 +53,15 @@ class Announced:
         return any(self._books.distinct[k] == book for word in said for k, _ in self._books.hear(word))
 
 
+def _same(said: list[str], meant: list[str]) -> bool:
+    """The end of a number is often clipped: "sevent" is seventeen."""
+    return len(said) == len(meant) and all(
+        one == other or (len(one) > 4 and one not in COUNTED and other.startswith(one))
+        for one, other in zip(said, meant)
+    )
+
+
 def _after(said: list[str], names: tuple[str, ...]) -> int | None:
     """Where the words after the last of these begin."""
+    names = (*names, *(name[1:] for name in names))  # and so is the beginning: "erse twelve"
     return next((i + 1 for i in range(len(said) - 1, -1, -1) if said[i] in names), None)

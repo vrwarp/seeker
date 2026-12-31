@@ -95,6 +95,8 @@ def _passed(script: Script, way: list[tuple[int, int]]) -> list[int]:
 SOON = 6
 TIMES = 3
 SHARE = 0.2
+USUAL, USUAL_SHARE = 7e-4, 0.7
+"""A word that is said so often, such as "so", is near anything. It has to be there nearly every time."""
 LIFT = 5.0
 SPARE = 0.2
 
@@ -111,7 +113,7 @@ def meanings(seen: Iterable[Seen]) -> Learned:
             for word, count in words.items()
             if word != piece
             and count >= TIMES
-            and count / times >= SHARE
+            and count / times >= (USUAL_SHARE if often.get(word, RARE) >= USUAL else SHARE)
             and count >= LIFT * (among * often.get(word, RARE) + SPARE)
         }
         if fits:

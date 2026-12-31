@@ -1,15 +1,11 @@
-from pathlib import Path
-
 import numpy as np
 
-from seeker_sync.conventions import load
-from seeker_sync.follower import FRESH, MID_SENTENCE, UNREAD, Follower
+from seeker_sync.follower import FRESH, MID_SENTENCE, Follower
 from seeker_sync.leads import Lately, count, tell
 from seeker_sync.learn import Seen, look, meanings
 from seeker_sync.script import from_text
 from seeker_sync.shorthand import Learned
 
-SPEAKER = load(Path(__file__).parent.parent / "examples" / "speaker.yaml")
 SCRIPT = """Zebra climbs mountains under orange clouds
 [[Giraffe swims rivers]]
 Elephant paints castles
@@ -76,20 +72,16 @@ def test_a_lead_brings_the_next_mark_up():
     assert after({}) < mark == after({"so look": 9.0})
 
 
-def test_marks_are_seldom_passed_in_mid_sentence_or_with_verses_nobody_announced():
-    script = from_text(
-        SCRIPT + "[[[15:3-7]]]\nPenguin builds bridges\n",
-        "x",
-        load(Path(__file__).parent.parent / "examples" / "speaker.yaml"),
-    )
+def test_marks_are_seldom_passed_in_mid_sentence():
+    script = from_text(SCRIPT, "x")
     follower = Follower(script)
     follower.hear("So")
-    first, verses = (int(np.searchsorted(follower._words, mark.first)) + 1 for mark in script.marks)
+    first = int(np.searchsorted(follower._words, script.marks[0].first)) + 1
 
     def way():
-        return list(follower._passing(np.array([first - 1, first, verses]), np.array([[first - 2]] * 3))[:, 0])
+        return list(follower._passing(np.array([first - 1, first]), np.array([[first - 2]] * 2))[:, 0])
 
-    assert script.marks[1].reading and way() == [1, 1, UNREAD]
+    assert way() == [1, 1]
     for _ in range(FRESH + 1):
         follower.hear("well")
-    assert way() == [1, MID_SENTENCE, UNREAD * MID_SENTENCE]
+    assert way() == [1, MID_SENTENCE]

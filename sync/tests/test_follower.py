@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import numpy as np
+
 from seeker_sync.follower import Follower
 from seeker_sync.script import read
 
@@ -95,3 +97,14 @@ def test_off_script_is_told_and_the_place_is_held():
     assert follower.off > 30 and abs(follower.word - before) < 12
     follow("a sheep does not find its own way home it doesn't even know that it's lost", follower)
     assert follower.off == 0 and follower.word > before
+
+
+def test_it_goes_far_only_when_it_is_sure():
+    follower = follow(upto("until he finds it"))
+    before, far = follower._shown, follower._size - 5
+    for likely, there in ((0.3, before), (0.7, far)):
+        follower._belief = np.full(follower._size, (1 - likely) / follower._size)
+        follower._belief[far] += likely
+        for _ in range(follower.habits.wait + 1):
+            follower._settle()
+        assert follower._shown == there

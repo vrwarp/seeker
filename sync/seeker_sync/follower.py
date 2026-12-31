@@ -76,12 +76,8 @@ MID_SENTENCE = 0.4
 """A new point seldom begins there: how likely a mark is passed then, beside how likely it is otherwise."""
 FRESH = 4
 """So many words after a sentence began it is not yet its middle."""
-UNREAD = 0.2
-"""The same for verses that were neither announced nor read: they are often spoken of before they are shown."""
 LEADS, LEADS_SHARE, LEADS_NEAR = 8.0, 0.5, 20
 """When the last words speak so much for a new slide, and its mark is among so many words ahead, that counts too."""
-UNLED = 0.6
-"""And how likely a mark is passed when they speak against one."""
 READ_BACK = 30
 NEAR = 12
 FAR = 60
@@ -90,6 +86,9 @@ CUT = 150
 TELLING = 20.0
 """A word tells the place when it is so many times likelier there than anywhere."""
 WORTH_SHOWING = 0.2
+FAR_SURE = 0.5
+"""It moves far only when it is so sure of the new place. In a prayer, say, no place is likely, and the likeliest means
+nothing."""
 
 
 class Follower:
@@ -119,12 +118,9 @@ class Follower:
         self._reading: Reading | None = None
         self._announced = Announced(script.marks)
         self._lately, self._leads = Lately(), (learned.leads if learned else {})
-        self._speaks = 0.0
-        """How much the last words speak for a new slide."""
         firsts = [mark.first for mark in script.marks]
         self._passed = np.concatenate([[0], np.searchsorted(firsts, self._words, side="right")])
         """For each place, how many marks are before it."""
-        self._verses = np.array([False, *(bool(mark.reading) for mark in script.marks)])
         self._start(0)
 
     def slides(self, of_marks: Sequence[Sequence[str]]) -> None:
@@ -181,7 +177,6 @@ class Follower:
         for piece in pieces(spoken):
             word = plain(piece)
             self._lately.hear(piece)
-            self._speaks = sum(self._leads.get(sign, 0.0) for sign in self._lately.signs())
             announced = self._announced.hear(word, self.word) if ANNOUNCED_SHARE else None
             if not self._read(word):
                 self._hear(word)
@@ -193,7 +188,7 @@ class Follower:
 
     def _led(self) -> None:
         """What was just said may lead into the next slide."""
-        if self._speaks <= LEADS:
+        if not self._leads or sum(self._leads.get(sign, 0.0) for sign in self._lately.signs()) <= LEADS:
             return
         ahead = next((mark for mark in self._marks if mark.first > self.word), None)
         if ahead and ahead.first - self.word <= LEADS_NEAR:
@@ -201,10 +196,8 @@ class Follower:
 
     def _passing(self, at: np.ndarray, origins: np.ndarray) -> np.ndarray:
         """How likely it is, beside otherwise, that a mark was passed on the way to each place `at`."""
-        now = self._passed[at]
-        likely = np.where(self._verses[now], UNREAD, 1.0) * (1.0 if self._lately.since <= FRESH else MID_SENTENCE)
-        likely *= UNLED if self._speaks < 0 else 1.0
-        return np.where(now[:, None] > self._passed[origins], likely[:, None], 1.0)
+        likely = 1.0 if self._lately.since <= FRESH else MID_SENTENCE
+        return np.where(self._passed[at][:, None] > self._passed[origins], likely, 1.0)
 
     def _read(self, word: str) -> bool:
         """Whether it was read from the screen, where words of the script say nothing about the place."""
@@ -286,9 +279,12 @@ class Follower:
         patience = self.habits.wait if abs(step) > FAR else self.habits.steady if step < 0 else 0
         if -FAR <= step < 0 and self._passed[at] < self._passed[self._shown]:
             patience = 0  # a slide that came too early is worse than a step back
-        self._waited = self._waited + 1 if patience else 0
-        if self._waited == 0 or self._waited > patience:
+        if abs(step) > FAR and around[middle] < FAR_SURE:
+            self._waited = 0  # it can only be guessed
+        elif patience == 0 or self._waited >= patience:
             self._shown, self._waited = at, 0
+        else:
+            self._waited += 1
         self._sure = float(total[high[self._shown]] - total[low[self._shown]])
         apart = np.abs(np.arange(self._size) - self._shown) > FAR
         self._guess = int(np.where(apart, around, 0.0).argmax())
