@@ -141,6 +141,30 @@ def test_the_sermon_is_left_to_somebody_else_and_taken_up_again():
         assert server._service.parts.sermon_left is on
 
 
+def test_the_second_ear_listens_only_in_the_announcements_and_the_service_goes_on_without_it():
+    asked, sent = [], []
+
+    class Ear:
+        def hear(self, end, sound):
+            asked.append(end)
+            if len(asked) == 2:
+                raise RuntimeError("no memory")
+            return []
+
+        def rest(self):
+            pass
+
+    server = Server(lambda sound: None, sent.append, words=Heard(), second=Ear())
+    server.order(whole(announcements=True))
+    second(server, 0)
+    server.order({"type": "part", "part": "announcements"})
+    for at in range(1, 80):
+        second(server, at)
+    assert asked == [61_000, 62_000]  # a minute after they have begun
+    assert [m["message"] for m in sent if m["type"] == "error"] == ["the second ear is off: RuntimeError: no memory"]
+    assert len([m for m in sent if m["type"] == "service"]) == 80
+
+
 def test_a_whole_service_needs_the_word_recognizer():
     server = Server(lambda sound: None, lambda message: None)
     with pytest.raises(ValueError, match="--service"):
