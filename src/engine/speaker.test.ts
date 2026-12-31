@@ -645,6 +645,22 @@ describe('with the follower on this computer', () => {
     );
   });
 
+  it('asks the model by the slide it would show itself, until a person moves', async () => {
+    const r = await begin({ own, speaker: { onThisComputer: { text: async () => text } } });
+    await r.announce();
+    r.reader.always = 1;
+    await r.say('bring a sandwich and a frisbee to the picnic in the park on saturday', 4);
+    expect(r.shown().at(-1)).toBe('news 1');
+    expect(r.reader.asked.at(-1)!.question).toMatch(/^On the screen: slide 1, for 0 min [6-9] s/);
+    r.reader.answers = [2];
+    r.reader.always = 2;
+    await r.say('bring a sandwich', 2);
+    expect(r.reader.asked.at(-1)!.question).toMatch(/^On the screen: slide 2, for 0 min 2 s/);
+    r.presenter.operatorGoTo(2);
+    await r.say('the choir', 4);
+    expect(r.reader.asked.at(-1)!.question).toContain('On the screen: slide 3,');
+  });
+
   it('still hands over to the sermon by the model\u2019s answers', async () => {
     const r = await begin({ own, speaker: { onThisComputer: { text: async () => text } } });
     await r.announce();

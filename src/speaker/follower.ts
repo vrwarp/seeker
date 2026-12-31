@@ -252,6 +252,13 @@ class Run implements SpeakerRun {
   #left: number | null = null;
   /** Counts what happened on the screen: an answer to a question from before is of no use. */
   #turn = 0;
+  /**
+   * The slide the questions name as the one on the screen. Where this computer decides, it is the one the model itself
+   * would show: its answers were measured that way, and stay evidence of their own.
+   */
+  #named: { at: number; since: number } | null = null;
+  /** Counts how often that was set anew from the screen: an answer to a question from before is of no use. */
+  #namedAnew = 0;
 
   #asking = false;
   #failures = 0;
@@ -313,8 +320,13 @@ class Run implements SpeakerRun {
     this.#at = position;
     this.#since = this.#context.clock.now();
     this.#turn += 1;
-    this.#votes.clear();
     this.#wish = null;
+    // A slide this computer decided on changes nothing for the model; a person's does.
+    if (!this.#loose?.leads || byPerson || position === null || this.#named === null) {
+      this.#named = position === null ? null : { at: position, since: this.#since };
+      this.#namedAnew += 1;
+      this.#votes.clear();
+    }
     if (byPerson && position !== null) this.#loose?.place.is(position);
     if (position === null) this.#listens(false);
   }
@@ -345,7 +357,7 @@ class Run implements SpeakerRun {
       this.#write();
       const now = this.#context.clock.now();
       if (!this.#news || this.#asking || now < this.#notBefore || this.#context.yielding()) continue;
-      if (this.#asked && !this.#alone && this.#at !== null) void this.#ask(this.#asked, this.#at);
+      if (this.#asked && !this.#alone && this.#named) void this.#ask(this.#asked, this.#named);
     }
   }
 
@@ -382,10 +394,11 @@ class Run implements SpeakerRun {
     while (this.#lately[0] && this.#lately[0].at <= now - this.#rules.repeatMs) this.#lately.shift();
   }
 
-  async #ask({ reader, slides, about }: Asked, at: number): Promise<void> {
+  async #ask({ reader, slides, about }: Asked, named: { at: number; since: number }): Promise<void> {
+    const { at } = named;
     const { clock } = this.#context;
     const { signal } = this.#abort;
-    const up = Math.floor((clock.now() - this.#since) / 1000);
+    const up = Math.floor((clock.now() - named.since) / 1000);
     const question: SpeakerQuestion = {
       rules: this.#rules,
       slides,
@@ -404,21 +417,21 @@ class Run implements SpeakerRun {
       this.#giveUp(`the $${this.#budget.mostUsd.toFixed(2)} for this service are spent`);
       return;
     }
-    const turn = this.#turn;
+    const namedAnew = this.#namedAnew;
     const started = clock.now();
     this.#asking = true;
     this.#news = false;
     try {
       const answer = await reader.ask(question, signal);
       this.#budget.add(answer.usage.costUsd);
-      const late = signal.aborted || turn !== this.#turn;
+      const late = signal.aborted || namedAnew !== this.#namedAnew;
       this.#report(answer, at, clock.now() - started, late);
       if (signal.aborted) return;
       if (this.#failures > 1) this.#context.note('Anthropic answers again: the slides are followed');
       this.#failures = 0;
       if (about && !late) this.#listens(true);
       if (answer.usage.promptTokens > MOST_TOKENS) this.#giveUp('there is too much to send by now');
-      else if (!late && answer.slide !== null) await this.#answered(at, answer.slide);
+      else if (!late && answer.slide !== null) await this.#answered(named, answer.slide);
     } catch (error) {
       const failed = error instanceof SpeakerError ? error : new SpeakerError('something went wrong');
       // Whether it was charged is not known then. Better to stop too early than to spend too much.
@@ -436,16 +449,20 @@ class Run implements SpeakerRun {
     }
   }
 
-  async #answered(at: number, to: number): Promise<void> {
-    const { clock } = this.#context;
-    const now = clock.now();
-    if (to === at) this.#left = null;
-    const enough = this.#votes.count({ from: at, to, upMs: now - this.#since, before: this.#before });
+  async #answered({ at, since }: { at: number; since: number }, to: number): Promise<void> {
+    const now = this.#context.clock.now();
+    if (to === this.#at) this.#left = null;
+    const enough = this.#votes.count({ from: at, to, upMs: now - since, before: this.#before });
     if (!this.#ofSermon(to)) {
       this.#loose?.place.answer(to);
-      if (this.#loose?.leads) return;
+      if (this.#loose?.leads) {
+        if (!enough) return;
+        this.#named = { at: to, since: now };
+        this.#votes.clear();
+        return;
+      }
     }
-    if (enough) await this.#wishFor(at, to);
+    if (enough && this.#at !== null) await this.#wishFor(this.#at, to);
   }
 
   async #wishFor(at: number, to: number): Promise<void> {

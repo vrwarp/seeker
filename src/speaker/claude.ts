@@ -4,6 +4,7 @@
  */
 
 import { readFile } from 'node:fs/promises';
+import { setTimeout as wait } from 'node:timers/promises';
 import Anthropic from '@anthropic-ai/sdk';
 import type { SpeakerRules } from './rules.ts';
 
@@ -55,6 +56,8 @@ const PRICE = { input: 0.1, written: 0.125, read: 0.01, output: 0.5 };
 /** Tokens a picture of 640 by 360 takes, and the letters of a token, both rather too high a guess than too low. */
 const PICTURE_TOKENS = 450;
 const LETTERS_A_TOKEN = 3;
+/** Too many questions, or it is overloaded: that costs nothing and is often over at once. Asked once more after this. */
+const ONCE_MORE_MS = 500;
 
 /** How long the prompt is going to be, rather too high than too low. */
 export function promptTokens({ rules, slides, about = '', lines, question }: SpeakerQuestion): number {
@@ -110,7 +113,7 @@ export class ClaudeReader implements SlideReader {
       apiKey,
       authToken: null,
       baseURL: options.baseURL ?? 'https://api.anthropic.com',
-      // A question that failed is not sent again: two seconds later there is a newer one.
+      // `ask` sends a question again only when it was turned away: two seconds later there is a newer one.
       maxRetries: 0,
       // Its log can hold what was sent.
       logLevel: 'off',
@@ -120,8 +123,8 @@ export class ClaudeReader implements SlideReader {
   async ask(question: SpeakerQuestion, signal: AbortSignal): Promise<SpeakerAnswer> {
     const { rules, slides } = question;
     let message: Anthropic.Message;
-    try {
-      message = await this.#client.messages.create(
+    const send = (timeout: number) =>
+      this.#client.messages.create(
         {
           model: rules.model,
           max_tokens: rules.maxTokens,
@@ -129,8 +132,18 @@ export class ClaudeReader implements SlideReader {
           messages: [{ role: 'user', content: promptContent(question) }],
           output_config: { effort: rules.effort, format: ANSWER },
         },
-        { signal, timeout: rules.answerWithinMs },
+        { signal, timeout },
       );
+    try {
+      message = await send(rules.answerWithinMs).catch(async (error: unknown) => {
+        const turnedAway =
+          error instanceof Anthropic.APIError && (error.status === 429 || error.status === 529);
+        if (!turnedAway) throw error;
+        await wait(ONCE_MORE_MS, undefined, { signal }).catch(() => {
+          throw new Anthropic.APIUserAbortError();
+        });
+        return send(rules.answerWithinMs - ONCE_MORE_MS);
+      });
     } catch (error) {
       throw worded(error, rules);
     }
