@@ -98,6 +98,25 @@ def test_planned_announcements_come_first():
     assert day.found == [ANNOUNCEMENTS, SERMON]
 
 
+def test_one_prayer_starts_one_part():
+    """However it is heard to end: what begins the announcements does not begin the sermon as well."""
+    for amen, silence in ((AMEN, 0), ("in jesus name", 12), ("in the name of jesus christ we pray", 0), ("amen", 5)):
+        day = Day(announcements=True)
+        day.song(0)
+        day.song(1)
+        day.say(PRAYER)
+        day.say(amen)
+        day.quiet(silence)
+        day.say("so amen thank you")
+        day.talk(12)
+        assert day.found == [ANNOUNCEMENTS], amen
+        day.talk(60)
+        assert day.found == [ANNOUNCEMENTS], amen
+        day.say(PRAYER)
+        day.say(AMEN)
+        assert day.found == [ANNOUNCEMENTS, SERMON], amen
+
+
 def test_a_prayer_ends_the_sermon_but_not_an_early_one():
     day = sermon()
     for minutes in (5, 15):  # five minutes in, then twenty

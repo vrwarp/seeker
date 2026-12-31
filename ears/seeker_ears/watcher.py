@@ -3,7 +3,8 @@
 Follower, timekeeper and checks each go by a clear sign. In here some fifty small ones are put together by two learned
 models: how well each slide fits the letters and the spoken words, whether the chords are those of an earlier day, what
 usually follows, and what the follower itself believes. While people sing, the slide that is clearly likelier than the
-one shown goes up instead. In a pause, a slide that is probably wrong comes off until somebody sings again.
+one shown goes up instead. In a pause, a slide that is probably wrong comes off until somebody sings again: there the
+way of the band through the song counts too (`path.py`).
 
 Only the screen is corrected. What follows the song is not told, and goes on as if nothing had happened: so a mistake
 made here ends at the latest with the next slide.
@@ -20,6 +21,7 @@ import numpy as np
 
 from .chords import HOP_MS, NOTES, Chords, even
 from .letters import BLANK, FRAME_MS, INDEX, SPACE
+from .path import FIRST, Way
 from .session import Belief, Song
 
 MODEL = Path(__file__).with_name("watcher.npz")
@@ -31,8 +33,8 @@ VERY_SURE = 0.9
 TRIAL = 3
 UNLIKELY = 0.2
 """A slide put up here comes down when it is no likelier than that."""
-WRONG = 0.5
-WRONG_SOON = 0.6
+WRONG = 0.52
+WRONG_SOON = 0.62
 SOON_S = (3, 8)
 """So likely wrong a slide must be to come off in a pause, and how likely when it has been up for so long: then the
 band has often only not begun yet."""
@@ -51,6 +53,8 @@ CHORDS_S = 6
 CHORDS_KEPT_S = 600
 LAST_SLIDE_MS = 20_000
 """How long the last slide of an earlier recording is taken to last: only the beginnings are known."""
+JUST_S = 1.5
+"""A slide that came up so shortly before the first look at its song belongs to it."""
 WORDS_S = 10
 RIGHT_AWAY_S = 1
 """Words younger than this are left out: some of them have not come yet."""
@@ -178,6 +182,7 @@ class _Singing:
         self._followed = np.zeros((len(self.texts), len(self.texts)))
         self._recordings = len(song.earlier)
         self._before: list[_Before] = []
+        played: list[tuple[np.ndarray, list[tuple[float, int]]]] = []
         for recording in song.earlier:
             starts = [(self._find(text), at) for text, at in recording.starts]
             for (a, _), (b, _) in zip(starts, starts[1:]):
@@ -185,6 +190,9 @@ class _Singing:
                     self._followed[a, b] += 1
             if starts and len(recording.rows) >= 300:
                 self._before.append(_Before(recording.rows, starts))
+            known = sorted(((at / 1000, slide) for slide, at in starts if slide != NONE), key=lambda start: start[0])
+            played.append((recording.rows, known))
+        self.way = Way(played)
         self._up: int | None = None
         self._last = NONE
         self._seen: set[int] = set()
@@ -195,6 +203,10 @@ class _Singing:
         self.trial = 0
         self.silent = 0
         self.without_letters = 0
+
+    def second(self, now: float) -> int:
+        """Of the music that was kept of this song."""
+        return round(now - self.began) + FIRST
 
     def _find(self, text: str) -> int:
         return next((n for n, known in enumerate(self.texts) if _same(text, known)), NONE)
@@ -312,6 +324,8 @@ class Watcher:
         """What Seeker has up: the number of the song and its slide. And since when, and why."""
         self._since = -99.0
         self._why = ""
+        self._shown: list[tuple[float, int, int]] = []
+        """All that Seeker has put up of the song that is on: when, the number of the song, the slide."""
         self._instead: tuple[int, int] | None = None
         """What is up in truth, when that is another one."""
         self._taken_off = False
@@ -331,6 +345,8 @@ class Watcher:
     def shown(self, song: int, slide: int | None, now: float, why: str) -> None:
         """Seeker changes the slide. Whatever was put up here is gone with that."""
         self._up = None if slide is None else (song, slide)
+        if slide is not None:
+            self._shown.append((now, song, slide))
         self._since, self._why = now, why
         self._instead, self._taken_off, self._person = None, False, False
 
@@ -364,13 +380,15 @@ class Watcher:
             return None
         if self._song is not song or self._on is None:
             self._song, self._on = song, _Singing(song, now)
+            self._shown = [shown for shown in self._shown if shown[0] >= now - JUST_S]
         on = self._on
         if len(on.texts) < 2:
             return None
         up = on.number.get(self._up[1], NONE) if self._up and self._up[0] == number else NONE
         scores = self._scores[-HEARD - HELD : -HELD]
-        chords = self._chords.rows[-int((now - on.began + 7) * ROWS_S) :]
+        chords = self._chords.rows[-int((now - on.began + FIRST) * ROWS_S) :]
         signs = on.signs(now, scores, chords, self._words, belief, up, self._since)
+        on.way.hear(on.second(now), chords)
         letters = signs[0, _Sign.LETTERS]
         singing = letters >= SUNG
         on.silent = 0 if singing else on.silent + 1
@@ -401,7 +419,7 @@ class Watcher:
             on.instead, on.trial = others[q], TRIAL if likely[q] < VERY_SURE else 0
             self._instead, self._taken_off = (number, on.in_deck[others[q]]), False
             return self._put(self._instead, "watched")
-        if change is None and self._probably_wrong(now, on, signs):
+        if change is None and self._probably_wrong(now, number, on, signs):
             self._taken_off = True
             return Change(number, None, "doubted")
         return change
@@ -409,7 +427,7 @@ class Watcher:
     def _put(self, what: tuple[int, int] | None, why: str) -> Change | None:
         return Change(*what, why) if what else None
 
-    def _probably_wrong(self, now: float, on: _Singing, signs: np.ndarray) -> bool:
+    def _probably_wrong(self, now: float, number: int, on: _Singing, signs: np.ndarray) -> bool:
         """In a pause. A first slide waits for its song, and what was put up here has been looked at already."""
         if on.without_letters < PAUSE or self._why == "opening" or self._taken_off or self._instead:
             return False
@@ -418,6 +436,9 @@ class Watcher:
         row += [signs[0, column] for column in _Sign.ON_THE_WHOLE]
         row += [np.nan if np.isnan(alike).all() else np.nanmax(alike)]
         row += [signs[:, c].max() for c in (_Sign.FOLLOWS, _Sign.LIKELY, _Sign.WAITED, _Sign.NEXT)]
+        start = on.began - FIRST
+        shown = [(at - start, on.number.get(slide, NONE)) for at, song, slide in self._shown if song == number]
+        row += on.way.signs(on.second(now), on.shown, shown)
         soon = SOON_S[0] <= now - self._since < SOON_S[1]
         likely = self._wrong.likely(np.array([row], np.float32))[0]
         return likely >= (WRONG_SOON if soon else WRONG)

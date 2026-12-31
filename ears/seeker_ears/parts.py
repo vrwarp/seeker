@@ -13,6 +13,9 @@ COMMUNION, BLESSING, END = "communion", "blessing", "end"
 SHORTEST_SERMON = 24 * 60
 """Seconds. A prayer or a song before that is still part of the sermon. The shortest of 52 sermons took 26.7 minutes."""
 
+SAME_PRAYER_S = 15
+"""An amen this soon after a prayer opened the announcements is that prayer's, said late or by everybody."""
+
 _OFFERING = re.compile(
     r"\b(time of (free ?\w* )?offering|(in|of|our|your|the|through) (tithes and )?offerings?|offering (this|if|bag)"
     r"|give (our|your|his|my)? ?tithes|obligated to give)\b"
@@ -137,6 +140,8 @@ class Parts:
         if self.announcements and ANNOUNCEMENTS not in self.told:
             self.phase = "between"
             self.say(now, ANNOUNCEMENTS)
+            # The prayer that led here is used up: the sermon needs one of its own.
+            self.words, self._name = [], -99.0
         else:
             self.phase = "sermon"
             self.say(now, SERMON)
@@ -278,7 +283,7 @@ class Parts:
             self.hand_over(now)
             return
         ended = ended or (self._name > self.song_ended + 4 and now - self._name > 3)
-        amen = word in _AMEN and now - self.song_ended > 4
+        amen = word in _AMEN and now - self.song_ended > 4 and now - self.told.get(ANNOUNCEMENTS, -99) > SAME_PRAYER_S
         talk = now - self.since > (600 if self.announcing else 60) and self.rate(now, 20) >= 1.8
         if (self.rate(now, 15) >= 1.3 and (ended or amen)) or talk:
             self.hand_over(now)
