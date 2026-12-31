@@ -52,12 +52,13 @@ model is now asked first whether somebody is praying at that moment, with the la
 four seconds until it says no. No answer counts as a no. The rule was replayed on 29 saved starts of the sermon from 19 Sundays,
 six times with fresh answers, each counted one second after it was asked:
 
-- That start came 15 to 25 seconds early instead of 216. The mark was 20, so **it missed the mark in some of the runs**: the
-  prayer was over, and the guest was still being introduced. This Sunday was known before; the rule was made because of it.
+- That start came 15 to 25 seconds early instead of 216. The mark was "at most 20 seconds early", and **it was missed in 2 of
+  the 6 repeats**, by 5 seconds: the prayer was over, and the guest was still being introduced.
+- The whole gain rests on this one Sunday, and the rule was made for it.
 - With the listener watching too, no other start moved by more than one second, except one that is now 20 instead of 26 seconds
   early.
 - By the model alone, two starts came 16 seconds later, because of a prayer by the answers. The others moved by a second.
-- On nine more starts with real sound it was needed once, and answered no. That shows no harm, but it is no proof of the gain either.
+- On 17 more starts with real sound it was asked once, and answered no. That shows no harm, but it is no proof of the gain either.
 
 Asked at 300 moments, half of them in prayers found by a rule, it disagreed with the rule 37 times. Read by one person after
 the answers were known, about three of those were the model's mistakes.
