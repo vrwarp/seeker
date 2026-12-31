@@ -1,8 +1,9 @@
+from collections import deque
 from pathlib import Path
 
 import numpy as np
 
-from seeker_sync.follower import Follower
+from seeker_sync.follower import FLOW, FREELY, Follower, _follows
 from seeker_sync.script import read
 
 HERE = Path(__file__).parent.parent / "examples"
@@ -108,3 +109,11 @@ def test_it_goes_far_only_when_it_is_sure():
         for _ in range(follower.habits.wait + 1):
             follower._settle()
         assert follower._shown == there
+
+
+def test_a_word_that_fits_counts_less_while_somebody_talks_freely():
+    follower = follow(upto("until he finds it"))
+    for _ in range(FLOW):
+        follower.hear("quux")
+    assert _follows(follower._telling) == FREELY
+    assert _follows(deque([1.0] * FLOW)) == 1 == _follows(deque())

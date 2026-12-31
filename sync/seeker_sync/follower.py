@@ -83,6 +83,10 @@ LEADS, EASIER, EASIER_FOR = 6.0, 10.0, 8
 pass it: "the big idea" is often said well before the idea."""
 TURNS, TURNS_SHARE = 8.0, 0.5
 """Verses are shown before any of their words are said, so what leads into them is enough."""
+FREELY = 0.4
+"""When somebody talks freely, a word that fits the script does so by chance: it moves the place so much less."""
+FLOW, FOLLOWS = 10, 0.2
+"""The script is followed when so much of what was believed after each of so many last words was told by them."""
 READ_BACK = 30
 NEAR = 12
 FAR = 60
@@ -150,6 +154,8 @@ class Follower:
         self._guess, self._guess_sure = at, 0.0
         self._telling: deque[float] = deque(maxlen=self.habits.window)
         self._since = 0
+        self._elsewhere: deque[float] = deque(maxlen=FLOW)
+        """What the last words told where the speaker may have jumped to, as `_telling` does where the place is."""
 
     def copy(self) -> "Follower":
         """One that goes on from here by itself."""
@@ -158,6 +164,7 @@ class Follower:
         other._reading, other._announced = deepcopy(self._reading), deepcopy(self._announced)
         other._lately = deepcopy(self._lately)
         other._telling = deque(self._telling, self._telling.maxlen)
+        other._elsewhere = deque(self._elsewhere, self._elsewhere.maxlen)
         return other
 
     def put(self, word: int) -> None:
@@ -238,7 +245,7 @@ class Follower:
         often = max(1.0, here / max(usual, 2e-4)) ** 0.5
         belief = h.beside * self._belief
         best = self._best + np.log(h.beside)
-        told = 0.0
+        told = there = 0.0
         fits = self._lexicon.hear(word)
         if fits:
             at = np.concatenate([self._where[k] for k, _ in fits])
@@ -248,7 +255,10 @@ class Follower:
             real = origins >= 0
             origins = np.maximum(origins, 0)
             passing = self._passing(at, origins)
-            come = (np.where(real, self._belief[origins], 0.0) * passing) @ self._ahead
+            steps = np.where(real, self._belief[origins], 0.0) * passing
+            here, away = _follows(self._telling), _follows(self._elsewhere)
+            come = (steps * np.where(np.abs(origins - self._shown) <= FAR, here, away)) @ self._ahead
+            held = how * (steps @ self._ahead - come)
             returns = at[:, None] + np.arange(BACK)[None, :]
             inside = returns < self._size
             returns = np.minimum(returns, self._size - 1)
@@ -258,7 +268,10 @@ class Follower:
             gained = how * (come + leaps)
             belief[at] += gained
             strong = np.concatenate([np.full(len(self._where[k]), odds >= TELLING) for k, odds in fits])
-            told = float((gained * strong * (np.abs(onward) <= FAR)).sum() / belief.sum())
+            fitted = (gained + held) * strong
+            told = float((fitted * (np.abs(onward) <= FAR)).sum() / (belief.sum() + held.sum()))
+            around = np.arange(max(0, self._guess - BACK), min(self._size, self._guess + BACK + 1))
+            there = float(fitted[np.isin(at, around)].sum() / (belief[around].sum() + 1e-30))
             paths = np.where(real, self._best[origins], -np.inf) + np.log(self._ahead * passing)
             step = paths.argmax(1)
             rows = np.arange(len(at))
@@ -278,6 +291,7 @@ class Follower:
         self._belief = belief / belief.sum()
         self._best = best - best.max()
         self._telling.append(told)
+        self._elsewhere.append(there)
         self._since = 0 if told > 0.5 else self._since + 1
         self._settle()
 
@@ -345,6 +359,12 @@ class Follower:
     def place(self) -> Place:
         said = sorted(set(self._before) | {self._words[piece] for piece, _ in self.way()})
         return Place(self.word, said, self._sure, self.guess, self._guess_sure, self.off)
+
+
+def _follows(told: deque[float]) -> float:
+    """How much a word counts that fits: 1 while the script is followed, `FREELY` when nothing was told lately."""
+    last = list(told)[-FLOW:]
+    return FREELY + (1 - FREELY) * min(1.0, sum(last) / FLOW / FOLLOWS) if len(last) == FLOW else 1.0
 
 
 def _sorted(places: np.ndarray) -> bool:
