@@ -25,7 +25,7 @@ from seeker_ears.words import Words
 from . import conventions, learn
 from .follower import Follower
 from .script import Script, read
-from .shorthand import Learned, plain
+from .shorthand import Learned, pieces
 from .slides import pair
 
 STEP_MS = 1000.0
@@ -125,11 +125,10 @@ class Server:
         self._recent.extend(words)
         if not self._follower or self._paused:
             return
-        for word in " ".join(words).replace("-", " ").split():
-            if plain(word):
-                self._follower.hear(word)
-                self._heard.append(word)
-                self._times.append(self._now)
+        for word in pieces(" ".join(words)):
+            self._follower.hear(word)
+            self._heard.append(word)
+            self._times.append(self._now)
         if self._follower.sure >= FIRM:
             self._firm = self._follower.word
 

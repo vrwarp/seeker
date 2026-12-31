@@ -16,7 +16,7 @@ import numpy as np
 from .follower import Follower, Habits
 from .learn import Seen, look, meanings
 from .library import Sermon, build, sermons
-from .shorthand import Learned, plain
+from .shorthand import Learned, pieces
 from .slides import pair
 
 LATE_S = float(os.environ.get("LATE", 2.0))
@@ -42,10 +42,9 @@ def seen_in(sermon: Sermon) -> tuple[str, Seen] | None:
     follower, heard = Follower(script), []
     for at, word in sermon.words:
         if about.get("starts_s", 0) <= at <= about.get("ends_s", 1e9):
-            for piece in word.replace("-", " ").split():
-                if plain(piece):
-                    heard.append(piece)
-                    follower.hear(piece)
+            for piece in pieces(word):
+                heard.append(piece)
+                follower.hear(piece)
     return sermon.folder.name, look(script, follower, heard)
 
 

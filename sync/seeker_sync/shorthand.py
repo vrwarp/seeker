@@ -55,6 +55,24 @@ def number(digits: str) -> list[str]:
     return []
 
 
+def pieces(heard: str) -> list[str]:
+    """The words that were heard one by one, and each as it is said, for one recognizer writes "verse fifteen" and
+    another "verse 15"."""
+    found = []
+    for word in heard.replace("-", " ").replace("–", " ").split():
+        shape = re.fullmatch(r"(\W*)(\d{1,4})(?:[:.](\d{1,3}))?(\W*)", word)
+        said = []
+        if shape:
+            years = len(shape[2]) == 4 and shape[2][2:] != "00"
+            said = [*number(shape[2][:2]), *number(shape[2][2:])] if years else number(shape[2])
+            said += number(shape[3]) if said and shape[3] else []
+        if said:
+            found += [*said[:-1], said[-1] + shape[4]]
+        elif plain(word):
+            found.append(word)
+    return found
+
+
 def atoms(shown: str) -> list[str]:
     """The pieces of one word of the script that are each said on their own: "fan/follwr?" is two. A sign, such as a
     heart, is a piece too: what it stands for can be learned."""

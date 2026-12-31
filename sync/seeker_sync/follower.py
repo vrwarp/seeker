@@ -20,7 +20,7 @@ from .announced import Announced
 from .leads import Lately
 from .reading import Reading
 from .script import Script
-from .shorthand import Learned, Lexicon, plain, together
+from .shorthand import Learned, Lexicon, pieces, plain, together
 
 
 @dataclass(frozen=True)
@@ -174,10 +174,8 @@ class Follower:
         self._settle()
 
     def hear(self, spoken: str) -> None:
-        for piece in spoken.replace("-", " ").split():
+        for piece in pieces(spoken):
             word = plain(piece)
-            if not word:
-                continue
             self._lately.hear(piece)
             announced = self._announced.hear(word, self.word) if ANNOUNCED_SHARE else None
             if not self._read(word):
