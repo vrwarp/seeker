@@ -8,10 +8,10 @@ Google's full-duplex model, which hears a continuous feed without waiting for si
 [Pi Durable](https://pi.dev/durable), which keeps a service's state on disk so that a crash mid-service
 resumes where it stopped. Every piece is swappable from one configuration file.
 
-> **Status, 25 December 2026.** This is a ground-up rebuild (the earlier Python version is kept in
-> [`legacy/python`](legacy/python)). Every piece has tests, the Duplex 1 client is checked against Google's
-> own SDK and against the real endpoint's error behaviour, and the whole path runs end to end against a
-> stand-in for Google's API. Six sessions against the real model, on 24 and 25 December 2026, each a
+> **Status, 25 December 2026.** This is a ground-up rebuild (the earlier Python version is in
+> git history, at `legacy/python` in commit `d09e2be`). Every piece has tests, the Duplex 1 client is
+> checked against Google's own SDK and against the real endpoint's error behaviour, and the
+> whole path runs end to end against a stand-in for Google's API. Six sessions against the real model, on 24 and 25 December 2026, each a
 > half-minute reading of four lines: the protocol worked as built, the transcript of the room was accurate,
 > prompt and true to the voice, and the model never once called the function
 > ([details](docs/design/duplex-1-rebuild.md#the-real-runs)). For lyrics, then, the model listens and Seeker's

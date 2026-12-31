@@ -368,7 +368,7 @@ and the npm package `renewedvision-propresenter` 7.7.3 it is built on.
 
 ## What the Python client assumed, and what the specification says
 
-| Topic                                      | Python client (`legacy/python/seeker/propresenter_client.py`)          | Specification                                                                                                                                     |
+| Topic                                      | Python client (`propresenter_client.py`, now only in git history)      | Specification                                                                                                                                     |
 | ------------------------------------------ | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Slide on screen                            | `GET /v1/status/slide`, reading `current.index`                        | That response has no `index` (only `text`, `notes`, `uuid`), so the client always got `None`. The index is in `GET /v1/presentation/slide_index`. |
 | `current_index` of the active presentation | `presentation.presentation_index`, default 0                           | No such field in the presentation. `presentation_index` is the top-level key of the slide-index response. The client always reported 0.           |

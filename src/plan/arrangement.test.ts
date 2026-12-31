@@ -14,7 +14,7 @@ describe('parseArrangement', () => {
   });
 
   it('reads a numbered list, one entry per line', () => {
-    // The arrangement sheet the Python tests used, legacy/python/tests/arrangement_all_my_boast.txt.
+    // The arrangement sheet the earlier Python version's tests used.
     const sheet = [
       '1. Intro',
       '2. Verse 1',
