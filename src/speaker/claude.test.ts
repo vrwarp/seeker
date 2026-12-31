@@ -3,7 +3,8 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ManualClock } from '../core/clock.ts';
 import {
   ClaudeReader,
   mostItCosts,
@@ -13,6 +14,7 @@ import {
   SpeakerError,
   type SpeakerQuestion,
 } from './claude.ts';
+import { Budget } from './follower.ts';
 import { READING, SPEAKER_RULES } from './rules.ts';
 import { CLOSING, KINDS, SERMON } from './sermon-rules.ts';
 
@@ -202,6 +204,202 @@ describe('asking Claude', () => {
     const reader = new ClaudeReader(KEY, { baseURL: 'http://127.0.0.1:1' });
     const error = await failure(reader.ask(question, new AbortController().signal));
     expect(error).toMatchObject({ message: 'Anthropic cannot be reached', forGood: false });
+  });
+});
+
+describe('when an answer hangs', () => {
+  const never = new AbortController().signal;
+  const most = mostItCosts(question);
+  const cost = (100 * 0.1 + 200 * 0.125 + 4000 * 0.01 + 50 * 0.5) / 1e6;
+
+  /** A server that answers when the test says so, and a clock the test moves. */
+  async function slow() {
+    const seen: { answer: (status: number, slide?: number) => void; begin: () => void; gone: boolean }[] = [];
+    const server = http.createServer((request, response) => {
+      request.resume();
+      request.on('end', () => {
+        const head = { 'content-type': 'application/json' };
+        const one = {
+          answer: (status: number, slide = 1) => {
+            response.writeHead(status, head);
+            response.end(JSON.stringify(status === 200 ? message(`{"slide":${slide},"praying":true}`) : {}));
+          },
+          begin: () => {
+            response.writeHead(200, head);
+            response.write('{');
+          },
+          gone: false,
+        };
+        response.on('close', () => {
+          one.gone = !response.writableFinished;
+        });
+        seen.push(one);
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    cleanUp.push(async () => {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    });
+    const clock = new ManualClock();
+    const baseURL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const reader = new ClaudeReader(KEY, { baseURL, clock });
+    const sent = (times: number) => vi.waitFor(() => expect(seen).toHaveLength(times));
+    /** Time for a question that must not come. */
+    const quiet = () => new Promise((resolve) => setTimeout(resolve, 60));
+    return { reader, clock, seen, sent, quiet };
+  }
+
+  it('sends the question once more after 2.5 s, takes the first answer and gives up the other', async () => {
+    const { reader, clock, seen, sent, quiet } = await slow();
+    const asking = reader.ask(question, never, () => true);
+    await sent(1);
+    await clock.advance(2400);
+    await quiet();
+    expect(seen).toHaveLength(1);
+    await clock.advance(100);
+    await sent(2);
+    await clock.advance(5000);
+    await quiet();
+    expect(seen).toHaveLength(2); // never a third
+    seen[1]!.answer(200, 2);
+    const answer = await asking;
+    expect(answer.slide).toBe(2);
+    expect(answer.usage.costUsd).toBeCloseTo(cost + most, 12); // the other may have been charged
+    await vi.waitFor(() => expect(seen[0]!.gone).toBe(true));
+  });
+
+  it('takes the first one if that is there sooner after all', async () => {
+    const { reader, clock, seen, sent } = await slow();
+    const asking = reader.ask(question, never, () => true);
+    await sent(1);
+    await clock.advance(2500);
+    await sent(2);
+    seen[0]!.answer(200, 3);
+    expect((await asking).slide).toBe(3);
+    await vi.waitFor(() => expect(seen[1]!.gone).toBe(true));
+  });
+
+  it('does so for questions that are answered with yes or no', async () => {
+    const { reader, clock, seen, sent } = await slow();
+    const asking = reader.yes(rules, 'Is it?', never, 'praying', () => true);
+    await sent(1);
+    await clock.advance(2500);
+    await sent(2);
+    seen[1]!.answer(200);
+    const { yes, usage } = await asking;
+    expect(yes).toBe(true);
+    const small = mostItCosts({ rules, slides: [], lines: [], question: 'Is it?' });
+    expect(usage.costUsd).toBeCloseTo(cost + small, 12);
+  });
+
+  it('gives up eight seconds after the first question, also when an answer has begun', async () => {
+    const { reader, clock, seen, sent } = await slow();
+    const asking = failure(reader.ask(question, never, () => true));
+    await sent(1);
+    await clock.advance(2500);
+    await sent(2);
+    seen[1]!.begin();
+    await clock.advance(5400);
+    expect(await Promise.race([asking, 'waiting'])).toBe('waiting');
+    await clock.advance(100);
+    expect(await asking).toMatchObject({
+      message: 'Anthropic did not answer within 8 s',
+      charged: true,
+      times: 2,
+    });
+  });
+
+  it.each([0, 1])('waits for the other when question %i of the two fails', async (which) => {
+    const { reader, clock, seen, sent, quiet } = await slow();
+    const asking = reader.ask(question, never, () => true);
+    await sent(1);
+    await clock.advance(2500);
+    await sent(2);
+    seen[which]!.answer(529);
+    await quiet();
+    await clock.advance(1000);
+    await quiet();
+    expect(seen).toHaveLength(2); // and it is not sent again
+    seen[1 - which]!.answer(200, 2);
+    const answer = await asking;
+    expect(answer.slide).toBe(2);
+    expect(answer.usage.costUsd).toBeCloseTo(cost, 12); // whoever is turned away pays nothing
+  });
+
+  it('has failed when both have', async () => {
+    const { reader, clock, seen, sent } = await slow();
+    const asking = failure(reader.ask(question, never, () => true));
+    await sent(1);
+    await clock.advance(2500);
+    await sent(2);
+    seen[0]!.answer(500);
+    seen[1]!.answer(500);
+    expect(await asking).toMatchObject({ message: 'Anthropic answered 500', charged: false, times: 0 });
+  });
+
+  it('does not send one that was turned away beside itself', async () => {
+    const { reader, clock, seen, sent, quiet } = await slow();
+    const asking = failure(reader.ask(question, never, () => true));
+    await sent(1);
+    seen[0]!.answer(429);
+    await quiet();
+    await clock.advance(500);
+    await sent(2);
+    await clock.advance(7400);
+    await quiet();
+    expect(seen).toHaveLength(2);
+    await clock.advance(100);
+    expect(await asking).toMatchObject({ message: 'Anthropic did not answer within 8 s', times: 1 });
+  });
+
+  it('gives up both when nobody waits for them any more', async () => {
+    const { reader, clock, seen, sent } = await slow();
+    const abort = new AbortController();
+    const asking = failure(reader.ask(question, abort.signal, () => true));
+    await sent(1);
+    await clock.advance(2500);
+    await sent(2);
+    abort.abort();
+    expect(await asking).toMatchObject({ message: 'the question was withdrawn', times: 2 });
+    await vi.waitFor(() => expect(seen.every(({ gone }) => gone)).toBe(true));
+  });
+
+  it('sends it once only without leave, and what the slides are there for always once', async () => {
+    const { reader, clock, seen, sent, quiet } = await slow();
+    const asking = failure(reader.ask(question, never, () => false));
+    const kinds = failure(reader.kinds(question.slides, never));
+    await sent(2);
+    await clock.advance(8000);
+    await quiet();
+    expect(seen).toHaveLength(2);
+    expect(await asking).toMatchObject({ times: 1 });
+    await clock.advance(52_000);
+    expect((await kinds).message).toBe('Anthropic did not answer within 60 s');
+  });
+
+  it('has leave while there is money for everything that is on its way', async () => {
+    const budget = new Budget(0.0045);
+    const leave: boolean[] = [];
+    let done = () => {};
+    const other = budget.during(0.001, () => new Promise<void>((resolve) => (done = resolve)));
+    await budget.during(0.001, async (twice) => {
+      leave.push(twice()); // 3 on their way
+      await budget.during(0.001, async (theirs) => {
+        leave.push(theirs()); // that would be 5
+      });
+    });
+    done();
+    await other;
+    budget.add(0.002);
+    await budget.during(0.001, async (twice) => {
+      leave.push(twice()); // 2 spent and 2 on their way
+    });
+    await budget.during(0.0015, async (twice) => {
+      leave.push(twice());
+    });
+    expect(leave).toEqual([true, false, true, false]);
+    expect(budget.spentUsd).toBe(0.002);
   });
 });
 

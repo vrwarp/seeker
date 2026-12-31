@@ -4,8 +4,8 @@
  */
 
 import { readFile } from 'node:fs/promises';
-import { setTimeout as wait } from 'node:timers/promises';
 import Anthropic from '@anthropic-ai/sdk';
+import { type Clock, systemClock } from '../core/clock.ts';
 import { type AskingRules, READING } from './rules.ts';
 import type { WordReader } from './words.ts';
 import { KINDS, SLIDE_KINDS, type SlideKind } from './sermon-rules.ts';
@@ -44,15 +44,21 @@ export interface SpeakerAnswer {
 /** What is asked with yes or no: whether the talk is closing, or somebody praying. */
 export type YesNo = 'closing' | 'praying';
 
-/** Who is asked. Rejects with a `SpeakerError`. */
+/**
+ * Who is asked. Rejects with a `SpeakerError`.
+ *
+ * `twice`: whether there is money to send the same question once more beside the first, which is done when no answer has come
+ * for a while. Without it that is not done. What the one that was given up may have cost is in the answer's `usage.costUsd`.
+ */
 export interface SlideReader {
-  ask(question: SpeakerQuestion, signal: AbortSignal): Promise<SpeakerAnswer>;
+  ask(question: SpeakerQuestion, signal: AbortSignal, twice?: () => boolean): Promise<SpeakerAnswer>;
   /** A question that is answered with yes or no. `what`: the name of the answer. */
   yes(
     rules: AskingRules,
     question: string,
     signal: AbortSignal,
     what: YesNo,
+    twice?: () => boolean,
   ): Promise<{ yes: boolean; usage: SpeakerUsage }>;
 }
 
@@ -65,16 +71,21 @@ export interface SermonReader extends SlideReader {
   ): Promise<{ kinds: (SlideKind | null)[]; usage: SpeakerUsage }>;
 }
 
-/** `for-good`: it is no use to ask again. `charged`: it may have been charged though no answer came. */
+/**
+ * `for-good`: it is no use to ask again. `charged`: it may have been charged though no answer came, and `times`: how often,
+ * where it was sent twice.
+ */
 export class SpeakerError extends Error {
   override readonly name = 'SpeakerError';
   readonly forGood: boolean;
   readonly charged: boolean;
+  readonly times: number;
 
-  constructor(message: string, how: { forGood?: boolean; charged?: boolean } = {}) {
+  constructor(message: string, how: { forGood?: boolean; charged?: boolean; times?: number } = {}) {
     super(message);
     this.forGood = how.forGood ?? false;
     this.charged = how.charged ?? false;
+    this.times = this.charged ? (how.times ?? 1) : 0;
   }
 }
 
@@ -86,6 +97,8 @@ const PICTURE_TOKENS = 450;
 const LETTERS_A_TOKEN = 3;
 /** Too many questions, or it is overloaded: that costs nothing and is often over at once. Asked once more after this. */
 const ONCE_MORE_MS = 500;
+/** No answer for so long: most take under a second. The question is sent once more beside the first. */
+const TWICE_AFTER_MS = 2500;
 
 /** How long the prompt is going to be, rather too high than too low. */
 export function promptTokens(asked: SpeakerQuestion): number {
@@ -192,23 +205,26 @@ type Form = typeof WORD_ANSWER | typeof ANSWER | typeof KIND_ANSWER | ReturnType
 
 export class ClaudeReader implements SermonReader, WordReader {
   readonly #client: Anthropic;
+  readonly #clock: Clock;
 
-  /** `baseURL`: for tests. */
-  constructor(apiKey: string, options: { baseURL?: string } = {}) {
+  /** The options are for tests. */
+  constructor(apiKey: string, options: { baseURL?: string; clock?: Clock } = {}) {
+    this.#clock = options.clock ?? systemClock;
     this.#client = new Anthropic({
       apiKey,
       authToken: null,
       baseURL: options.baseURL ?? 'https://api.anthropic.com',
-      // `ask` sends a question again only when it was turned away: two seconds later there is a newer one.
+      // `#answer` decides when a question is sent again.
       maxRetries: 0,
       // Its log can hold what was sent.
       logLevel: 'off',
     });
   }
 
-  async ask(question: SpeakerQuestion, signal: AbortSignal): Promise<SpeakerAnswer> {
+  async ask(question: SpeakerQuestion, signal: AbortSignal, twice?: () => boolean): Promise<SpeakerAnswer> {
     const { rules, slides } = question;
-    const { message, usage } = await this.#send(rules, promptContent(question), ANSWER, signal);
+    const again = twice && { allowed: twice, mostUsd: mostItCosts(question) };
+    const { message, usage } = await this.#send(rules, promptContent(question), ANSWER, signal, again);
     return { slide: slideIn(message, slides.length), usage };
   }
 
@@ -241,12 +257,13 @@ export class ClaudeReader implements SermonReader, WordReader {
     return { words: words.map(([found]) => found!.words.replace(/\s+/g, ' ').trim()), usage };
   }
 
-  async yes(rules: AskingRules, question: string, signal: AbortSignal, what: YesNo) {
+  async yes(rules: AskingRules, question: string, signal: AbortSignal, what: YesNo, twice?: () => boolean) {
     const { message, usage } = await this.#send(
       rules,
       [{ type: 'text', text: question }],
       yesAnswer(what),
       signal,
+      twice && { allowed: twice, mostUsd: mostItCosts({ rules, slides: [], lines: [], question }) },
     );
     return { yes: (answerIn(message) as Partial<Record<YesNo, unknown>> | null)?.[what] === true, usage };
   }
@@ -256,9 +273,9 @@ export class ClaudeReader implements SermonReader, WordReader {
     content: Anthropic.ContentBlockParam[],
     format: Form,
     signal: AbortSignal,
+    again?: Again,
   ): Promise<{ message: Anthropic.Message; usage: SpeakerUsage }> {
-    let message: Anthropic.Message;
-    const send = (timeout: number) =>
+    const send = (within: AbortSignal) =>
       this.#client.messages.create(
         {
           model: rules.model,
@@ -267,21 +284,10 @@ export class ClaudeReader implements SermonReader, WordReader {
           messages: [{ role: 'user', content }],
           output_config: { effort: rules.effort, format },
         },
-        { signal, timeout },
+        // The client's own time limit ends when an answer begins, not when it is there: `#answer` has one for all of it.
+        { signal: within, timeout: rules.answerWithinMs },
       );
-    try {
-      message = await send(rules.answerWithinMs).catch(async (error: unknown) => {
-        const turnedAway =
-          error instanceof Anthropic.APIError && (error.status === 429 || error.status === 529);
-        if (!turnedAway) throw error;
-        await wait(ONCE_MORE_MS, undefined, { signal }).catch(() => {
-          throw new Anthropic.APIUserAbortError();
-        });
-        return send(rules.answerWithinMs - ONCE_MORE_MS);
-      });
-    } catch (error) {
-      throw worded(error, rules);
-    }
+    const { message, lost } = await this.#answer(rules, send, signal, again);
     const { usage } = message;
     const written = usage.cache_creation_input_tokens ?? 0;
     const read = usage.cache_read_input_tokens ?? 0;
@@ -295,9 +301,67 @@ export class ClaudeReader implements SermonReader, WordReader {
       usage: {
         promptTokens: usage.input_tokens + written + read,
         cachedTokens: read,
-        costUsd: cost / 1e6,
+        costUsd: cost / 1e6 + lost * (again?.mostUsd ?? 0),
       },
     };
+  }
+
+  /**
+   * The first answer to a question. It is sent at most twice: again after it was turned away, or, where `again` is given and
+   * allows it, beside the first when that hangs. The time limit is for both together. `lost`: how many others may have been
+   * charged.
+   */
+  async #answer(
+    rules: AskingRules,
+    send: (within: AbortSignal) => Promise<Anthropic.Message>,
+    signal: AbortSignal,
+    again?: Again,
+  ): Promise<{ message: Anthropic.Message; lost: number }> {
+    const over = new AbortController();
+    const within = AbortSignal.any([signal, over.signal]);
+    let late = false;
+    const after = (ms: number, then: () => void) => void this.#clock.sleep(ms, within).then(then, () => {});
+    after(rules.answerWithinMs, () => {
+      late = true;
+      over.abort();
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        let open = 1;
+        let turnedAway = false;
+        const lost: SpeakerError[] = [];
+        const charged = () => lost.filter((error) => error.charged).length;
+        const answered = (message: Anthropic.Message) => resolve({ message, lost: open - 1 + charged() });
+        const failed = (error: unknown) => {
+          const timedOut = late && error instanceof Anthropic.APIUserAbortError;
+          lost.push(worded(timedOut ? new Anthropic.APIConnectionTimeoutError() : error, rules));
+          open -= 1;
+          if (open > 0) return;
+          const { message, forGood } = lost.find((each) => each.forGood) ?? lost.at(-1)!;
+          reject(new SpeakerError(message, { forGood, charged: charged() > 0, times: charged() }));
+        };
+        send(within)
+          .catch(async (error: unknown) => {
+            // With another one on its way it is not sent a third time.
+            if (!isTurnedAway(error) || open > 1) throw error;
+            turnedAway = true;
+            await this.#clock.sleep(ONCE_MORE_MS, within).catch(() => {
+              throw new Anthropic.APIUserAbortError();
+            });
+            return send(within);
+          })
+          .then(answered, failed);
+        if (again)
+          after(TWICE_AFTER_MS, () => {
+            // Whoever is turned away has too many questions already.
+            if (turnedAway || open === 0 || !again.allowed()) return;
+            open += 1;
+            send(within).then(answered, failed);
+          });
+      });
+    } finally {
+      over.abort();
+    }
   }
 
   /** Whether the key is accepted and the model offered to it. Free. */
@@ -309,6 +373,15 @@ export class ClaudeReader implements SermonReader, WordReader {
     }
   }
 }
+
+/** Leave to send a question once more, and what it can cost at most. */
+interface Again {
+  allowed: () => boolean;
+  mostUsd: number;
+}
+
+const isTurnedAway = (error: unknown) =>
+  error instanceof Anthropic.APIError && (error.status === 429 || error.status === 529);
 
 function answerIn(message: Anthropic.Message): unknown {
   if (message.stop_reason !== 'end_turn') return null;

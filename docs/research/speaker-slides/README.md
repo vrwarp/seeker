@@ -142,9 +142,32 @@ was 86.8 % right and 13.2 % ahead, where Claude alone had been right 89.1 %.
   its own.
 - Every slide had a picture. Following by the words alone (`withoutPictures: words`) was not measured for announcements.
 - Seeker's version does some things that no replay shows: it stays quiet for five seconds after a person moves, and doesn't
-  go back to the slide they left until the model has agreed with them once. It waits 8 s for an answer instead of 30 s, and
-  sends a question again only when it was turned away (429 or 529), once, after half a second. After any other failure it asks a
-  new one two seconds later.
+  go back to the slide they left until the model has agreed with them once. It waits 8 s for an answer instead of 30 s. A
+  question that was turned away (429 or 529) is sent again once, after half a second, and one that hangs is sent
+  [a second time](#when-an-answer-hangs) beside the first. After any other failure it asks a new one two seconds later.
+
+## When an answer hangs
+
+On a bad line an answer doesn't just get lost: it hangs, and no new question is asked for 8 seconds. So a question that has no answer
+after 2.5 s is sent once more beside the first. The first answer counts, and the other question is given up. This holds for the
+announcements, the sermon and the small questions with yes or no; not for what is asked before the service.
+
+- There are never more than two at once, and the 8 s count from the first.
+- If one of the two fails, the other is waited for.
+- A question that was turned away is not doubled: whoever has asked too much should not ask more.
+- It is only done if the money allowed for the service covers everything that is on its way. The one that was given up counts at
+  the most it can cost, because nobody knows whether it was charged.
+
+Seeker's own code with recorded answers, in real time, against a server on the same computer that let 10 % of the questions hang:
+
+| Seconds of wrong slides in a talk | None hang | 10 % hang, asked once | 10 % hang, asked twice |
+| --------------------------------- | --------: | --------------------: | ---------------------: |
+| 19 talks                          |        30 |                    37 |                     33 |
+| 26 talks                          |        18 |                    28 |                     21 |
+
+33 of the 45 talks were better with the second question and 4 worse. When none hang, the slides are the same. All talks had been used before.
+**The hangs were made up**: nobody has measured how often answers hang on a church's line. For sermons only the rule was tested, not
+what it gains.
 
 ## Sermons
 
