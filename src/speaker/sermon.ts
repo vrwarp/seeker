@@ -4,7 +4,7 @@
  *
  * An experiment: it was less often right than was asked for, and is off unless somebody turns it on. As with the
  * announcements it only wishes for slides. While the model is silent, the words that this computer hears move them on, but
- * only by one or within a passage that is read. Whatever else goes wrong, the slide stays and a person moves it. The model is
+ * only by one. Whatever else goes wrong, the slide stays and a person moves it. The model is
  * given the slides and what is said, and nothing else: the preacher's notes are never sent.
  */
 
