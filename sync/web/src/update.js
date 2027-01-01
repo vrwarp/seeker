@@ -70,7 +70,7 @@ const note = document.getElementById('version');
 document.getElementById('settings').addEventListener('click', async () => {
   const mine = await read('version.txt').catch(() => 'unknown');
   note.textContent = `Version ${mine}`;
-  const newest = await read('version.txt?newest').catch(() => null);
+  const newest = navigator.onLine ? await read('version.txt?newest').catch(() => null) : null;
   note.textContent +=
     newest === null ? '' : newest === mine ? ', the newest' : `. There is a newer one: ${newest}`;
 });

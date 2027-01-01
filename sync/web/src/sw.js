@@ -39,6 +39,15 @@ self.addEventListener('activate', (event) => {
       for (const name of await caches.keys())
         if (name.startsWith('seeker-sync-app-') && name !== APP) await caches.delete(name);
       const big = await caches.open(BIG);
+      // What was fetched when the app was in another folder is the same, and need not be fetched again.
+      for (const request of await big.keys()) {
+        const folder = BIG_NOW.find((each) => request.url.includes(`/${each}`));
+        const here =
+          folder &&
+          new URL(request.url.slice(request.url.indexOf(`/${folder}`) + 1), registration.scope).href;
+        if (here && here !== request.url && !(await big.match(here)))
+          await big.put(here, await big.match(request));
+      }
       for (const request of await big.keys())
         if (!BIG_NOW.some((folder) => request.url.startsWith(new URL(folder, registration.scope).href)))
           await big.delete(request);
