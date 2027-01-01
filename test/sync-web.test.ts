@@ -6,7 +6,7 @@ import { expand, fetchModel } from '../sync/web/src/expand.js';
 // @ts-expect-error: the same
 import { features, words } from '../sync/web/src/features.js';
 // @ts-expect-error: the same
-import { opened } from '../sync/web/src/unzip.js';
+import { opened, zip as packed } from '../sync/web/src/zip.js';
 
 const MODEL = new URL('../sync/web/model/', import.meta.url);
 
@@ -124,6 +124,15 @@ describe('a ZIP of the shorthand folder', () => {
       { name: '0a.json', text: '{"said":"naïve"}' },
       { name: '0c.json', text: '{}' },
     ]);
+  });
+
+  it('is read again as it was written', async () => {
+    const files = [
+      { name: '0a.json', text: '{"said":"naïve"}' },
+      { name: '0b.json', text: '' },
+    ];
+    const file = new File([packed(files, 'shorthand')], 'shorthand.ZIP');
+    expect(await opened([file], json)).toEqual(files);
   });
 
   it('says what is wrong with one that cannot be used', async () => {

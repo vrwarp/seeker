@@ -43,3 +43,62 @@ export async function opened(chosen, wanted) {
   );
   return all.flat();
 }
+
+function crc32(bytes) {
+  let crc = -1;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+  }
+  return ~crc >>> 0;
+}
+
+/** A ZIP of {name, text}, in a folder. Nothing is packed: these files are small. */
+export function zip(files, folder, now = new Date()) {
+  const [bodies, list] = [[], []];
+  const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+  const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+  const record = (...fields) => {
+    const view = new DataView(new ArrayBuffer(fields.reduce((sum, [bytes]) => sum + bytes, 0)));
+    let at = 0;
+    for (const [bytes, value] of fields) {
+      if (bytes === 2) view.setUint16(at, value, true);
+      else view.setUint32(at, value, true);
+      at += bytes;
+    }
+    return new Uint8Array(view.buffer);
+  };
+  let at = 0;
+  for (const { name, text } of files) {
+    const [path, body] = [`${folder}/${name}`, text].map((each) => new TextEncoder().encode(each));
+    // Version 2.0, names in UTF-8, not packed, when, checksum, both sizes, the length of the name, nothing extra.
+    const about = [
+      [2, 20],
+      [2, 0x800],
+      [2, 0],
+      [2, time],
+      [2, date],
+      [4, crc32(body)],
+      [4, body.length],
+      [4, body.length],
+      [2, path.length],
+      [2, 0],
+    ];
+    const head = record([4, 0x04034b50], ...about);
+    bodies.push(head, path, body);
+    list.push(record([4, 0x02014b50], [2, 20], ...about, [2, 0], [2, 0], [2, 0], [4, 0], [4, at]), path);
+    at += head.length + path.length + body.length;
+  }
+  const long = list.reduce((sum, { length }) => sum + length, 0);
+  const end = record(
+    [4, 0x06054b50],
+    [2, 0],
+    [2, 0],
+    [2, files.length],
+    [2, files.length],
+    [4, long],
+    [4, at],
+    [2, 0],
+  );
+  return new Blob([...bodies, ...list, end], { type: 'application/zip' });
+}
