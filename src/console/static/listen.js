@@ -12,7 +12,9 @@ const listening = { on: false, stop: null };
 function listenWords(note) {
   const button = document.getElementById('listen');
   button.setAttribute('aria-pressed', String(listening.on));
-  button.textContent = listening.on ? 'Listening' : 'Listen';
+  // A page where these words could be taken for another thing has its own.
+  const { on = 'Listening', off = 'Listen' } = button.dataset;
+  button.textContent = listening.on ? on : off;
   document.getElementById('listen-note').textContent = note;
 }
 

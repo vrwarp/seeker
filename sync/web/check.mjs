@@ -44,7 +44,7 @@ const ensure = (what, good) => {
   if (!good) process.exitCode = 1;
 };
 const sound = (text, timeout) =>
-  page.waitForFunction((want) => document.getElementById('sound')?.textContent === want, text, { timeout });
+  page.waitForFunction((want) => document.getElementById('try')?.textContent === want, text, { timeout });
 const at = () => page.evaluate(() => Number(document.querySelector('.w.at')?.dataset.i ?? -1));
 const example = async () => {
   await page.click('#settings');
@@ -110,7 +110,7 @@ try {
       await page
         .evaluate(
           () =>
-            `${document.getElementById('sound')?.textContent} | ${document.getElementById('panel-said')?.textContent} | ${document.getElementById('state')?.textContent}`,
+            `${document.getElementById('try')?.textContent} | ${document.getElementById('panel-said')?.textContent} | ${document.getElementById('state')?.textContent}`,
         )
         .catch(() => ''),
     );

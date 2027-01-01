@@ -132,6 +132,7 @@ function status(state) {
   if (engine.over) return ['The sound is over', false];
   if (state.paused) return ['Paused', false];
   if (engine.silent) return ['No sound is coming in', true];
+  if (!words.length) return ['Listening. Open a script to follow it', false];
   if (state.quiet) return ['Waiting for speech', false];
   if (state.guess !== null)
     return [state.guess > state.at ? 'May have jumped ahead' : 'May have gone back', false];
