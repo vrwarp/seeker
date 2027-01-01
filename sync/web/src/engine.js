@@ -252,11 +252,18 @@ async function follow(what, connect) {
     await context.audioWorklet.addModule(new URL('mic.js', ROOT));
     const pieces = new AudioWorkletNode(context, 'mic', { channelCount: 1, channelCountMode: 'explicit' });
     const from = clockMs;
+    let loudest = 0;
     pieces.port.onmessage = ({ data: { at, pcm } }) => {
       if (playing !== mine) return;
       clockMs = from + at + 100;
-      if (at % 1000 === 0)
-        tell({ type: 'audio.level', peak: pcm.reduce((most, each) => Math.max(most, Math.abs(each)), 0) });
+      const peak = pcm.reduce((most, each) => Math.max(most, Math.abs(each)), 0);
+      loudest = Math.max(loudest, peak);
+      say({ type: 'level', peak });
+      // The loudest of a whole second: a breath between two words is no silence.
+      if (at % 1000 === 900) {
+        tell({ type: 'audio.level', peak: loudest });
+        loudest = 0;
+      }
       for (const listener of along) listener(pcm);
       guide.postMessage({ type: 'sound', at: from + at, pcm }, [pcm.buffer]);
     };
@@ -266,6 +273,8 @@ async function follow(what, connect) {
     await stop();
     throw error;
   }
+  // What was wrong with the sound before is over.
+  tell({ type: 'brain.status', status: 'listening' });
   tell({ type: 'engine.state', state: 'running' });
   keeping = setInterval(() => void order({ type: 'keep' }).catch(() => undefined), KEEP_MS);
   await stayAwake();
@@ -304,13 +313,17 @@ export async function listen(deviceId) {
   };
   const input = await navigator.mediaDevices.getUserMedia({ audio });
   const [track] = input.getAudioTracks();
+  const end = () => track.stop();
   await follow(track.label, async (context, pieces, mine) => {
+    mine.close = end;
     context.createMediaStreamSource(input).connect(pieces);
-    mine.close = () => track.stop();
     track.onended = () => {
       if (playing !== mine) return;
       void stop().then(() => trouble('The sound input is gone. Press Start when it is back.'));
     };
+  }).catch((error) => {
+    end();
+    throw error;
   });
 }
 

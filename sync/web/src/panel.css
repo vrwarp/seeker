@@ -46,3 +46,12 @@
   justify-content: space-between;
   margin-top: 20px;
 }
+#panel .try {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+#panel meter {
+  flex: 1;
+  height: 16px;
+}

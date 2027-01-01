@@ -16,6 +16,10 @@ document.body.insertAdjacentHTML(
   `<dialog id="panel" aria-labelledby="panel-title">
   <h2 id="panel-title">Settings</h2>
   <label>Sound input <select id="input"><option value="">The computer's own choice</option></select></label>
+  <p class="try"><button id="try" type="button" disabled>Loading</button>
+    <meter id="level" min="-60" max="0" low="-40" high="-3" optimum="-20" value="-60" aria-label="How loud it is"></meter>
+    <span class="note" id="loud"></span></p>
+  <p class="note" id="words">Press Start and speak: what is heard comes here.</p>
   <label>Speech model on
     <select id="where">
       <option value="auto">Whichever is quicker</option>
@@ -59,8 +63,10 @@ function seconds(text) {
 }
 
 const button = (text, usable = true) => {
-  $('sound').textContent = text;
-  $('sound').disabled = !usable;
+  for (const id of ['sound', 'try']) {
+    $(id).textContent = text;
+    $(id).disabled = !usable;
+  }
 };
 
 engine.on((event) => {
@@ -69,10 +75,23 @@ engine.on((event) => {
   else if (event.type === 'hears') {
     button(engine.isOn() ? 'Stop' : 'Start');
     speed(event);
-  } else if (event.type === 'sound') button(event.what === null ? 'Start' : 'Stop');
+  } else if (event.type === 'sound') {
+    button(event.what === null ? 'Start' : 'Stop');
+    if (event.what === null) level(null);
+  } else if (event.type === 'level') level(event.peak);
+  else if (event.type === 'spoken') $('words').textContent = event.state.heard;
   else if (event.type === 'timing') speed();
   else if (event.type === 'note') said(event.text);
 });
+
+/** The loudest lately, which sinks slowly, so that it can be read. */
+let loud = -60;
+function level(peak) {
+  loud = peak === null ? -60 : Math.max(20 * Math.log10(peak), loud - 2, -60);
+  $('level').value = loud;
+  const words = loud <= -55 ? 'No sound' : loud < -40 ? 'Very quiet' : loud > -1 ? 'Too loud' : 'Good';
+  $('loud').textContent = engine.isOn() ? words : '';
+}
 
 let model = null;
 function speed(event) {
@@ -83,26 +102,50 @@ function speed(event) {
   $('speed').textContent = `It runs on ${ON[model.on]}. Ten seconds of sound took ${tried}.${live}`;
 }
 
-$('sound').addEventListener('click', () => {
-  if (engine.isOn()) return void engine.stop();
+/** What to do about it, when a microphone cannot be used. */
+function microphoneTrouble({ name, message }) {
+  if (name === 'NotAllowedError' && /system/i.test(message))
+    return 'The computer does not let Chrome use the microphone. On a Mac: System Settings, Privacy & Security, Microphone, turn on Google Chrome, and start Chrome again.';
+  if (name === 'NotAllowedError')
+    return 'Chrome may not use the microphone on this page. Press the sign to the left of the address, allow the microphone, and press Start again.';
+  if (name === 'NotFoundError') return 'This computer has no sound input. Plug one in and press Start again.';
+  if (name === 'OverconstrainedError') return 'The sound input that was chosen is not there. Choose another.';
+  if (name === 'NotReadableError') return 'The sound input does not answer. Another program may be using it.';
+  return message;
+}
+
+async function listen() {
+  // Chrome hands microphones only to pages from this computer or over HTTPS.
+  if (!navigator.mediaDevices)
+    throw new Error(
+      'Chrome gives a microphone only to pages at http://localhost or with https in the address.',
+    );
   button('Starting', false);
-  void attempt(async () => {
+  try {
+    await inputs();
     try {
       await engine.listen((await kept.get('input')) || undefined);
     } catch (error) {
-      button('Start');
-      if (error.name === 'NotAllowedError')
-        throw new Error('Chrome may not use the microphone. Allow it beside the address of this page.');
-      if (error.name === 'OverconstrainedError' || error.name === 'NotFoundError')
-        throw new Error('That sound input is not there. Choose another.');
-      throw error;
+      if (error.name !== 'OverconstrainedError') throw error;
+      // Chrome may have given it another number. It tells the names while any input is open, so look for it by name.
+      const any = await navigator.mediaDevices.getUserMedia({ audio: true });
+      await inputs();
+      for (const track of any.getTracks()) track.stop();
+      await engine.listen(await kept.get('input'));
     }
-    await inputs();
-  });
-});
+  } catch (error) {
+    throw new Error(microphoneTrouble(error));
+  } finally {
+    button(engine.isOn() ? 'Stop' : 'Start');
+  }
+  await inputs(); // Chrome tells their names only now
+}
+for (const id of ['sound', 'try'])
+  $(id).addEventListener('click', () => void (engine.isOn() ? engine.stop() : attempt(listen)));
 
 async function inputs() {
-  const chosen = (await kept.get('input')) ?? '';
+  if (!navigator.mediaDevices) return;
+  let chosen = (await kept.get('input')) ?? '';
   const found = (await navigator.mediaDevices.enumerateDevices()).filter(
     ({ kind, deviceId }) => kind === 'audioinput' && deviceId,
   );
@@ -112,15 +155,26 @@ async function inputs() {
       .filter(({ deviceId }) => deviceId !== 'default')
       .map(({ label, deviceId }) => new Option(label || 'An input', deviceId)),
   );
+  const name = await kept.get('input name');
+  const same = found.find(({ deviceId, label }) => label && label === name && deviceId !== 'default');
+  if (chosen && same && !found.some(({ deviceId }) => deviceId === chosen)) {
+    chosen = same.deviceId;
+    await kept.set('input', chosen);
+  }
+  // Until it is used again Chrome may not say that it is there, and it is still the one that Start takes.
+  if (chosen && !found.some(({ deviceId }) => deviceId === chosen)) {
+    const shown = name || 'The one chosen before';
+    $('input').add(new Option(found.some(({ label }) => label) ? `${shown} (not there)` : shown, chosen));
+  }
   $('input').value = chosen;
-  if ($('input').selectedIndex < 0) $('input').value = '';
 }
-navigator.mediaDevices.addEventListener('devicechange', () => void inputs());
+navigator.mediaDevices?.addEventListener('devicechange', () => void inputs());
 
 $('input').addEventListener('change', () =>
   attempt(async () => {
     await kept.set('input', $('input').value);
-    if (engine.isOn()) await engine.listen($('input').value || undefined);
+    await kept.set('input name', $('input').selectedOptions[0].text);
+    if (engine.isOn()) await listen();
   }),
 );
 $('where').addEventListener('change', () => attempt(() => engine.useFor($('where').value)));

@@ -17,6 +17,16 @@ pnpm install && pnpm sync:web
 Open `http://localhost:8686`. In **Settings**, press **Open the example script**, then **Start**, and read
 [the example talk](../examples/lost-sheep.said.txt) aloud.
 
+## With a real microphone
+
+1. Open the page at `http://localhost:8686`, or over HTTPS. At any other address Chrome gives out no microphone.
+2. Press **Start** and allow the microphone when Chrome asks. On a Mac, macOS asks once for Chrome as well.
+3. In **Settings**, choose the sound input: Chrome tells their names only once it is allowed. Speak: the bar moves, and
+   below it is what was heard. The bar should say **Good**.
+
+If a script was open while you tried, press **From the top** before the talk. Chrome's own filters for calls are off, so a feed from
+the mixer is taken as it is.
+
 ## On a Sunday
 
 1. **Settings:** choose the sound input and, once for each speaker, the file with [their marks](../README.md#the-speakers-conventions).
