@@ -38,7 +38,7 @@ To rehearse, give it a recording under Settings. **Listen** plays what it hears.
 
 - **If the page is closed or Chrome stops,** open it again and press Start. It has the script, the slides and the last sure place for three hours. A talk that was interrupted so teaches no more shorthand.
 - **Without internet** it works from the second time on.
-- **What it learns of the shorthand** is kept in this browser. A head start comes from the files in `.seeker/shorthand/` of the Seeker on your Mac: give them to it under Settings.
+- **What it learns of the shorthand** is kept in this browser. A head start comes from the files in `.seeker/shorthand/` of the Seeker on your Mac: give it a ZIP of that folder, or the files, under Settings. In Finder, Command-Shift-. shows folders that begin with a dot, and a right click compresses one. **Export** there makes such a ZIP, for another browser or to unpack into the Mac's `.seeker/`. It has words of the scripts and talks in it: do not publish it.
 - **Another browser or another address of the page** knows nothing of this one. **Forget** deletes the script and what was learned.
 
 ## Graphics chip or processor

@@ -92,7 +92,7 @@ guide.onmessage = ({ data }) => {
     const { done, failed } = waiting.get(data.id) ?? {};
     waiting.delete(data.id);
     if (data.error) failed?.(new Error(data.error));
-    else done?.();
+    else done?.(data.result);
   } else if (data.type === 'script') {
     now.script = data;
     now.state = null;
@@ -184,10 +184,17 @@ export async function teach(files) {
   await ready;
   for (const { name, text } of files) {
     const seen = /^[\w-]+\.json$/.test(name) ? parsed(text) : null;
-    if (!seen || typeof seen !== 'object' || Array.isArray(seen))
+    // A wrong one would be kept, and stop the follower at every start from then on.
+    if (!['times', 'among', 'said', 'words'].every((part) => seen?.[part] && typeof seen[part] === 'object'))
       throw new Error(`${name} is not from Seeker's shorthand folder.`);
   }
   await order({ type: 'teach', files });
+}
+
+/** The same files, to take to another computer, with what this talk taught so far. */
+export async function learned() {
+  await ready;
+  return order({ type: 'learned' });
 }
 
 const parsed = (text) => {

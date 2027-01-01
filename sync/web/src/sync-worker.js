@@ -83,6 +83,14 @@ const orders = {
     for (const { name, text } of files) python.FS.writeFile(`/library/${name}`, text);
     await synced(false);
   },
+  async learned() {
+    await orders.keep();
+    const names = python.FS.readdir('/library').filter((name) => name.endsWith('.json'));
+    return names.map((name) => ({
+      name,
+      text: python.FS.readFile(`/library/${name}`, { encoding: 'utf8' }),
+    }));
+  },
   async forget() {
     for (const name of python.FS.readdir('/library'))
       if (name.endsWith('.json')) python.FS.unlink(`/library/${name}`);
@@ -99,8 +107,8 @@ self.onmessage = ({ data: { id, ...order } }) =>
   next(async () => {
     try {
       const own = orders[order.type];
-      await (own ? own(order) : web.order(JSON.stringify(order)));
-      if (id) postMessage({ type: 'done', id });
+      const result = await (own ? own(order) : web.order(JSON.stringify(order)));
+      if (id) postMessage({ type: 'done', id, result: own ? result : undefined });
     } catch (error) {
       if (!id) throw error;
       postMessage({ type: 'done', id, error: lastLine(error) });

@@ -1,6 +1,7 @@
 /** What the page needs besides in a browser: where the sound comes from, and the files of the speaker. */
 import * as engine from './engine.js';
 import { kept } from './kept.js';
+import { opened, zip } from './zip.js';
 
 const $ = (id) => document.getElementById(id);
 const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1] ?? 0;
@@ -30,7 +31,8 @@ document.body.insertAdjacentHTML(
   <h3>Files</h3>
   <label>How the speaker marks a script (.yaml) <input type="file" id="speaker" accept=".yaml,.yml"></label>
   <label>Words of the slides (.txt, an empty line between two) <input type="file" id="slides" accept=".txt"></label>
-  <label>Shorthand learned on another computer (.json) <input type="file" id="shorthand" accept=".json" multiple></label>
+  <label>Shorthand learned on another computer (.zip or .json) <input type="file" id="shorthand" accept=".zip,.json" multiple></label>
+  <p><button id="export" type="button">Export the learned shorthand</button></p>
   <h3>Rehearse</h3>
   <label>Begin at <input id="from" size="7" value="0:00" aria-describedby="from-help"> <span class="note" id="from-help">such as 20:27</span></label>
   <label>A recording <input type="file" id="recording" accept="audio/*,video/*"></label>
@@ -207,11 +209,20 @@ takes(
 );
 takes(
   'shorthand',
-  async (files) =>
-    engine.teach(
-      await Promise.all(files.map(async (file) => ({ name: file.name, text: await file.text() }))),
-    ),
+  async (files) => engine.teach(await opened(files, (name) => name.endsWith('.json'))),
   'Kept. It counts from the next time this page is loaded.',
+);
+$('export').addEventListener('click', () =>
+  attempt(async () => {
+    const files = await engine.learned();
+    if (!files.length)
+      throw new Error('No shorthand has been learned yet. It comes from talks that were followed.');
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(zip(files, 'shorthand'));
+    link.download = `seeker-shorthand-${new Date().toLocaleDateString('sv')}.zip`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  }, 'The ZIP is among the downloads. It has words of your scripts and talks in it.'),
 );
 takes('recording', async ([file]) => {
   await engine.play(file, seconds($('from').value));
