@@ -10,7 +10,8 @@ Made for Chrome on a computer, where it was tried in Chrome 159. The page fits a
 ## Open it
 
 **<https://vrwarp.github.io/seeker/>**. The first visit downloads about 150 MB, and after that it starts without internet.
-A newer version is fetched in the background and used once every tab with the page was closed, never in the middle of a talk.
+A newer version is fetched in the background, and the page starts again with it by itself. While it listens it never does: then there is a
+button, **Update**.
 
 ## Or run it on this computer
 

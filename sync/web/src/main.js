@@ -23,5 +23,6 @@ const frame = async () => {
   await import('./engine.js');
   await import('./app.js');
   await import('./panel.js');
+  await import('./update.js');
 };
 void frame();

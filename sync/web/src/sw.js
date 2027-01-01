@@ -18,6 +18,9 @@ self.addEventListener('install', (event) => {
   );
 });
 
+// When to change from one version to the next is up to the page: see `update.js`.
+self.addEventListener('message', ({ data }) => data === 'take over' && self.skipWaiting());
+
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
