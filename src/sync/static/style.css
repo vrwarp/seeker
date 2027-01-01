@@ -248,16 +248,107 @@ footer #heard {
 footer .label {
   font-weight: 600;
 }
-@media (max-width: 760px) {
-  header {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
+#more {
+  display: none;
+}
+/* A phone, upright or on its side: what is said about the place in one line, and under it buttons for a thumb. */
+@media (max-width: 760px), (max-height: 500px) {
   body {
     font-size: 18px;
   }
+  header {
+    gap: 6px 16px;
+    padding: 8px 12px;
+  }
+  .next {
+    flex: 1 1 100%;
+    gap: 10px;
+    font-size: 17px;
+    line-height: 1.35;
+  }
+  .cue {
+    flex: 1;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+  .tools {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    min-width: 0;
+  }
+  .tools .state,
+  .tools .off,
+  .tools .reading {
+    order: -2;
+  }
+  .tools .state {
+    max-width: none;
+  }
+  /* The buttons begin a line of their own. */
+  .tools::before {
+    content: "";
+    order: -1;
+    flex-basis: 100%;
+  }
+  .tools button {
+    flex: 1 1 auto;
+    min-height: 44px;
+    padding: 6px 10px;
+  }
+  #more {
+    display: block;
+  }
+  body:not(.more) #listen,
+  body:not(.more) #top,
+  body:not(.more, .empty) #open {
+    display: none;
+  }
+  /* Without a script there is nothing to pause. */
+  body.empty #pause,
+  body.empty #more,
+  .count:empty,
+  .far:empty,
+  .tools .note:empty {
+    display: none;
+  }
+  main {
+    padding: 12px 8px 60vh;
+  }
   main p.sub {
     margin-left: 14px;
+  }
+  footer {
+    padding: 8px 12px;
+  }
+  #back {
+    right: 12px;
+    min-height: 44px;
+  }
+}
+/* On its side there is no height to spare. */
+@media (max-height: 500px) and (min-width: 561px) {
+  header {
+    padding: 6px 12px;
+  }
+  body:not(.more) header {
+    flex-wrap: nowrap;
+  }
+  body:not(.more) .next {
+    flex: 1 1 0;
+  }
+  .tools {
+    flex: 0 1 auto;
+    justify-content: flex-end;
+  }
+  .tools::before {
+    content: none;
+  }
+  .tools button {
+    flex: none;
+    min-height: 40px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

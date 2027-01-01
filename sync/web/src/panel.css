@@ -55,3 +55,19 @@
   flex: 1;
   height: 16px;
 }
+#panel a {
+  color: inherit;
+}
+@media (max-width: 760px), (max-height: 500px) {
+  #panel {
+    width: calc(100vw - 16px);
+    max-width: none;
+    max-height: calc(100dvh - 16px);
+    padding: 16px;
+  }
+  #panel button,
+  #panel select,
+  #panel input {
+    min-height: 44px;
+  }
+}

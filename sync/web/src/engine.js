@@ -293,7 +293,11 @@ async function stayAwake() {
   awake = await navigator.wakeLock?.request('screen').catch(() => null);
 }
 document.addEventListener('visibilitychange', () => {
-  if (playing && document.visibilityState === 'visible') void stayAwake();
+  if (playing && document.visibilityState === 'visible') {
+    void stayAwake();
+    // A phone stops the sound while another app is in front.
+    void playing.context.resume().catch(() => undefined);
+  }
 });
 
 export async function stop() {

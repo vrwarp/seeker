@@ -143,6 +143,11 @@ export async function build() {
         'ort-wasm-simd-threaded.jspi.wasm',
       ]),
     ),
+    // For browsers without JSPI, such as those of iPhones: the processor alone.
+    plain: keep(
+      'onnxruntime-plain',
+      readAll(ort, ['ort.wasm.bundle.min.mjs', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm']),
+    ),
     python: keep(
       'pyodide',
       readAll(pyodide, [
@@ -210,7 +215,10 @@ export async function build() {
   const worker = readFileSync(join(HERE, 'src/sw.js'), 'utf8')
     .replace('@VERSION@', version)
     .replace("'@FILES@'", JSON.stringify(['./', ...app]))
-    .replace("'@BIG@'", JSON.stringify([manifest.model.folder, manifest.runtime, manifest.python]));
+    .replace(
+      "'@BIG@'",
+      JSON.stringify([manifest.model.folder, manifest.runtime, manifest.plain, manifest.python]),
+    );
   writeFileSync(join(DIST, 'sw.js'), worker);
 
   const size = files(DIST).reduce((sum, name) => sum + statSync(join(DIST, name)).size, 0);
