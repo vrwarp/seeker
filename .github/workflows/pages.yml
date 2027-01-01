@@ -1,0 +1,73 @@
+name: Seeker Sync on GitHub Pages
+
+# Publishes the web version of Seeker Sync at https://vrwarp.github.io/seeker/ when something in it changes on main.
+# It needs Settings > Pages > Source: GitHub Actions, once. See sync/web/README.md.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'sync/web/**'
+      - 'sync/seeker_sync/**'
+      - 'sync/examples/**'
+      - 'sync/uv.lock'
+      - 'ears/seeker_ears/**'
+      - 'src/sync/static/**'
+      - 'src/console/static/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A deployment that has begun is finished; of those that wait, the newest stays.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: build and publish
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployed.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Install uv
+        run: pip install uv
+
+      # The speech model and the runtimes, 450 MB: fetch.mjs says which, with their checksums.
+      - name: Keep what is fetched
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/seeker-sync-web
+          key: seeker-sync-web-${{ hashFiles('sync/web/fetch.mjs') }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm sync:web build
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: sync/web/dist
+
+      - id: deployed
+        uses: actions/deploy-pages@v4

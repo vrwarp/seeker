@@ -6,7 +6,12 @@ files; the host does nothing with it but hand them out.
 
 Made for Chrome on a computer. It was tried in Chrome 159.
 
-## Try it here
+## Open it
+
+**<https://vrwarp.github.io/seeker/>**. The first visit downloads about 150 MB, and after that it starts without internet.
+A newer version is fetched in the background and used once every tab with the page was closed, never in the middle of a talk.
+
+## Or run it on this computer
 
 Needs Node 22, pnpm and [uv](https://docs.astral.sh/uv/). The first time it fetches about 450 MB to build from:
 
@@ -19,7 +24,7 @@ Open `http://localhost:8686`. In **Settings**, press **Open the example script**
 
 ## With a real microphone
 
-1. Open the page at `http://localhost:8686`, or over HTTPS. At any other address Chrome gives out no microphone.
+1. Open the page at its address above, or at `http://localhost:8686`. It has to be HTTPS or this computer. At any other address Chrome gives out no microphone.
 2. Press **Start** and allow the microphone when Chrome asks. On a Mac, macOS asks once for Chrome as well.
 3. In **Settings**, choose the sound input: Chrome tells their names only once it is allowed. Speak: the bar moves, and
    below it is what was heard. The bar should say **Good**.
@@ -51,7 +56,13 @@ quicker one. Settings show the times, and can force either. If the graphics chip
 
 Sync needs an answer once a second, so **on a computer that also draws the slides, the processor may be the better choice** even when it is slower.
 
-## Put it on a host
+## Where it is published
+
+[`pages.yml`](../../.github/workflows/pages.yml) builds it and puts it on GitHub Pages whenever something in it changes on `main`.
+It needs **Settings > Pages > Source: GitHub Actions** in the repository, once. Everybody with the address can open the page, and each
+sees only what is in their own browser. Other Pages of the same account share that address, and could read what the page keeps.
+
+## Put it on another host
 
 ```bash
 pnpm sync:web build
@@ -59,7 +70,7 @@ pnpm sync:web build
 
 Copy the folder `sync/web/dist` to any host with HTTPS, also into a subfolder. No file in it is larger than 20 MB. Threads need two headers,
 which `_headers` asks for on Cloudflare Pages and Netlify; on other hosts [a service worker](src/sw.js) adds them, and the page loads twice the first time.
-There is nothing private in the folder. The speech model is NVIDIA's and Suno.ai's under CC BY 4.0, so say so where you publish it.
+There is nothing private in the folder. The speech model is NVIDIA's and Suno.ai's under CC BY 4.0: [`credits.txt`](src/credits.txt) says so, and Settings link to it.
 
 ## What the version on the computer has and this has not
 

@@ -1,0 +1,14 @@
+Seeker Sync in the browser is made with the work of others.
+
+Speech model: Parakeet TDT-CTC 110M, by NVIDIA and Suno.ai
+  https://huggingface.co/nvidia/parakeet-tdt_ctc-110m
+  CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+  In the 8-bit form of sherpa-onnx (https://github.com/k2-fsa/sherpa-onnx). Changed here: cut into parts, and its graph
+  rewritten to calculate with fractions on a graphics chip.
+
+ONNX Runtime Web, by Microsoft: MIT, https://github.com/microsoft/onnxruntime
+Pyodide, Python in the browser: MPL 2.0, https://github.com/pyodide/pyodide
+wordfreq, by Robyn Speer: Apache 2.0, its word lists CC BY-SA 4.0, https://github.com/rspeer/wordfreq
+pdfplumber and pdfminer.six: MIT, https://github.com/jsvine/pdfplumber and https://github.com/pdfminer/pdfminer.six
+
+The licenses of the other Python libraries are in their packages, in site.zip and in big/pyodide-*.
