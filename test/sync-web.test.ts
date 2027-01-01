@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs';
-import { gunzipSync, gzipSync } from 'node:zlib';
+import { deflateRawSync, gunzipSync, gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error: the browser's files are JavaScript
 import { expand, fetchModel } from '../sync/web/src/expand.js';
 // @ts-expect-error: the same
 import { features, words } from '../sync/web/src/features.js';
+// @ts-expect-error: the same
+import { opened } from '../sync/web/src/unzip.js';
 
 const MODEL = new URL('../sync/web/model/', import.meta.url);
 
@@ -76,5 +78,62 @@ describe('the speech model in the browser', () => {
       [0, 'lost'],
       [0.32, 'sheep'],
     ]);
+  });
+});
+
+describe('a ZIP of the shorthand folder', () => {
+  /** One file after the other, then the list of them, as every ZIP has it. */
+  function zip(files: Record<string, string>, flags = 0) {
+    const [bodies, list]: [Buffer[], Buffer[]] = [[], []];
+    let at = 0;
+    for (const [path, text] of Object.entries(files)) {
+      const [name, body] = [Buffer.from(path), deflateRawSync(text)];
+      // The sizes stand only in the list: a Mac writes them so.
+      const head = Buffer.alloc(30);
+      head.writeUInt32LE(0x04034b50, 0);
+      head.writeUInt16LE(name.length, 26);
+      const entry = Buffer.alloc(46);
+      entry.writeUInt32LE(0x02014b50, 0);
+      entry.writeUInt16LE(flags, 8);
+      entry.writeUInt16LE(8, 10);
+      entry.writeUInt32LE(body.length, 20);
+      entry.writeUInt16LE(name.length, 28);
+      entry.writeUInt32LE(at, 42);
+      bodies.push(head, name, body);
+      list.push(entry, name);
+      at += 30 + name.length + body.length;
+    }
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0);
+    end.writeUInt16LE(Object.keys(files).length, 10);
+    end.writeUInt32LE(at, 16);
+    return new File([new Uint8Array(Buffer.concat([...bodies, ...list, end]))], 'shorthand.zip');
+  }
+  const json = (name: string) => name.endsWith('.json');
+
+  it('gives its files, without the folder and what a Mac adds', async () => {
+    const file = zip({
+      'shorthand/': '',
+      'shorthand/0a.json': '{"said":"naïve"}',
+      'shorthand/.DS_Store': 'x',
+      'shorthand/0b.new': 'x',
+      '__MACOSX/shorthand/._0a.json': 'x',
+    });
+    const loose = new File(['{}'], '0c.json');
+    expect(await opened([file, loose], json)).toEqual([
+      { name: '0a.json', text: '{"said":"naïve"}' },
+      { name: '0c.json', text: '{}' },
+    ]);
+  });
+
+  it('says what is wrong with one that cannot be used', async () => {
+    await expect(opened([zip({ 'notes.txt': 'x' })], json)).rejects.toThrow('no files from');
+    await expect(opened([zip({ 'a.json': '{}' }, 1)], json)).rejects.toThrow('password');
+    await expect(opened([new File(['not a zip at all, just words'], 'a.zip')], json)).rejects.toThrow(
+      'damaged',
+    );
+    const whole = new Uint8Array(await zip({ 'a.json': '{"a": 1}'.repeat(50) }).arrayBuffer());
+    whole.fill(255, 36, 50);
+    await expect(opened([new File([whole], 'a.zip')], json)).rejects.toThrow('damaged');
   });
 });

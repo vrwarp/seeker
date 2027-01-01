@@ -184,7 +184,8 @@ export async function teach(files) {
   await ready;
   for (const { name, text } of files) {
     const seen = /^[\w-]+\.json$/.test(name) ? parsed(text) : null;
-    if (!seen || typeof seen !== 'object' || Array.isArray(seen))
+    // A wrong one would be kept, and stop the follower at every start from then on.
+    if (!['times', 'among', 'said', 'words'].every((part) => seen?.[part] && typeof seen[part] === 'object'))
       throw new Error(`${name} is not from Seeker's shorthand folder.`);
   }
   await order({ type: 'teach', files });
