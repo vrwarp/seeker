@@ -1,16 +1,23 @@
 /** First the service worker, which threads need where the host sends no headers for them, and then the app. */
 const frame = async () => {
   if ('serviceWorker' in navigator) {
-    const registered = await navigator.serviceWorker
-      .register(new URL('sw.js', import.meta.url))
-      .catch(() => null);
-    if (registered && !crossOriginIsolated && !sessionStorage.getItem('reloaded')) {
-      await navigator.serviceWorker.ready;
-      if (!navigator.serviceWorker.controller)
-        await new Promise((done) => {
-          navigator.serviceWorker.addEventListener('controllerchange', done, { once: true });
-        });
-      sessionStorage.setItem('reloaded', 'yes'); // once only, whatever comes of it
+    const url = new URL('sw.js', import.meta.url).href;
+    const mine = () => navigator.serviceWorker.controller?.scriptURL === url;
+    /** Another one is there when the app was in the folder above before. */
+    const other = navigator.serviceWorker.controller && !mine();
+    const registered = await navigator.serviceWorker.register(url).catch(() => null);
+    const once = `reloaded ${url}`;
+    if (crossOriginIsolated && !other) sessionStorage.removeItem(once);
+    else if (registered && !sessionStorage.getItem(once)) {
+      await Promise.race([
+        new Promise((done) => {
+          const look = () => mine() && done();
+          navigator.serviceWorker.addEventListener('controllerchange', look);
+          look();
+        }),
+        new Promise((done) => setTimeout(done, 30_000)),
+      ]);
+      sessionStorage.setItem(once, 'yes'); // once only, whatever comes of it
       location.reload();
       await new Promise(() => undefined);
     }
@@ -23,5 +30,6 @@ const frame = async () => {
   await import('./engine.js');
   await import('./app.js');
   await import('./panel.js');
+  await import('./update.js');
 };
 void frame();

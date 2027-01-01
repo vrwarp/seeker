@@ -221,6 +221,7 @@ export async function build() {
       JSON.stringify([manifest.model.folder, manifest.runtime, manifest.plain, manifest.python]),
     );
   writeFileSync(join(DIST, 'sw.js'), worker);
+  writeFileSync(join(DIST, 'version.txt'), version);
 
   const size = files(DIST).reduce((sum, name) => sum + statSync(join(DIST, name)).size, 0);
   console.log(

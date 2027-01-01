@@ -9,8 +9,9 @@ Made for Chrome on a computer, where it was tried in Chrome 159. The page fits a
 
 ## Open it
 
-**<https://vrwarp.github.io/seeker/>**. The first visit downloads about 150 MB, and after that it starts without internet.
-A newer version is fetched in the background and used once every tab with the page was closed, never in the middle of a talk.
+**<https://vrwarp.github.io/seeker/sync/>**. The first visit downloads about 150 MB, and after that it starts without internet.
+A newer version is fetched in the background, and the page starts again with it by itself. While it listens it never does: then there is a
+button, **Update**. **Force update** in Settings fetches the app anew and keeps the script and what was learned.
 
 ## Or run it on this computer
 
@@ -60,6 +61,7 @@ Sync needs an answer once a second, so **on a computer that also draws the slide
 ## Where it is published
 
 [`pages.yml`](../../.github/workflows/pages.yml) builds it and puts it on GitHub Pages whenever something in it changes on `main`.
+It is in the folder `sync/`, so that Seeker itself can have the address above; [`moved/`](moved) sends those on who know it from there.
 It needs **Settings > Pages > Source: GitHub Actions** in the repository, once. Everybody with the address can open the page, and each
 sees only what is in their own browser. Other Pages of the same account share that address, and could read what the page keeps.
 

@@ -10,13 +10,28 @@ const APP = `seeker-sync-app-${VERSION}`;
 const BIG = 'seeker-sync-big';
 const BIG_NOW = '@BIG@';
 
+/** Pages from before `update.js` never say when to take over, and would keep the version that they have. */
+async function beforeUpdates() {
+  for (const name of await caches.keys()) {
+    if (!name.startsWith('seeker-sync-app-') || name === APP) continue;
+    if (!(await (await caches.open(name)).match(new URL('update.js', registration.scope)))) return true;
+  }
+  return false;
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(APP)
-      .then((cache) => cache.addAll(FILES.map((name) => new Request(name, { cache: 'no-cache' })))),
+      .then((cache) => cache.addAll(FILES.map((name) => new Request(name, { cache: 'no-cache' }))))
+      .then(async () => {
+        if (await beforeUpdates()) await self.skipWaiting();
+      }),
   );
 });
+
+// When to change from one version to the next is up to the page: see `update.js`.
+self.addEventListener('message', ({ data }) => data === 'take over' && self.skipWaiting());
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
@@ -24,6 +39,15 @@ self.addEventListener('activate', (event) => {
       for (const name of await caches.keys())
         if (name.startsWith('seeker-sync-app-') && name !== APP) await caches.delete(name);
       const big = await caches.open(BIG);
+      // What was fetched when the app was in another folder is the same, and need not be fetched again.
+      for (const request of await big.keys()) {
+        const folder = BIG_NOW.find((each) => request.url.includes(`/${each}`));
+        const here =
+          folder &&
+          new URL(request.url.slice(request.url.indexOf(`/${folder}`) + 1), registration.scope).href;
+        if (here && here !== request.url && !(await big.match(here)))
+          await big.put(here, await big.match(request));
+      }
       for (const request of await big.keys())
         if (!BIG_NOW.some((folder) => request.url.startsWith(new URL(folder, registration.scope).href)))
           await big.delete(request);
@@ -42,6 +66,8 @@ function isolated(answer) {
 
 async function answer(request) {
   const url = new URL(request.url);
+  if (url.searchParams.has('newest')) return isolated(await fetch(request)); // the host's, whatever is kept
+  if (url.pathname.endsWith('/version.txt')) return isolated(new Response(VERSION));
   const big = BIG_NOW.some((folder) => url.href.startsWith(new URL(folder, registration.scope).href));
   const cache = await caches.open(big ? BIG : APP);
   const found = await cache.match(request, { ignoreSearch: true });

@@ -42,6 +42,7 @@ document.body.insertAdjacentHTML(
   <label>Begin at <input id="from" size="7" value="0:00" aria-describedby="from-help"> <span class="note" id="from-help">such as 20:27</span></label>
   <label>A recording <input type="file" id="recording" accept="audio/*,video/*"></label>
   <p class="note">Everything stays in this browser: the sound, the words, the script. <a href="./credits.txt" target="_blank">Made with</a></p>
+  <p class="row"><span class="note" id="version"></span> <button id="force" type="button">Force update</button></p>
   <p id="panel-said" role="status"></p>
   <p class="ends"><button id="forget" type="button">Forget the script and what was learned</button> <button id="close" type="button">Close</button></p>
 </dialog>`,
