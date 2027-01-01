@@ -11,7 +11,7 @@ Made for Chrome on a computer, where it was tried in Chrome 159. The page fits a
 
 **<https://vrwarp.github.io/seeker/>**. The first visit downloads about 150 MB, and after that it starts without internet.
 A newer version is fetched in the background, and the page starts again with it by itself. While it listens it never does: then there is a
-button, **Update**.
+button, **Update**. **Force update** in Settings fetches the app anew and keeps the script and what was learned.
 
 ## Or run it on this computer
 

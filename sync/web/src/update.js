@@ -58,3 +58,54 @@ if (registration && navigator.serviceWorker.controller) {
     if (document.visibilityState === 'visible') void registration.update().catch(() => undefined);
   });
 }
+
+// In Settings: which version this is, and a way out when the browser holds on to an old one.
+const ROOT = new URL('./', import.meta.url);
+const read = async (name) => {
+  const answer = await fetch(new URL(name, ROOT), { cache: 'no-store' });
+  if (!answer.ok) throw new Error(`${name}: ${answer.status}`);
+  return (await answer.text()).trim();
+};
+const note = document.getElementById('version');
+document.getElementById('settings').addEventListener('click', async () => {
+  const mine = await read('version.txt').catch(() => 'unknown');
+  note.textContent = `Version ${mine}`;
+  const newest = await read('version.txt?newest').catch(() => null);
+  note.textContent +=
+    newest === null ? '' : newest === mine ? ', the newest' : `. There is a newer one: ${newest}`;
+});
+/** The newest version, or every file of this one once more. The script, what was learned and the speech model stay. */
+async function renew() {
+  await registration?.update();
+  const worker = registration?.installing ?? registration?.waiting;
+  if (worker) {
+    if (worker.state === 'installing')
+      await new Promise((done) => worker.addEventListener('statechange', done, { once: true }));
+    if (worker.state === 'redundant') throw new Error('The newest version did not arrive whole.');
+    take(worker);
+    return;
+  }
+  for (const name of (await caches.keys()).filter((each) => each.startsWith('seeker-sync-app-'))) {
+    const cache = await caches.open(name);
+    const fresh = await Promise.all(
+      (await cache.keys()).map(async ({ url }) => [url, await fetch(`${url}?newest`, { cache: 'reload' })]),
+    );
+    if (fresh.some(([, answer]) => !answer.ok)) throw new Error('Not every file of the app arrived.');
+    for (const [url, answer] of fresh) await cache.put(url, answer);
+  }
+  location.reload();
+}
+const force = document.getElementById('force');
+force.addEventListener('click', async () => {
+  if ((await busy()) && !confirm('Seeker Sync is listening. Updating stops it. Update now?')) return;
+  force.disabled = true;
+  note.textContent = 'Updating';
+  try {
+    await renew();
+  } catch (error) {
+    note.textContent = navigator.onLine
+      ? `That did not work: ${error.message}`
+      : 'There is no internet to update from.';
+    force.disabled = false;
+  }
+});

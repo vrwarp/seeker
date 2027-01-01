@@ -10,11 +10,23 @@ const APP = `seeker-sync-app-${VERSION}`;
 const BIG = 'seeker-sync-big';
 const BIG_NOW = '@BIG@';
 
+/** Pages from before `update.js` never say when to take over, and would keep the version that they have. */
+async function beforeUpdates() {
+  for (const name of await caches.keys()) {
+    if (!name.startsWith('seeker-sync-app-') || name === APP) continue;
+    if (!(await (await caches.open(name)).match(new URL('update.js', registration.scope)))) return true;
+  }
+  return false;
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(APP)
-      .then((cache) => cache.addAll(FILES.map((name) => new Request(name, { cache: 'no-cache' })))),
+      .then((cache) => cache.addAll(FILES.map((name) => new Request(name, { cache: 'no-cache' }))))
+      .then(async () => {
+        if (await beforeUpdates()) await self.skipWaiting();
+      }),
   );
 });
 
@@ -45,6 +57,8 @@ function isolated(answer) {
 
 async function answer(request) {
   const url = new URL(request.url);
+  if (url.searchParams.has('newest')) return isolated(await fetch(request)); // the host's, whatever is kept
+  if (url.pathname.endsWith('/version.txt')) return isolated(new Response(VERSION));
   const big = BIG_NOW.some((folder) => url.href.startsWith(new URL(folder, registration.scope).href));
   const cache = await caches.open(big ? BIG : APP);
   const found = await cache.match(request, { ignoreSearch: true });
