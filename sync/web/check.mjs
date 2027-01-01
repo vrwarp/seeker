@@ -94,6 +94,10 @@ try {
   await page.waitForTimeout(500);
   ensure(`goes on near the place: word ${await at()}`, Math.abs((await at()) - reached) <= 20);
 
+  await page.setViewportSize({ width: 360, height: 640 });
+  ensure('fits a phone', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.setViewportSize({ width: 1200, height: 760 });
+
   page.once('dialog', (dialog) => dialog.accept());
   await page.click('#settings');
   await Promise.all([page.waitForEvent('load'), page.click('#forget')]);

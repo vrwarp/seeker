@@ -44,6 +44,7 @@ async function load() {
     return element;
   });
   $('script').replaceChildren(...blocks);
+  document.body.classList.toggle('empty', !words.length);
   if (told.state) show(told.state);
   else if (!script.title) setState('Open a script to begin');
 }
@@ -186,6 +187,14 @@ $('top').addEventListener('click', () => {
   send('/api/place', { word: -1 });
 });
 $('open').addEventListener('click', () => $('file').click());
+// On a small screen only: the buttons that are seldom needed.
+const more = (on) => {
+  document.body.classList.toggle('more', on);
+  $('more').setAttribute('aria-expanded', on);
+  $('more').textContent = on ? 'Less' : 'More';
+};
+$('more').addEventListener('click', () => more(!document.body.classList.contains('more')));
+for (const id of ['top', 'open']) $(id).addEventListener('click', () => more(false));
 $('file').addEventListener('change', async () => {
   const [file] = $('file').files;
   if (file) await send('/api/script', { name: file.name, data: await base64(file) });

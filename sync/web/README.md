@@ -4,7 +4,8 @@
 same follower, and it listens with the same speech model. **No sound, no words and no script leave the computer.** The page is only
 files; the host does nothing with it but hand them out.
 
-Made for Chrome on a computer. It was tried in Chrome 159.
+Made for Chrome on a computer, where it was tried in Chrome 159. The page fits a phone too. Browsers without
+[JSPI](https://v8.dev/blog/jspi) get a second runtime, which uses the processor alone. Safari, Firefox and real phones were not tried.
 
 ## Open it
 

@@ -16,7 +16,7 @@ document.body.insertAdjacentHTML(
   'beforeend',
   `<dialog id="panel" aria-labelledby="panel-title">
   <h2 id="panel-title">Settings</h2>
-  <label>Sound input <select id="input"><option value="">The computer's own choice</option></select></label>
+  <label>Sound input <select id="input"><option value="">The device's own choice</option></select></label>
   <p class="try"><button id="try" type="button" disabled>Loading</button>
     <meter id="level" min="-60" max="0" low="-40" high="-3" optimum="-20" value="-60" aria-label="How loud it is"></meter>
     <span class="note" id="loud"></span></p>
@@ -109,7 +109,7 @@ function microphoneTrouble({ name, message }) {
   if (name === 'NotAllowedError' && /system/i.test(message))
     return 'The computer does not let Chrome use the microphone. On a Mac: System Settings, Privacy & Security, Microphone, turn on Google Chrome, and start Chrome again.';
   if (name === 'NotAllowedError')
-    return 'Chrome may not use the microphone on this page. Press the sign to the left of the address, allow the microphone, and press Start again.';
+    return 'This page may not use the microphone. Press the sign beside the address, allow the microphone, and press Start again. On a phone, its own settings must allow it for the browser too.';
   if (name === 'NotFoundError') return 'This computer has no sound input. Plug one in and press Start again.';
   if (name === 'OverconstrainedError') return 'The sound input that was chosen is not there. Choose another.';
   if (name === 'NotReadableError') return 'The sound input does not answer. Another program may be using it.';
@@ -120,7 +120,7 @@ async function listen() {
   // Chrome hands microphones only to pages from this computer or over HTTPS.
   if (!navigator.mediaDevices)
     throw new Error(
-      'Chrome gives a microphone only to pages at http://localhost or with https in the address.',
+      'Browsers give a microphone only to pages at http://localhost or with https in the address.',
     );
   button('Starting', false);
   try {
@@ -152,7 +152,7 @@ async function inputs() {
     ({ kind, deviceId }) => kind === 'audioinput' && deviceId,
   );
   $('input').replaceChildren(
-    new Option("The computer's own choice", ''),
+    new Option("The device's own choice", ''),
     ...found
       .filter(({ deviceId }) => deviceId !== 'default')
       .map(({ label, deviceId }) => new Option(label || 'An input', deviceId)),

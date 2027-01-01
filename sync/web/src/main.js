@@ -15,8 +15,8 @@ const frame = async () => {
       await new Promise(() => undefined);
     }
   }
-  if (!('Suspending' in WebAssembly) || typeof Float16Array === 'undefined') {
-    document.getElementById('cue').textContent = 'Seeker Sync needs a newer Chrome';
+  if (!Promise.withResolvers || !self.DecompressionStream || !self.AudioWorkletNode) {
+    document.getElementById('cue').textContent = 'Seeker Sync needs a newer browser';
     return;
   }
   // In this order: the page asks at once, and the engine has to be there to answer.

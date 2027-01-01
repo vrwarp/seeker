@@ -7,6 +7,8 @@ const RATE = 16_000;
 /** So quick, and the graphics chip is used without asking how quick the processor is. */
 const QUICK_MS = 150;
 const ROOT = new URL('./', import.meta.url);
+/** What the runtime for the graphics chip is made with. Without it there is another one, for the processor. */
+const JSPI = 'Suspending' in WebAssembly;
 
 let ort;
 let manifest;
@@ -22,8 +24,8 @@ const tell = (message) => postMessage(message);
 async function prepare() {
   manifest ??= await (await fetch(new URL('manifest.json', ROOT))).json();
   if (!ort) {
-    const runtime = new URL(manifest.runtime, ROOT);
-    ort = await import(new URL('ort.jspi.bundle.min.mjs', runtime));
+    const runtime = new URL(JSPI ? manifest.runtime : manifest.plain, ROOT);
+    ort = await import(new URL(JSPI ? 'ort.jspi.bundle.min.mjs' : 'ort.wasm.bundle.min.mjs', runtime));
     ort.env.logLevel = 'error';
     ort.env.wasm.wasmPaths = runtime.href;
     ort.env.wasm.numThreads = self.crossOriginIsolated
@@ -40,12 +42,13 @@ async function onProcessor(model) {
 }
 
 async function onGraphics(model, force) {
+  if (!JSPI) throw new Error('This browser can only use the processor.');
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
-  if (!adapter) throw new Error('Chrome offers no graphics chip here.');
+  if (!adapter) throw new Error('The browser offers no graphics chip here.');
   // Chrome can imitate one on the processor. That is far slower than the processor itself.
   if (!force && (adapter.info.isFallbackAdapter || adapter.info.architecture === 'swiftshader'))
     throw new Error('There is no real graphics chip.');
-  const bits = adapter.features.has('shader-f16') ? 16 : 32;
+  const bits = adapter.features.has('shader-f16') && typeof Float16Array !== 'undefined' ? 16 : 32;
   const [graph, weights] = await Promise.all([
     unpacked(new URL(`graph${bits}.onnx.bin`, ROOT)),
     fetch(new URL('weights.json', ROOT)).then((answer) => answer.json()),
