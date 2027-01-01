@@ -1,13 +1,16 @@
 """What `seeker_sync.serve.main` does, for a browser. Another worker recognizes the words; the page gives the orders."""
 
+import base64
 import json
+import tempfile
 from pathlib import Path
 
 import numpy as np
+import yaml
 from page import ask, send
 from seeker_ears.words import LEAST, WINDOW, Words
 
-from seeker_sync import conventions
+from seeker_sync import conventions, script
 from seeker_sync.serve import EARLIEST_S, EVERY_S, Server
 
 LIBRARY = Path("/library")
@@ -40,6 +43,13 @@ class WebWords(Words):
         self._listen(end_ms / 1000, np.zeros(asked, np.float32))
 
 
+def _conventions(text: str) -> conventions.Conventions:
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder) / SPEAKER.name
+        file.write_text(text, "utf-8")
+        return conventions.load(file)
+
+
 class Web:
     def __init__(self):
         self.words = WebWords()
@@ -49,6 +59,21 @@ class Web:
         """How the speaker marks a script. It counts for the next script that is opened."""
         SPEAKER.write_text(text, "utf-8")
         self.server._speaker = conventions.load(SPEAKER) if text.strip() else None
+
+    def notation(self, text: str) -> str:
+        """What a file of conventions says, for the editor, once it is known to be a good one."""
+        _conventions(text)
+        found = yaml.safe_load(text) or {}
+        return json.dumps({"marks": {}, "readings": [], "said": {}} | {k: v for k, v in found.items() if v})
+
+    def highlights(self, name: str, data: str) -> str:
+        return json.dumps(script.highlights(base64.b64decode(data)) if name.lower().endswith(".pdf") else [])
+
+    def preview(self, text: str, name: str, data: str) -> str:
+        """What a script would be with other conventions. The one that is followed stays as it is."""
+        read = script.read(name, base64.b64decode(data), _conventions(text))
+        marks = [{"text": mark.text, "reading": mark.reading} for mark in read.marks]
+        return json.dumps({"marks": marks, "times": sum(word.clock for word in read.words)})
 
     def order(self, text: str) -> None:
         self.server.order(json.loads(text))

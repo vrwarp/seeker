@@ -20,7 +20,7 @@ Needs Node 22, pnpm and [uv](https://docs.astral.sh/uv/). The first time it fetc
 pnpm install && pnpm sync:web
 ```
 
-Open `http://localhost:8686`. In **Settings**, press **Open the example script**, then **Start**, and read
+Open `http://localhost:8686`. Press **Open script**, then **Open the example script**, then **Start listening**, and read
 [the example talk](../examples/lost-sheep.said.txt) aloud.
 
 ## With a real microphone
@@ -35,9 +35,9 @@ the mixer is taken as it is.
 
 ## On a Sunday
 
-1. **Settings:** choose the sound input and, once for each speaker, the file with [their marks](../README.md#the-speakers-conventions).
-   Without that file no colour in a PDF means anything.
-2. **Open script:** a PDF or a text. The words of the slides can be added under Settings, a paragraph for each slide.
+1. **Settings:** choose the sound input. Under **How the speaker marks a script**, what the colors of highlights mean can be changed, with the
+   script that is open as the example. Until then it is [the usual way](../examples/speaker.yaml). The same file works on the computer: Export and Import.
+2. **Open script:** a PDF or a text. The words of its slides go into the same window, a paragraph for each slide.
 3. **Start**, and **From the top** when the sermon begins.
 
 To rehearse, give it a recording under Settings. **Play the sound**, which is there while it listens, plays on this device what it hears: use headphones, or the microphone hears it again.
@@ -86,6 +86,7 @@ There is nothing private in the folder. The speech model is NVIDIA's and Suno.ai
 | [`build.mjs`](build.mjs), [`fetch.mjs`](fetch.mjs), [`serve.mjs`](serve.mjs)                                     | Make `dist`, and serve it here                                                      |
 | [`src/engine.js`](src/engine.js)                                                                                 | Answers Sync's page as its server would; the sound; what is kept                    |
 | [`src/panel.js`](src/panel.js)                                                                                   | Start, Stop and Settings                                                            |
+| [`src/sermon.js`](src/sermon.js), [`src/notation.js`](src/notation.js)                                           | The window for a script and its slides, and the editor for how a speaker marks one  |
 | [`src/sync-worker.js`](src/sync-worker.js), [`glue.py`](glue.py)                                                 | Sync's Python, unchanged, in [Pyodide](https://pyodide.org)                         |
 | [`src/asr-worker.js`](src/asr-worker.js), [`src/features.js`](src/features.js), [`src/expand.js`](src/expand.js) | Sound to words                                                                      |
 | [`model/`](model)                                                                                                | The model's graph for WebGPU, without weights, and [how it was made](model/make.py) |

@@ -1,5 +1,6 @@
 """The browser's stand-in for `serve.py`: the recognizer answers later, and meanwhile the sound goes on."""
 
+import base64
 import json
 import runpy
 import sys
@@ -77,3 +78,14 @@ def test_conventions_that_are_wrong_are_refused(web, tmp_path):
         web.speaker("marks:\n  plaid: slide\n")
     web.speaker("marks:\n  green: slide\n")
     assert web.server._speaker.slide == {"green"}
+
+
+def test_shows_what_other_conventions_would_make_of_a_script(web):
+    text = 'marks:\n  green: slide\nreadings:\n  - "[number]"\n'
+    assert json.loads(web.notation(text)) == {"marks": {"green": "slide"}, "readings": ["[number]"], "said": {}}
+    script = base64.b64encode(b"1. [[(Luke 15) Lost]] A sheep. [@10:05]\n2. [[[4]]] So.").decode()
+    found = json.loads(web.preview(text, "other.txt", script))
+    assert found["times"] == 1 and [mark["reading"] for mark in found["marks"]] == [None, "Luke 15:4"]
+    assert web.server._script.title == "sheep", "the one that is followed stays"
+    with pytest.raises(ValueError, match="no colour mauve"):
+        web.notation("marks:\n  mauve: slide\n")

@@ -152,6 +152,33 @@ def _colour(shape: dict) -> str | None:
     return colour_name(fill) if shape.get("fill") and isinstance(fill, (tuple, list)) else None
 
 
+def highlights(data: bytes) -> list[dict]:
+    """The colours that words of a PDF are marked with, the most used first, for a person who says what they mean."""
+    import pdfplumber
+
+    found: dict[str, dict] = {}
+    with pdfplumber.open(io.BytesIO(data)) as pdf:
+        for page in pdf.pages:
+            for shape in page.rects:
+                if not (colour := _colour(shape)):
+                    continue
+                inside = [
+                    c
+                    for c in page.chars
+                    if shape["x0"] <= (c["x0"] + c["x1"]) / 2 <= shape["x1"]
+                    and shape["top"] <= (c["top"] + c["bottom"]) / 2 <= shape["bottom"]
+                ]
+                text = " ".join("".join(c["text"] for c in word) for word in _words(inside))
+                if not text:
+                    continue
+                one = found.setdefault(colour, {"color": colour, "times": 0, "words": []})
+                one["times"] += 1
+                one["rgb"] = [float(x) for x in shape["non_stroking_color"]]
+                if len(one["words"]) < 3 and text[:40] not in one["words"]:
+                    one["words"].append(text[:40])
+    return sorted(found.values(), key=lambda one: -one["times"])
+
+
 def _pdf(path: Path, data: bytes | None, conventions: Conventions) -> Script:
     import pdfplumber
 

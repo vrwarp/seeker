@@ -1,10 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { deflateRawSync, gunzipSync, gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { parse } from 'yaml';
 // @ts-expect-error: the browser's files are JavaScript
 import { expand, fetchModel } from '../sync/web/src/expand.js';
 // @ts-expect-error: the same
 import { features, words } from '../sync/web/src/features.js';
+// @ts-expect-error: the same
+import { written } from '../sync/web/src/speaker-file.js';
 // @ts-expect-error: the same
 import { opened, zip as packed } from '../sync/web/src/zip.js';
 
@@ -145,4 +148,21 @@ describe('a ZIP of the shorthand folder', () => {
     whole.fill(255, 36, 50);
     await expect(opened([new File([whole], 'a.zip')], json)).rejects.toThrow('damaged');
   });
+});
+
+it('writes down how a speaker marks a script, whatever letters are in it', () => {
+  const text = written({
+    marks: { green: 'slide' },
+    readings: ['[number]'],
+    said: [
+      ['Main', 'big idea'],
+      ['4: "#', 'for'],
+    ],
+  });
+  expect(parse(text)).toEqual({
+    marks: { green: 'slide' },
+    readings: ['[number]'],
+    said: { Main: 'big idea', '4: "#': 'for' },
+  });
+  expect(parse(written({ marks: {}, readings: [], said: [] }))).toBeNull();
 });

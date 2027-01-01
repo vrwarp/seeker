@@ -1,7 +1,9 @@
 /** What the page needs besides in a browser: where the sound comes from, and the files of the speaker. */
 import * as engine from './engine.js';
 import { kept } from './kept.js';
-import { opened, zip } from './zip.js';
+import { editNotation } from './notation.js';
+import './sermon.js';
+import { opened, save, zip } from './zip.js';
 
 const $ = (id) => document.getElementById(id);
 const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1] ?? 0;
@@ -18,7 +20,7 @@ $('listen').textContent = 'Play the sound';
 for (const id of ['listen', 'pause']) $(id).hidden = true;
 document.body.insertAdjacentHTML(
   'beforeend',
-  `<dialog id="panel" aria-labelledby="panel-title">
+  `<dialog id="panel" class="panel" aria-labelledby="panel-title">
   <h2 id="panel-title">Settings</h2>
   <label>Sound input <select id="input"><option value="">The device's own choice</option></select></label>
   <p class="try"><button id="try" type="button" disabled>Loading</button>
@@ -32,15 +34,13 @@ document.body.insertAdjacentHTML(
       <option value="processor">The processor</option>
     </select></label>
   <p class="note" id="speed"></p>
-  <h3>Files</h3>
-  <label>How the speaker marks a script (.yaml) <input type="file" id="speaker" accept=".yaml,.yml"></label>
-  <label>Words of the slides (.txt, an empty line between two) <input type="file" id="slides" accept=".txt"></label>
+  <h3>The speaker</h3>
+  <p class="row"><span>How the speaker marks a script</span> <button id="edit-notation" type="button">Edit</button></p>
   <label>Shorthand learned on another computer (.zip or .json) <input type="file" id="shorthand" accept=".zip,.json" multiple></label>
   <p><button id="export" type="button">Export the learned shorthand</button></p>
   <h3>Rehearse</h3>
   <label>Begin at <input id="from" size="7" value="0:00" aria-describedby="from-help"> <span class="note" id="from-help">such as 20:27</span></label>
   <label>A recording <input type="file" id="recording" accept="audio/*,video/*"></label>
-  <p><button id="example" type="button">Open the example script</button></p>
   <p class="note">Everything stays in this browser: the sound, the words, the script. <a href="./credits.txt" target="_blank">Made with</a></p>
   <p id="panel-said" role="status"></p>
   <p class="ends"><button id="forget" type="button">Forget the script and what was learned</button> <button id="close" type="button">Close</button></p>
@@ -205,16 +205,7 @@ function takes(id, use, done) {
     $(id).value = '';
   });
 }
-takes(
-  'speaker',
-  async ([file]) => engine.useSpeaker(await file.text()),
-  'The script is read with these marks now.',
-);
-takes(
-  'slides',
-  async ([file]) => engine.useSlides(await file.text()),
-  'The slides are matched to the marks.',
-);
+$('edit-notation').addEventListener('click', () => void editNotation());
 takes(
   'shorthand',
   async (files) => engine.teach(await opened(files, (name) => name.endsWith('.json'))),
@@ -225,11 +216,7 @@ $('export').addEventListener('click', () =>
     const files = await engine.learned();
     if (!files.length)
       throw new Error('No shorthand has been learned yet. It comes from talks that were followed.');
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(zip(files, 'shorthand'));
-    link.download = `seeker-shorthand-${new Date().toLocaleDateString('sv')}.zip`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+    save(zip(files, 'shorthand'), `seeker-shorthand-${new Date().toLocaleDateString('sv')}.zip`);
   }, 'The ZIP is among the downloads. It has words of your scripts and talks in it.'),
 );
 takes('recording', async ([file]) => {
@@ -237,16 +224,6 @@ takes('recording', async ([file]) => {
   $('panel').close();
 });
 
-const text = async (name) => (await fetch(new URL(name, import.meta.url))).text();
-const base64 = (words) => btoa(String.fromCharCode(...new TextEncoder().encode(words)));
-$('example').addEventListener('click', () =>
-  attempt(async () => {
-    await engine.useSpeaker(await text('example/speaker.yaml'));
-    await engine.openScript({ name: 'lost-sheep.txt', data: base64(await text('example/lost-sheep.txt')) });
-    await engine.useSlides(await text('example/lost-sheep.slides.txt'));
-    $('panel').close();
-  }),
-);
 $('forget').addEventListener('click', () => {
   if (!confirm('Forget the script, the place in it, and what was learned about the shorthand?')) return;
   void attempt(async () => {

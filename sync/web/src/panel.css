@@ -1,5 +1,5 @@
 /* What the browser's version adds to Sync's page. The colours are the page's own. */
-#panel {
+.panel {
   width: min(38rem, 92vw);
   padding: 20px 24px;
   color: var(--ink);
@@ -8,18 +8,18 @@
   border-radius: 8px;
   font-size: 16px;
 }
-#panel::backdrop {
+.panel::backdrop {
   background: rgb(0 0 0 / 60%);
 }
-#panel h2,
-#panel h3 {
+.panel h2,
+.panel h3 {
   margin: 0 0 8px;
   font-size: 18px;
 }
-#panel h3 {
+.panel h3 {
   margin-top: 20px;
 }
-#panel label {
+.panel label {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 12px;
@@ -27,47 +27,133 @@
   justify-content: space-between;
   margin: 8px 0;
 }
-#panel select,
-#panel input {
+.panel select,
+.panel input {
   max-width: 100%;
   color: inherit;
   font: inherit;
 }
-#panel p {
+.panel p {
   margin: 8px 0;
 }
-#panel .note {
+.panel .note {
   color: var(--quiet);
 }
-#panel .ends {
+.panel .ends {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   justify-content: space-between;
   margin-top: 20px;
 }
-#panel .try {
+.panel .try {
   display: flex;
   gap: 12px;
   align-items: center;
 }
-#panel meter {
+.panel meter {
   flex: 1;
   height: 16px;
 }
-#panel a {
+.panel a {
   color: inherit;
 }
 @media (max-width: 760px), (max-height: 500px) {
-  #panel {
+  .panel {
     width: calc(100vw - 16px);
     max-width: none;
     max-height: calc(100dvh - 16px);
     padding: 16px;
   }
-  #panel button,
-  #panel select,
-  #panel input {
+  .panel button,
+  .panel select,
+  .panel input {
     min-height: 44px;
+  }
+}
+
+.panel .row,
+.panel .ends > span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.panel .row {
+  justify-content: space-between;
+}
+.panel .main {
+  color: #1a1400;
+  background: var(--said);
+  border-color: var(--said);
+}
+.panel .main:disabled {
+  opacity: 0.4;
+}
+.panel .wrong {
+  color: var(--bad);
+}
+.panel textarea {
+  width: 100%;
+  color: inherit;
+  background: var(--plane);
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  padding: 8px;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.4;
+}
+.panel h3 label {
+  margin: 0;
+}
+.panel .color {
+  display: grid;
+  grid-template-columns: 22px 4.5rem auto 1fr;
+  gap: 4px 10px;
+  align-items: center;
+  margin: 6px 0;
+}
+.panel .swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+}
+.panel .name {
+  text-transform: capitalize;
+}
+#forms {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: 0 12px;
+}
+#forms label {
+  justify-content: flex-start;
+  gap: 8px;
+}
+.panel input[type="checkbox"] {
+  width: 20px;
+  min-height: 20px;
+  height: 20px;
+  flex: none;
+}
+.panel .said {
+  display: flex;
+  gap: 8px;
+  margin: 6px 0;
+}
+.panel .said input {
+  flex: 1;
+  min-width: 0;
+}
+#outcome-marks {
+  margin: 0;
+  padding-left: 2rem;
+  max-height: 12rem;
+  overflow: auto;
+}
+@media (max-width: 760px) {
+  .panel .color > .note {
+    grid-column: 2 / -1;
   }
 }
