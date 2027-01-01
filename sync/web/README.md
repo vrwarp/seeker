@@ -26,7 +26,7 @@ Open `http://localhost:8686`. In **Settings**, press **Open the example script**
 ## With a real microphone
 
 1. Open the page at its address above, or at `http://localhost:8686`. It has to be HTTPS or this computer. At any other address Chrome gives out no microphone.
-2. Press **Start** and allow the microphone when Chrome asks. On a Mac, macOS asks once for Chrome as well.
+2. Press **Start listening** and allow the microphone when Chrome asks. On a Mac, macOS asks once for Chrome as well.
 3. In **Settings**, choose the sound input: Chrome tells their names only once it is allowed. Speak: the bar moves, and
    below it is what was heard. The bar should say **Good**.
 
@@ -40,7 +40,7 @@ the mixer is taken as it is.
 2. **Open script:** a PDF or a text. The words of the slides can be added under Settings, a paragraph for each slide.
 3. **Start**, and **From the top** when the sermon begins.
 
-To rehearse, give it a recording under Settings. **Listen** plays what it hears.
+To rehearse, give it a recording under Settings. **Play the sound**, which is there while it listens, plays on this device what it hears: use headphones, or the microphone hears it again.
 
 - **If the page is closed or Chrome stops,** open it again and press Start. It has the script, the slides and the last sure place for three hours. A talk that was interrupted so teaches no more shorthand.
 - **Without internet** it works from the second time on.

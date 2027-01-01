@@ -12,6 +12,10 @@ document.querySelector('header .tools').insertAdjacentHTML(
   `<button id="sound" type="button" disabled>Loading</button>
   <button id="settings" type="button">Settings</button>`,
 );
+// "Listen" beside a microphone reads as if it began to listen to the speaker. It plays the sound on this device.
+Object.assign($('listen').dataset, { off: 'Play the sound', on: 'Playing' });
+$('listen').textContent = 'Play the sound';
+for (const id of ['listen', 'pause']) $(id).hidden = true;
 document.body.insertAdjacentHTML(
   'beforeend',
   `<dialog id="panel" aria-labelledby="panel-title">
@@ -69,6 +73,7 @@ const button = (text, usable = true) => {
     $(id).textContent = text;
     $(id).disabled = !usable;
   }
+  if (text === 'Start') $('sound').textContent = 'Start listening';
 };
 
 engine.on((event) => {
@@ -80,6 +85,9 @@ engine.on((event) => {
   } else if (event.type === 'sound') {
     button(event.what === null ? 'Start' : 'Stop');
     if (event.what === null) level(null);
+    // It plays what is followed, so there has to be something.
+    if (event.what === null && $('listen').getAttribute('aria-pressed') === 'true') $('listen').click();
+    for (const id of ['listen', 'pause']) $(id).hidden = event.what === null;
   } else if (event.type === 'level') level(event.peak);
   else if (event.type === 'spoken') $('words').textContent = event.state.heard;
   else if (event.type === 'timing') speed();
