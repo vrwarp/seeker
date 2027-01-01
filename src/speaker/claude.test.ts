@@ -569,3 +569,24 @@ describe('asking for the words on the slides', () => {
     }
   });
 });
+
+describe('asking for a guide to the shorthand', () => {
+  const asking = { ...READING, question: 'Write it.' };
+
+  it('sends the script and gives back the entries with what it cost', async () => {
+    const guide = [{ short: 'ppl', means: ['people'] }];
+    const { reader, seen } = await api(200, message(JSON.stringify({ guide })));
+    const found = await reader.shorthand(asking, 'All ppl');
+    expect(found.guide).toEqual(guide);
+    expect(found.usage.costUsd).toBeGreaterThan(0);
+    expect(JSON.stringify(seen[0]!.body)).toContain('All ppl');
+  });
+
+  it('takes no guide that is empty or was cut short', async () => {
+    const whole = JSON.stringify({ guide: [{ short: 'ppl', means: ['people'] }] });
+    for (const reply of [message('{"guide":[]}'), message(whole, { stop_reason: 'max_tokens' })]) {
+      const { reader } = await api(200, reply);
+      expect(await failure(reader.shorthand(asking, 'All ppl'))).toMatchObject({ charged: true });
+    }
+  });
+});

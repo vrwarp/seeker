@@ -20,7 +20,7 @@ from .announced import Announced
 from .leads import Lately
 from .reading import Reading
 from .script import Script
-from .shorthand import Learned, Lexicon, pieces, plain, together
+from .shorthand import Learned, Lexicon, frequencies, pieces, plain, together
 
 
 @dataclass(frozen=True)
@@ -76,6 +76,9 @@ MID_SENTENCE = 0.4
 """A new point seldom begins there: how likely a mark is passed then, beside how likely it is otherwise."""
 FRESH = 4
 """So many words after a sentence began it is not yet its middle."""
+EVERYDAY, CARRIES, BEGINS = 7e-4, 0.05, 2
+"""A word that is said so often, such as "by", hardly carries the place over a mark into the middle of what is next:
+there is always one somewhere. Among the first pieces after the mark it counts: "As we ..."."""
 LEADS_NEAR = 20
 """What was just said may lead into the next slide, if its mark is among so many words ahead."""
 LEADS, EASIER, EASIER_FOR = 6.0, 10.0, 8
@@ -112,7 +115,8 @@ class Follower:
         self._words = [i for i, _ in script.atoms()]
         names = [atom for _, atom in script.atoms()]
         distinct = sorted(set(names))
-        self._lexicon = Lexicon(distinct, together(learned, script.conventions.said))
+        self._written = script.conventions.said
+        self._lexicon = Lexicon(distinct, together(learned, self._written))
         index = {atom: k for k, atom in enumerate(distinct)}
         kind = np.array([index[atom] for atom in names])
         self._where = [np.flatnonzero(kind == k) + 1 for k in range(len(distinct))]
@@ -131,9 +135,16 @@ class Follower:
         firsts = [mark.first for mark in script.marks]
         self._passed = np.concatenate([[0], np.searchsorted(firsts, self._words, side="right")])
         """For each place, how many marks are before it."""
+        self._begins = np.searchsorted(self._passed, np.arange(len(firsts) + 1))
+        """The place of the first piece after so many marks."""
         self._easier = 0, 0
         """Which mark, counted from 1, and until how many words were heard."""
         self._start(0)
+
+    def knows(self, learned: Learned) -> None:
+        """More became known of how this speaker writes and talks. The place stays."""
+        self._lexicon = Lexicon(self._lexicon.distinct, together(learned, self._written))
+        self._leads, self._turns = learned.leads, learned.verses
 
     def slides(self, of_marks: Sequence[Sequence[str]]) -> None:
         """For every mark the words on its slides. Where they are read aloud, that says where the speaker is."""
@@ -212,10 +223,12 @@ class Follower:
             elif not ahead.reading and speaks > LEADS:
                 self._easier = self._marks.index(ahead) + 1, self._heard + EASIER_FOR
 
-    def _passing(self, at: np.ndarray, origins: np.ndarray) -> np.ndarray:
-        """How likely it is, beside otherwise, that a mark was passed on the way to each place `at`."""
+    def _passing(self, word: str, at: np.ndarray, origins: np.ndarray) -> np.ndarray:
+        """How likely it is, beside otherwise, that `word` passed a mark on the way to each place `at`."""
         likely = 1.0 if self._lately.since <= FRESH else MID_SENTENCE
         now, before = self._passed[at][:, None], self._passed[origins]
+        if frequencies().get(word, 0.0) >= EVERYDAY:
+            likely = np.where(at[:, None] - self._begins[now] >= BEGINS, CARRIES * likely, likely)
         likely = np.where(now > before, likely, 1.0)
         mark, until = self._easier
         return np.where((before < mark) & (now == mark), EASIER * likely, likely) if self._heard <= until else likely
@@ -254,7 +267,7 @@ class Follower:
             origins = at[:, None] - 1 - np.arange(h.reach)[None, :]
             real = origins >= 0
             origins = np.maximum(origins, 0)
-            passing = self._passing(at, origins)
+            passing = self._passing(word, at, origins)
             steps = np.where(real, self._belief[origins], 0.0) * passing
             here, away = _follows(self._telling), _follows(self._elsewhere)
             come = (steps * np.where(np.abs(origins - self._shown) <= FAR, here, away)) @ self._ahead

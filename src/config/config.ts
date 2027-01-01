@@ -242,6 +242,18 @@ const sync = z.strictObject({
       maxUsd: z.number().positive().default(0.25),
     })
     .optional(),
+  /**
+   * Have the model write a guide to the shorthand of each script, once. **This sends the whole script to Anthropic**,
+   * once; nothing that is said. Not there: only what was learned from sermons that
+   * were followed is known.
+   */
+  explainShorthand: z
+    .strictObject({
+      ...anthropicKey,
+      /** What may be spent each time the program runs, in US dollars. */
+      maxUsd: z.number().positive().default(0.25),
+    })
+    .optional(),
 });
 
 const schema = z.strictObject({
@@ -374,6 +386,8 @@ export function parseConfig(
   if (config.sync.python?.includes('/')) config.sync.python = at(config.sync.python);
   if (config.sync.readPictures?.keyFile)
     config.sync.readPictures.keyFile = at(config.sync.readPictures.keyFile);
+  if (config.sync.explainShorthand?.keyFile)
+    config.sync.explainShorthand.keyFile = at(config.sync.explainShorthand.keyFile);
   config.data = at(config.data);
   const loopback = ['127.0.0.1', 'localhost', '::1'].includes(config.console.host);
   if (config.console.enabled && !loopback && config.console.token === '') {

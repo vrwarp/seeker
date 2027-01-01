@@ -80,3 +80,12 @@ def test_it_learns_only_from_a_talk_that_nobody_corrected(server, tmp_path, monk
     server.order({"type": "place", "word": 60})
     server.keep()
     assert not list(tmp_path.glob("*.json"))
+
+
+def test_a_guide_to_the_shorthand_comes_late_and_goes_with_its_script(server):
+    data = base64.b64encode(b"We QX together\n\nand then QX again").decode()
+    server.order({"type": "script", "name": "a.txt", "data": data})
+    server.order({"type": "shorthand", "guide": [{"short": "QX", "means": ["sing"]}]})
+    assert server._follower._lexicon.hear("sing")
+    server.order({"type": "script", "name": "a.txt", "data": data})
+    assert not server._follower._lexicon.hear("sing")

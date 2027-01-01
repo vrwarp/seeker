@@ -8,6 +8,7 @@
 
 import { RESTART_MS } from '../brain/ears/ears.ts';
 import type { EarsProcess } from '../brain/ears/process.ts';
+import type { GuideEntry } from '../speaker/claude.ts';
 import type { AudioFrame, Brain, BrainEvent, BrainUsage } from '../core/types.ts';
 
 export interface ScriptWord {
@@ -64,6 +65,7 @@ export type ScriptSource = { path: string } | { name: string; data: string };
 export type GuideOrder =
   | ({ type: 'script' } & ScriptSource)
   | { type: 'slides'; words: string[] }
+  | { type: 'shorthand'; guide: GuideEntry[] }
   | { type: 'place'; word: number }
   | { type: 'pause'; on: boolean }
   | { type: 'heard'; words: [number, string][] };
@@ -80,6 +82,7 @@ export class ScriptGuide implements Brain {
   #script: ShownScript | null = null;
   #source: ScriptSource | null = null;
   #slides: string[] = [];
+  #shorthand: GuideEntry[] = [];
   #state: GuideState | null = null;
   /** Somebody waits for the script to be read. */
   #opening: { done: (script: ShownScript) => void; failed: (error: Error) => void } | null = null;
@@ -129,6 +132,7 @@ export class ScriptGuide implements Brain {
         this.#process.order({ type: 'script', ...source });
       });
       this.#source = source;
+      this.#shorthand = [];
       return script;
     } finally {
       this.#opening = null;
@@ -139,6 +143,12 @@ export class ScriptGuide implements Brain {
   slides(words: string[]): void {
     this.#slides = words;
     this.#process.order({ type: 'slides', words });
+  }
+
+  /** What the shorthand of the script that is open stands for. */
+  shorthand(guide: GuideEntry[]): void {
+    this.#shorthand = guide;
+    this.#process.order({ type: 'shorthand', guide });
   }
 
   /** A person says that the speaker is at this word; -1 is before the first. */
@@ -245,7 +255,9 @@ export class ScriptGuide implements Brain {
       try {
         await this.start();
         if (!this.#source) return;
+        const known = this.#shorthand;
         await this.open(this.#source);
+        if (known.length > 0) this.shorthand(known);
         if (this.#slides.length > 0) this.slides(this.#slides);
         if (place >= 0) this.put(place);
         if (paused) this.pause(true);

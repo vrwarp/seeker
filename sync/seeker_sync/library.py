@@ -6,6 +6,7 @@ data/sermons/DATE TITLE/script.pdf         what the speaker wrote
                         words.json    what was said: [seconds, word], timed in the recording
                         slides.json   when each slide should have come up, seconds
                         deck.json     the words on each slide
+                        guide.json    what its shorthand stands for, see `glossary.py`
                         about.json    date, title, where the sermon begins and ends, the recording
 """
 
@@ -43,6 +44,11 @@ class Sermon:
     @property
     def deck(self) -> list[str] | None:
         return self._json("deck.json")
+
+    @property
+    def guide(self) -> list[dict]:
+        """To its shorthand, see `glossary.py`."""
+        return self._json("guide.json") or []
 
     @property
     def about(self) -> dict:

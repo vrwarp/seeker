@@ -11,7 +11,7 @@ import difflib
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from functools import lru_cache
+from functools import cache, lru_cache
 
 from wordfreq import get_frequency_dict
 
@@ -103,6 +103,7 @@ def _in_order(sounds: list[str]) -> str:
     return "".join([sounds[0], *(f"(?:(?!{sound}).)*{sound}" for sound in sounds[1:])])
 
 
+@lru_cache(4000)
 def _rules(atom: str) -> list[tuple[re.Pattern[str], float]]:
     """Patterns for the words that `atom` can stand for, best first, and how well each fits."""
     bare = atom.replace("'", "")
@@ -121,6 +122,28 @@ def _rules(atom: str) -> list[tuple[re.Pattern[str], float]]:
         (re.compile(f"{_in_order(aloud[:-1])}.*{aloud[-1]}(?:{ends})?"), 0.8),
         (re.compile(f"{_in_order(aloud)}.*"), 0.3),
     ]
+
+
+def _fit(atom: str, word: str) -> float:
+    return next((fit for rule, fit in _rules(atom) if rule.fullmatch(word)), 0.0)
+
+
+def _first(atom: str) -> str:
+    return ALOUD.get(atom[0], atom)[0]
+
+
+@lru_cache(4000)
+def _usual(atom: str) -> Mapping[str, float]:
+    """The words that people say and that fit. This takes long, and does not change with what is learned."""
+    return {word: fit for word in _begin().get(_first(atom), ()) if (fit := _fit(atom, word))}
+
+
+@cache
+def _begin() -> Mapping[str, list[str]]:
+    begin: dict[str, list[str]] = {}
+    for word in frequencies():
+        begin.setdefault(word[0], []).append(word)
+    return begin
 
 
 RARE = 1e-6
@@ -169,39 +192,29 @@ class Lexicon:
         learned = learned or Learned()
         self.distinct = distinct
         self._learned = [learned.means.get(atom, {}) for atom in distinct]
-        self._rules = [_rules(atom) for atom in distinct]
         self._chance: list[float] = []
         self._said: dict[str, list[tuple[int, float]]] = {}
         often = self.often = learned.often()
-        begin: dict[str, list[str]] = {}
-        for word in often:
-            begin.setdefault(word[0], []).append(word)
-        for i, rules in enumerate(self._rules):
-            mass, fits = 0.0, []
-            letters = {ALOUD.get(self.distinct[i][0], self.distinct[i])[0]}
-            words = {word for letter in letters for word in begin.get(letter, ())} | set(self._learned[i])
-            for word in words:
-                fit = max(self._fit(rules, word), self._learned[i].get(word, 0.0))
-                if fit:
-                    fits.append((word, fit))
-                    mass += fit * often.get(word, RARE)
+        own = [word for word in often if word not in frequencies()]
+        for i, atom in enumerate(distinct):
+            fits = {**_usual(atom), **{word: _fit(atom, word) for word in own if word[0] == _first(atom)}}
+            for word, fit in self._learned[i].items():
+                fits[word] = max(fit, fits.get(word) or _fit(atom, word))
+            mass = sum(fit * often.get(word, RARE) for word, fit in fits.items())
             chance = max(mass, SMALLEST)
             self._chance.append(chance)
-            for word, fit in fits:
-                self._said.setdefault(word, []).append((i, fit / chance))
-
-    @staticmethod
-    def _fit(rules: list[tuple[re.Pattern[str], float]], word: str) -> float:
-        return next((fit for rule, fit in rules if rule.fullmatch(word)), 0.0)
+            for word, fit in fits.items():
+                if fit:
+                    self._said.setdefault(word, []).append((i, fit / chance))
 
     def hear(self, word: str) -> list[tuple[int, float]]:
         """The atoms that `word` fits, each with how many times likelier it is there than anywhere."""
         if word not in self._said:
             found = []
-            for i, rules in enumerate(self._rules):
-                fit = self._fit(rules, word)
-                if not fit and len(word) >= 5 and len(self.distinct[i]) >= 5:  # misheard
-                    alike = difflib.SequenceMatcher(None, word, self.distinct[i])
+            for i, atom in enumerate(self.distinct):
+                fit = _fit(atom, word)
+                if not fit and len(word) >= 5 and len(atom) >= 5:  # misheard
+                    alike = difflib.SequenceMatcher(None, word, atom)
                     fit = 0.3 if alike.quick_ratio() >= 0.8 and alike.ratio() >= 0.8 else 0.0
                 if fit:
                     found.append((i, fit / self._chance[i]))

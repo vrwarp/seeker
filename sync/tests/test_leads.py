@@ -67,7 +67,7 @@ def test_what_leads_into_a_point_makes_it_easier_to_reach():
     first = int(np.searchsorted(follower._words, follower._marks[0].first)) + 1
 
     def way():
-        return follower._passing(np.array([first]), np.array([[first - 1]])).item()
+        return follower._passing("giraffe", np.array([first]), np.array([[first - 1]])).item()
 
     for word in "the zebra climbs mountains under orange clouds. So".split():
         follower.hear(word)
@@ -100,7 +100,7 @@ def test_marks_are_seldom_passed_in_mid_sentence():
     first = int(np.searchsorted(follower._words, script.marks[0].first)) + 1
 
     def way():
-        return list(follower._passing(np.array([first - 1, first]), np.array([[first - 2]] * 2))[:, 0])
+        return list(follower._passing("giraffe", np.array([first - 1, first]), np.array([[first - 2]] * 2))[:, 0])
 
     assert way() == [1, 1]
     for _ in range(FRESH + 1):

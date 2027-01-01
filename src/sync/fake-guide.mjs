@@ -49,6 +49,9 @@ process.stdin.on('data', (data) => {
     } else if (order.type === 'slides') {
       slides = order.words;
       say(script());
+    } else if (order.type === 'shorthand') {
+      title = `${title} + ${order.guide.map(({ short }) => short).join()}`;
+      say(script());
     } else if (order.type === 'place') {
       at = order.word;
       if (at === 1) process.exit(3);

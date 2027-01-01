@@ -251,7 +251,34 @@ const LOOK_BACK_ANSWER = {
   },
 };
 
+/** A piece of a speaker's shorthand, and what it stands for, the likeliest first. */
+export interface GuideEntry {
+  short: string;
+  means: string[];
+}
+
+const GUIDE_ANSWER = {
+  type: 'json_schema' as const,
+  schema: {
+    type: 'object',
+    properties: {
+      guide: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { short: { type: 'string' }, means: { type: 'array', items: { type: 'string' } } },
+          required: ['short', 'means'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['guide'],
+    additionalProperties: false,
+  },
+};
+
 type Form =
+  | typeof GUIDE_ANSWER
   | typeof LOOK_BACK_ANSWER
   | typeof SAID_ANSWER
   | typeof WORD_ANSWER
@@ -337,6 +364,22 @@ export class ClaudeReader implements SermonReader, WordReader, SaidWriter, Order
     // Without what it thought of it: that may have words of the song.
     const hints = told.hints.map(({ after, expect, sheet_says }) => ({ after, expect, sheet_says }));
     return { expected: { order: told.order, hints }, costUsd: usage.costUsd };
+  }
+
+  /** A guide to the shorthand of a script, see `sync/shorthand.ts`. */
+  async shorthand(
+    rules: AskingRules & { question: string },
+    script: string,
+    signal = new AbortController().signal,
+  ) {
+    const content: Anthropic.ContentBlockParam[] = [
+      { type: 'text', text: script },
+      { type: 'text', text: rules.question },
+    ];
+    const { message, usage } = await this.#send(rules, content, GUIDE_ANSWER, signal);
+    const guide = (answerIn(message) as { guide?: GuideEntry[] } | null)?.guide;
+    if (!guide?.length) throw new SpeakerError('no guide was answered', { charged: true });
+    return { guide, usage };
   }
 
   async yes(rules: AskingRules, question: string, signal: AbortSignal, what: YesNo, twice?: () => boolean) {
