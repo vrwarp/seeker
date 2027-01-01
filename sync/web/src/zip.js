@@ -102,3 +102,12 @@ export function zip(files, folder, now = new Date()) {
   );
   return new Blob([...bodies, ...list, end], { type: 'application/zip' });
 }
+
+/** To the downloads. */
+export function save(blob, name) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}

@@ -143,25 +143,37 @@ function remember(state) {
 }
 
 /** `source`: a name, and the file in base64. */
-export async function openScript(source, { keep = true } = {}) {
+export async function openScript(opened, { keep = true } = {}) {
   await ready;
-  await order({ type: 'script', ...source });
+  await order({ type: 'script', ...opened });
+  source = opened;
   now.slides = [];
+  slideText = '';
   if (!keep) return;
-  await kept.set('script', source);
+  await kept.set('script', opened);
   await kept.set('slides', null);
   await order({ type: 'keep' });
 }
+
+/** What is open, for the window that opens another. */
+let source = null;
+let slideText = '';
+export const openNow = () => source && { name: source.name, slides: slideText };
+
+/** A paragraph is a slide. */
+export const slidesOf = (text) =>
+  text
+    .split(/\r?\n\s*\n/)
+    .map((slide) => slide.trim())
+    .filter(Boolean);
 
 /** The words of the slides: a paragraph of the text for each. */
 export async function useSlides(text) {
   await ready;
   if (!now.script) throw new Error('Open the script first.');
-  const words = text
-    .split(/\r?\n\s*\n/)
-    .map((slide) => slide.trim())
-    .filter(Boolean);
+  const words = slidesOf(text);
   now.slides = words;
+  slideText = text;
   await order({ type: 'slides', words });
   await kept.set('slides', text);
 }
@@ -170,14 +182,27 @@ export async function useSlides(text) {
 export async function useSpeaker(text) {
   await ready;
   await order({ type: 'speaker', text });
-  await kept.set('speaker', text);
-  const [source, slides] = [await kept.get('script'), await kept.get('slides')];
+  await kept.set('notation', text);
   if (!source) return;
+  const slides = slideText;
   const word = now.state?.at ?? -1;
   await openScript(source, { keep: false });
   if (slides) await useSlides(slides);
   if (word >= 0) await order({ type: 'place', word });
 }
+
+/** How most scripts here are marked. It counts until a person says otherwise. */
+export const usualNotation = async () => (await realFetch(new URL('example/speaker.yaml', ROOT))).text();
+// Not under `speaker`: the button for the example used to keep the example's there.
+export const speakerNow = async () => (await kept.get('notation')) ?? usualNotation();
+
+/** For the editor: what a file of conventions says, the highlights in the script, and what would come of other ones. */
+export const notation = (text) => order({ type: 'notation', text });
+export async function highlights() {
+  await ready;
+  return source ? order({ type: 'highlights', ...source }) : [];
+}
+export const tryNotation = async (text) => (source ? order({ type: 'preview', text, ...source }) : null);
 
 /** What was learned of the speaker's shorthand on another computer: the files of Seeker's `shorthand` folder. */
 export async function teach(files) {
@@ -214,13 +239,9 @@ export async function forget() {
 }
 
 async function goOn() {
-  const [source, slides, place] = [
-    await kept.get('script'),
-    await kept.get('slides'),
-    await kept.get('place'),
-  ];
-  if (!source) return;
-  await openScript(source, { keep: false });
+  const [last, slides, place] = [await kept.get('script'), await kept.get('slides'), await kept.get('place')];
+  if (!last) return;
+  await openScript(last, { keep: false });
   if (slides) await useSlides(slides);
   if (place && place.word >= 0 && Date.now() - place.at < SAME_TALK_MS) {
     await order({ type: 'place', word: place.word });
@@ -230,7 +251,7 @@ async function goOn() {
 
 export async function start() {
   const line = new MessageChannel();
-  const [where, speaker] = [await kept.get('on'), await kept.get('speaker')];
+  const [where, speaker] = [await kept.get('on'), await speakerNow()];
   const force = new URLSearchParams(location.search).has('force');
   guide.postMessage({ type: 'start', port: line.port1, speaker }, [line.port1]);
   asr.postMessage({ type: 'load', on: where ?? 'auto', port: line.port2, force }, [line.port2]);

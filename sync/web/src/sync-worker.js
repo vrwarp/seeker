@@ -74,6 +74,9 @@ const orders = {
     took.push(performance.now() - began);
   },
   speaker: ({ text }) => web.speaker(text),
+  notation: ({ text }) => JSON.parse(web.notation(text)),
+  highlights: ({ name, data }) => JSON.parse(web.highlights(name, data)),
+  preview: ({ text, name, data }) => JSON.parse(web.preview(text, name, data)),
   /** What this talk taught about the speaker's shorthand. */
   async keep() {
     web.keep();

@@ -47,10 +47,10 @@ const sound = (text, timeout) =>
   page.waitForFunction((want) => document.getElementById('try')?.textContent === want, text, { timeout });
 const at = () => page.evaluate(() => Number(document.querySelector('.w.at')?.dataset.i ?? -1));
 const example = async () => {
-  await page.click('#settings');
+  await page.click('#open');
   await page.click('#example');
   await page.waitForFunction(
-    () => document.querySelector('.slide') && !document.getElementById('panel').open,
+    () => document.querySelector('.slide') && !document.getElementById('sermon').open,
   );
 };
 

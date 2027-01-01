@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from seeker_sync.script import from_text, read
+from seeker_sync.script import from_text, highlights, read
 from seeker_sync.shorthand import Lexicon, atoms, pieces
 
 EXAMPLE = Path(__file__).parent.parent / "examples" / "lost-sheep.txt"
@@ -64,3 +64,29 @@ def test_a_number_is_the_same_in_digits_and_in_words():
     assert pieces("9:23-25") == ["nine", "twenty", "three", "twenty", "five"]
     assert pieces("In 1994, a 6.7") == ["In", "nineteen", "ninety", "four,", "a", "six", "seven"]
     assert pieces("well-known - 17th 0123456") == ["well", "known", "17th", "0123456"]
+
+
+def pdf(content: bytes) -> bytes:
+    """One page in Helvetica, with what is drawn on it."""
+    parts = [
+        b"<</Type/Catalog/Pages 2 0 R>>",
+        b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]/Contents 4 0 R/Resources<</Font<</F 5 0 R>>>>>>",
+        b"<</Length %d>>stream\n%s\nendstream" % (len(content), content),
+        b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+    ]
+    made, at = b"%PDF-1.4\n", []
+    for n, part in enumerate(parts, 1):
+        at.append(len(made))
+        made += b"%d 0 obj%s endobj\n" % (n, part)
+    table = b"".join(b"%010d 00000 n \n" % where for where in at)
+    return made + b"xref\n0 6\n0000000000 65535 f \n%strailer<</Size 6/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % (
+        table,
+        len(made),
+    )
+
+
+def test_highlights_of_a_pdf():
+    drawn = b"0 1 0 rg 50 695 200 20 re f 1 1 0 rg 50 400 99 20 re f 0 g BT /F 12 Tf 52 700 Td (Lost dog) Tj ET"
+    found = highlights(pdf(drawn))
+    assert [(one["color"], one["words"]) for one in found] == [("green", ["Lost dog"])], "nothing is on the yellow"
