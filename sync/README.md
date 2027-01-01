@@ -24,6 +24,8 @@ not**: there, scripts only check the answers.
 Everything runs on this computer. No sound, no words and no script leave it. Two things can be allowed to, each by itself:
 pictures of slides, see [Slides](#slides), and the script, see [Shorthand](#shorthand).
 
+**In Chrome, without installing anything:** [`web/`](web/README.md) is the same app as a web page.
+
 ## Try it without a sermon
 
 Once, in Seeker's folder. Needs Node 22, pnpm and [uv](https://docs.astral.sh/uv/):

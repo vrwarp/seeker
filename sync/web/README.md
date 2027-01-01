@@ -1,0 +1,82 @@
+# Seeker Sync in Chrome
+
+[Seeker Sync](../README.md) as a web page, without anything to install: no Python, no Node, no ffmpeg. It is the same page and the
+same follower, and it listens with the same speech model. **No sound, no words and no script leave the computer.** The page is only
+files; the host does nothing with it but hand them out.
+
+Made for Chrome on a computer. It was tried in Chrome 159.
+
+## Try it here
+
+Needs Node 22, pnpm and [uv](https://docs.astral.sh/uv/). The first time it fetches about 450 MB to build from:
+
+```bash
+pnpm install && pnpm sync:web
+```
+
+Open `http://localhost:8686`. In **Settings**, press **Open the example script**, then **Start**, and read
+[the example talk](../examples/lost-sheep.said.txt) aloud.
+
+## With a real microphone
+
+1. Open the page at `http://localhost:8686`, or over HTTPS. At any other address Chrome gives out no microphone.
+2. Press **Start** and allow the microphone when Chrome asks. On a Mac, macOS asks once for Chrome as well.
+3. In **Settings**, choose the sound input: Chrome tells their names only once it is allowed. Speak: the bar moves, and
+   below it is what was heard. The bar should say **Good**.
+
+If a script was open while you tried, press **From the top** before the talk. Chrome's own filters for calls are off, so a feed from
+the mixer is taken as it is.
+
+## On a Sunday
+
+1. **Settings:** choose the sound input and, once for each speaker, the file with [their marks](../README.md#the-speakers-conventions).
+   Without that file no colour in a PDF means anything.
+2. **Open script:** a PDF or a text. The words of the slides can be added under Settings, a paragraph for each slide.
+3. **Start**, and **From the top** when the sermon begins.
+
+To rehearse, give it a recording under Settings. **Listen** plays what it hears.
+
+- **If the page is closed or Chrome stops,** open it again and press Start. It has the script, the slides and the last sure place for three hours. A talk that was interrupted so teaches no more shorthand.
+- **Without internet** it works from the second time on.
+- **What it learns of the shorthand** is kept in this browser. A head start comes from the files in `.seeker/shorthand/` of the Seeker on your Mac: give them to it under Settings.
+- **Another browser or another address of the page** knows nothing of this one. **Forget** deletes the script and what was learned.
+
+## Graphics chip or processor
+
+The model is downloaded once, in eight bits and packed: 101 MB. WebGPU cannot calculate with those eight bits, so for the graphics chip
+the page turns them back into fractions of 16 bits after the download ([`expand.js`](src/expand.js)). That needs 230 MB of its memory.
+
+When it starts, the page measures the graphics chip. If ten seconds of sound take it more than 150 ms, it measures the processor too and takes the
+quicker one. Settings show the times, and can force either. If the graphics chip fails in the middle, the processor goes on.
+
+Sync needs an answer once a second, so **on a computer that also draws the slides, the processor may be the better choice** even when it is slower.
+
+## Put it on a host
+
+```bash
+pnpm sync:web build
+```
+
+Copy the folder `sync/web/dist` to any host with HTTPS, also into a subfolder. No file in it is larger than 20 MB. Threads need two headers,
+which `_headers` asks for on Cloudflare Pages and Netlify; on other hosts [a service worker](src/sw.js) adds them, and the page loads twice the first time.
+There is nothing private in the folder. The speech model is NVIDIA's and Suno.ai's under CC BY 4.0, so say so where you publish it.
+
+## What the version on the computer has and this has not
+
+- **Slides from ordo**, and which of them is up. ordo refuses pages of another address.
+- **Slides read off pictures** by Claude.
+- **The journal** of what was heard.
+
+## Files
+
+| File                                                                                                             | What it does                                                                        |
+| ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| [`build.mjs`](build.mjs), [`fetch.mjs`](fetch.mjs), [`serve.mjs`](serve.mjs)                                     | Make `dist`, and serve it here                                                      |
+| [`src/engine.js`](src/engine.js)                                                                                 | Answers Sync's page as its server would; the sound; what is kept                    |
+| [`src/panel.js`](src/panel.js)                                                                                   | Start, Stop and Settings                                                            |
+| [`src/sync-worker.js`](src/sync-worker.js), [`glue.py`](glue.py)                                                 | Sync's Python, unchanged, in [Pyodide](https://pyodide.org)                         |
+| [`src/asr-worker.js`](src/asr-worker.js), [`src/features.js`](src/features.js), [`src/expand.js`](src/expand.js) | Sound to words                                                                      |
+| [`model/`](model)                                                                                                | The model's graph for WebGPU, without weights, and [how it was made](model/make.py) |
+| [`check.mjs`](check.mjs)                                                                                         | The whole app in Chrome, with a WAV as its microphone                               |
+
+When `sync/` or `ears/words.py` changes, building again is enough.

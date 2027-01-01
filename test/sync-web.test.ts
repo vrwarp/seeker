@@ -1,0 +1,80 @@
+import { readFileSync } from 'node:fs';
+import { gunzipSync, gzipSync } from 'node:zlib';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+// @ts-expect-error: the browser's files are JavaScript
+import { expand, fetchModel } from '../sync/web/src/expand.js';
+// @ts-expect-error: the same
+import { features, words } from '../sync/web/src/features.js';
+
+const MODEL = new URL('../sync/web/model/', import.meta.url);
+
+describe('the speech model in the browser', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('turns eight bits back into fractions, each weight at a multiple of 16 bytes', () => {
+    const model = new Uint8Array([9, 9, 0, 128, 255, 0, 255, 127, 0, 0, 192, 63]);
+    const all = new Float32Array(
+      expand(
+        model,
+        [
+          { from: 2, count: 3, scale: 0.5, zero: 128, signed: false },
+          { from: 5, count: 3, scale: 2, zero: 0, signed: true },
+          { from: 8, count: 1 },
+        ],
+        32,
+      ).buffer,
+    );
+    expect([...all.slice(0, 3)]).toEqual([-64, 0, 63.5]);
+    expect([...all.slice(4, 7)]).toEqual([0, -2, 254]);
+    expect(all[8]).toBe(1.5);
+  });
+
+  it('puts the packed parts together, and tells how far it is', async () => {
+    const whole = Uint8Array.from({ length: 1000 }, (_, i) => i % 251);
+    const pieces = [whole.subarray(0, 600), whole.subarray(600)].map((piece) => gzipSync(piece));
+    vi.stubGlobal(
+      'fetch',
+      async (url: URL) => new Response(new Uint8Array(pieces[Number(url.href.at(-1))]!)),
+    );
+    const told: number[] = [];
+    const parts = [
+      { name: 'part-0', at: 0, bytes: 600, packed: pieces[0]!.length },
+      { name: 'part-1', at: 600, bytes: 400, packed: pieces[1]!.length },
+    ];
+    const model = await fetchModel('http://host/model/', { bytes: 1000, parts }, (share: number) =>
+      told.push(share),
+    );
+    expect(model).toEqual(whole);
+    expect(told.at(-1)).toBe(1);
+    const short = [{ ...parts[0]!, bytes: 601 }];
+    await expect(fetchModel('http://host/model/', { bytes: 1000, parts: short })).rejects.toThrow('whole');
+  });
+
+  it('has a place in the 8-bit model for every weight the graph leaves out', () => {
+    const weights = JSON.parse(readFileSync(new URL('weights.json', MODEL), 'utf8')) as { count: number }[];
+    for (const bits of [16, 32]) {
+      const graph = gunzipSync(readFileSync(new URL(`graph${bits}.onnx.gz`, MODEL))).toString('latin1');
+      const offsets = [...graph.matchAll(/offset[^\d](?:.)(\d+)/gs)].map(([, at]) => Number(at));
+      let at = 0;
+      const expected = weights.map(({ count }) => {
+        const mine = at;
+        at += Math.ceil((count * bits) / 8 / 16) * 16;
+        return mine;
+      });
+      expect(offsets).toEqual(expected);
+    }
+  });
+
+  it('makes 80 bands for every 10 ms, and words of pieces', () => {
+    const { data, T } = features(Float32Array.from({ length: 16_000 }, (_, i) => Math.sin(i / 5)));
+    expect([T, data.length]).toEqual([100, 8000]);
+    expect(data.every(Number.isFinite)).toBe(true);
+    const tokens = ['\u2581lo', 'st', '\u2581sheep', '<blk>'];
+    const best = [0, 0, 1, 3, 2, 3];
+    const scores = Float32Array.from({ length: 24 }, (_, i) => (i % 4 === best[i >> 2] ? 0 : -9));
+    expect(words(scores, [1, 6, 4], tokens)).toEqual([
+      [0, 'lost'],
+      [0.32, 'sheep'],
+    ]);
+  });
+});

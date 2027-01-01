@@ -1,0 +1,57 @@
+/* What the browser's version adds to Sync's page. The colours are the page's own. */
+#panel {
+  width: min(38rem, 92vw);
+  padding: 20px 24px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  font-size: 16px;
+}
+#panel::backdrop {
+  background: rgb(0 0 0 / 60%);
+}
+#panel h2,
+#panel h3 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+#panel h3 {
+  margin-top: 20px;
+}
+#panel label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 8px 0;
+}
+#panel select,
+#panel input {
+  max-width: 100%;
+  color: inherit;
+  font: inherit;
+}
+#panel p {
+  margin: 8px 0;
+}
+#panel .note {
+  color: var(--quiet);
+}
+#panel .ends {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  margin-top: 20px;
+}
+#panel .try {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+#panel meter {
+  flex: 1;
+  height: 16px;
+}
