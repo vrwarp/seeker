@@ -173,7 +173,7 @@ export async function build() {
     )
     .replace(
       '<link rel="stylesheet" href="/style.css">',
-      '<link rel="stylesheet" href="./style.css">\n<link rel="stylesheet" href="./panel.css">\n<link rel="manifest" href="./app.webmanifest">',
+      '<link rel="stylesheet" href="./style.css">\n<link rel="stylesheet" href="./panel.css">\n<link rel="manifest" href="./app.webmanifest">\n<link rel="apple-touch-icon" href="./icon-apple.png">',
     )
     .replace('href="/favicon.svg"', 'href="./favicon.svg"');
   if (!html.includes('./main.js') || !html.includes('./panel.css') || /(src|href)="\//.test(html))
@@ -186,6 +186,14 @@ export async function build() {
   for (const name of ['graph16.onnx.gz', 'graph32.onnx.gz', 'weights.json'])
     cpSync(join(HERE, 'model', name), join(DIST, name.replace('.gz', '.bin')));
   cpSync(join(HERE, 'glue.py'), join(DIST, 'glue.py'));
+  cpSync(join(HERE, 'icons'), DIST, { recursive: true });
+  writeFileSync(
+    join(DIST, 'pwa-install.js'),
+    readFileSync(join(await fetched('install'), 'pwa-install.bundle.js'), 'utf8').replace(
+      /\n\/\/# sourceMappingURL=.*/,
+      '',
+    ),
+  );
   mkdirSync(join(DIST, 'example'));
   for (const name of ['lost-sheep.txt', 'lost-sheep.slides.txt', 'speaker.yaml'])
     cpSync(join(ROOT, 'sync/examples', name), join(DIST, 'example', name));
@@ -194,12 +202,18 @@ export async function build() {
     join(DIST, 'app.webmanifest'),
     JSON.stringify({
       name: 'Seeker Sync',
-      short_name: 'Sync',
+      short_name: 'Seeker Sync',
+      description: 'Shows where in the script the speaker is.',
       start_url: './',
       display: 'standalone',
       background_color: '#0b0b0b',
       theme_color: '#191919',
-      icons: [{ src: './favicon.svg', sizes: 'any', type: 'image/svg+xml' }],
+      icons: [
+        { src: './icon-192.png', sizes: '192x192', type: 'image/png' },
+        { src: './icon-512.png', sizes: '512x512', type: 'image/png' },
+        { src: './icon-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        { src: './favicon.svg', sizes: 'any', type: 'image/svg+xml' },
+      ],
     }),
   );
   // For hosts that read it, such as Cloudflare Pages and Netlify. Elsewhere the service worker does it.

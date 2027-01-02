@@ -157,3 +157,7 @@
     grid-column: 2 / -1;
   }
 }
+/* `display` of a row is stronger than `hidden`. */
+.panel .row[hidden] {
+  display: none;
+}
