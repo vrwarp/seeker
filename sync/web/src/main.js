@@ -1,3 +1,9 @@
+// Chrome says early, and once, that the page can be installed. It is asked for in Settings: see `install.js`.
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  window.installOffer = event;
+});
+
 /** First the service worker, which threads need where the host sends no headers for them, and then the app. */
 const frame = async () => {
   if ('serviceWorker' in navigator) {
@@ -31,5 +37,6 @@ const frame = async () => {
   await import('./app.js');
   await import('./panel.js');
   await import('./update.js');
+  await import('./install.js').catch(() => undefined); // the page is as good without
 };
 void frame();

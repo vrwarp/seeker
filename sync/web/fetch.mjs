@@ -14,6 +14,11 @@ const SOURCES = {
     sha256: 'bdccdb9fbb9ab537247c0c734e9b1d2b1b338b4f2a09faa58f0dc1cfa27c312c',
     inside: 'package/dist',
   },
+  install: {
+    url: 'https://registry.npmjs.org/@khmyznikov/pwa-install/-/pwa-install-0.7.0.tgz',
+    sha256: '3d338a8bc8d1bf5067527a1b87de70c21b66ce24c484f983cf3c4d9c05c9f6b4',
+    inside: 'package/dist',
+  },
   pyodide: {
     url: 'https://github.com/pyodide/pyodide/releases/download/314.0.8/pyodide-314.0.8.tar.bz2',
     sha256: 'ce4ac9b450c22b1cee278ddda7c12ee5b83acb1f967d0675fff189be6739e574',

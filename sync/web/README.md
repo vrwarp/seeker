@@ -13,6 +13,8 @@ Made for Chrome on a computer, where it was tried in Chrome 159. The page fits a
 A newer version is fetched in the background, and the page starts again with it by itself. While it listens it never does: then there is a
 button, **Update**. **Force update** in Settings fetches the app anew and keeps the script and what was learned.
 
+**Install as an app**, in Settings, gives it an icon of its own. On an iPhone and in Safari it shows the steps that it takes there.
+
 ## Or run it on this computer
 
 Needs Node 22, pnpm and [uv](https://docs.astral.sh/uv/). The first time it fetches about 450 MB to build from:

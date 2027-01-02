@@ -7,6 +7,7 @@ Speech model: Parakeet TDT-CTC 110M, by NVIDIA and Suno.ai
   rewritten to calculate with fractions on a graphics chip.
 
 ONNX Runtime Web, by Microsoft: MIT, https://github.com/microsoft/onnxruntime
+pwa-install, by Gleb Khmyznikov: MIT, https://github.com/khmyznikov/pwa-install
 Pyodide, Python in the browser: MPL 2.0, https://github.com/pyodide/pyodide
 wordfreq, by Robyn Speer: Apache 2.0, its word lists CC BY-SA 4.0, https://github.com/rspeer/wordfreq
 pdfplumber and pdfminer.six: MIT, https://github.com/jsvine/pdfplumber and https://github.com/pdfminer/pdfminer.six
